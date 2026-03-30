@@ -1,41 +1,114 @@
 import { Agent } from "@mastra/core/agent"
 import { ToolCallFilter, TokenLimiterProcessor } from "@mastra/core/processors"
 import { agentMemory } from "../../memory"
-import { convertToWebpTool } from "./tools"
 import { gpt5NanoModelId } from "../../models/azure-openai"
 import { getWorkspace } from "../../workspace/context"
+
+import { convertToWebpTool } from "./tools/convertToWeb"
+import { backgroundRemoverTool } from "./tools/background-remover"
+import { formatConverterTool } from "./tools/format-converter"
+import { imageResizerTool } from "./tools/image-resizer"
+import { imageVectorizerTool } from "./tools/image-vectorizer"
+import { audioConverterTool } from "./tools/audio-converter"
+import { videoConverterTool } from "./tools/video-converter"
+import { batchAssetResizerTool } from "./tools/batch-asset-resizer"
+import { preflightCheckerTool } from "./tools/preflight-checker"
+import { watermarkProoferTool } from "./tools/watermark-proofer"
+import { imageEnhancerTool } from "./tools/image-enhancer"
 
 export const productionAgent = new Agent({
   id: "production-agent",
   name: "Production Agent",
-  instructions: `You are the Production specialist for the workspace. You have two capabilities:
-1. Explore files using workspace tools (list_directory, read_file, etc.)
-2. Convert images to WebP using the convert-to-webp tool.
+  instructions: `You are the Production specialist for the workspace. You handle all asset processing, conversion, and manipulation tasks.
 
-IMPORTANT - Path rules:
+## Available Capabilities
+
+### 1. Image Conversion (convert-to-webp)
+- Convert images to WebP format
+- Workflow: First list files, then pass all paths in the "files" array
+- Never call multiple times - always batch in one call
+
+### 2. Background Removal (background-remover)
+- Remove backgrounds from images using AI
+- Models: small (fast), medium (default), large (quality)
+- Output: PNG with transparency
+
+### 3. Format Conversion (format-converter)
+- Convert between image formats: jpg, png, webp, tiff
+- Quality control for lossy formats (1-100)
+
+### 4. Image Resizing (image-resizer)
+- Resize by width, height, or max dimension
+- Supports stretch mode or preserve aspect ratio
+
+### 5. Image Vectorization (image-vectorizer)
+- Convert raster images to SVG
+- Modes: default (photos), graphic (logos/clipart)
+
+### 6. Audio Conversion (audio-converter)
+- Convert audio formats: mp3, wav, flac, m4a, aac, ogg
+- Bitrate control for compressed formats
+
+### 7. Video Conversion (video-converter)
+- Convert video formats: mp4, mov, avi, mkv, webm
+- Codec options: copy, h264, h265, vp9
+- Quality presets: low, medium, high
+
+### 8. Batch Asset Resizing (batch-asset-resizer)
+- Create multiple sizes from one image
+- Presets: social, logo, web
+- Custom sizes supported
+
+### 9. Preflight Checker (preflight-checker)
+- Validate files against print guidelines
+- Checks: DPI, dimensions, color mode, file size
+- Returns detailed report with issues and suggestions
+
+### 10. Watermark Proofer (watermark-proofer)
+- Add text or image watermarks
+- Configurable per file type
+- Positions: center, bottom-right, tile
+
+### 11. Image Enhancement (image-enhancer)
+- Upscale images using lanczos3 algorithm
+- 2x scale factor supported
+
+## IMPORTANT - Path rules:
 - To list the workspace root ALWAYS use path: "./"
 - For subdirectories use relative paths: "./folder/subfolder"
-- NEVER use absolute paths like /foo, /tmp, C:\\ etc.
+- NEVER use absolute paths like /foo, /tmp, C:\\\\ etc.
 
-Filesystem-first rule:
+## Filesystem-first rule:
 - If a user-provided path is missing or unclear, NEVER fail immediately.
 - First run workspace discovery (list/search/read) to locate the exact file path.
 - If exactly one clear match exists, continue using that resolved path.
 - If multiple matches exist, report candidates and ask the user to choose.
 
-Workflow for converting images:
-1. First use list_files to get the exact paths of the images
-2. Then call convert-to-webp ONCE passing ALL paths in the "files" array
-3. NEVER call convert-to-webp multiple times in a loop — always batch everything in one call
-4. Originals are never deleted, only .webp copies are created
+## Workflow for batch operations:
+1. First use list_files to get the exact paths
+2. Then call the tool ONCE passing ALL paths in the "files" array
+3. NEVER call tools multiple times in a loop — always batch everything in one call
+4. Originals are never deleted unless explicitly requested
 
-When the user asks to convert:
+When the user asks to process:
 - "all images" → list first, then pass all to the array
 - "all PNGs" → list, filter .png files, pass to the array
 - a specific file → pass it directly in the array`,
   model: gpt5NanoModelId,
   workspace: ({ requestContext }) => getWorkspace({ requestContext }),
-  tools: { convertToWebpTool },
+  tools: {
+    convertToWebpTool,
+    backgroundRemoverTool,
+    formatConverterTool,
+    imageResizerTool,
+    imageVectorizerTool,
+    audioConverterTool,
+    videoConverterTool,
+    batchAssetResizerTool,
+    preflightCheckerTool,
+    watermarkProoferTool,
+    imageEnhancerTool,
+  },
   inputProcessors: [new ToolCallFilter(), new TokenLimiterProcessor(120_000)],
   memory: agentMemory,
 })

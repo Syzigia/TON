@@ -39,3 +39,4 @@ dist
 coverage
 *.lcov
 output.txt
+temp/
