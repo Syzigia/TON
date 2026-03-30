@@ -39,3 +39,6 @@ dist
 coverage
 *.lcov
 output.txt
+
+# clerk configuration (can include secrets)
+/.clerk/
