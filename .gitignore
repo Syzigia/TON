@@ -40,3 +40,4 @@ coverage
 *.lcov
 output.txt
 temp/
+.env*.local

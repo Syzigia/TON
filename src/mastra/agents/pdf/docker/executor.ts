@@ -11,8 +11,8 @@ export interface SandboxExecutor {
     inputFiles: string[],
     outputFiles: string[]
   ): Promise<ExecutionResult>
-  getContainerId(): string | null
+  getSandboxId(): string | null
+  getContainerId?: () => string | null
 }
 
-export const SANDBOX_IMAGE = "pdf-sandbox:latest"
-export const CONTAINER_WORK_DIR = "/work"
+export const CONTAINER_WORK_DIR = "/vercel/sandbox"

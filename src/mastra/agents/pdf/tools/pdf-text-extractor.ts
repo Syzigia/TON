@@ -10,9 +10,10 @@ import {
   ensureLocalFile,
   cleanupTempWorkspace,
 } from "../../../workspace/context"
-import { DockerSandbox, CONTAINER_WORK_DIR } from "../docker/docker"
+import { VercelSandbox, CONTAINER_WORK_DIR } from "../sandbox/vercel-sandbox"
+import { logger } from "../../../lib/logger"
 
-const docker = new DockerSandbox()
+const docker = new VercelSandbox()
 
 export const pdfTextExtractorTool = createTool({
   id: "pdf-text-extractor",
@@ -127,12 +128,19 @@ extractText().catch(err => {
         message: `Extracted text from ${pageCount} page(s)`,
       }
     } catch (err: any) {
-      console.error("[pdf-text-extractor] Error:", err.message)
+      const errorMessage = err?.message || String(err)
+      console.error("[pdf-text-extractor] Error:", errorMessage)
+      logger.error(
+        "pdf-text-extractor",
+        errorMessage,
+        { inputPath: relInput },
+        err?.stack
+      )
       return {
         success: false,
         text: "",
         pageCount: 0,
-        message: err.message,
+        message: errorMessage,
       }
     } finally {
       cleanupTempWorkspace(tempDir)

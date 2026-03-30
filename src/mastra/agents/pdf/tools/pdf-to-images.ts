@@ -11,9 +11,9 @@ import {
   uploadToS3,
   cleanupTempWorkspace,
 } from "../../../workspace/context"
-import { DockerSandbox, CONTAINER_WORK_DIR } from "../docker/docker"
+import { VercelSandbox, CONTAINER_WORK_DIR } from "../sandbox/vercel-sandbox"
 
-const docker = new DockerSandbox()
+const docker = new VercelSandbox()
 
 const OUTPUT_FORMATS = ["png", "jpg"] as const
 
