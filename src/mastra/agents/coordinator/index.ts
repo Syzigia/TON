@@ -88,18 +88,51 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
   agents: { productionAgent, photosAgent, pdfAgent, audioVideoAgent, creativeAgent },
   inputProcessors: [new TokenLimiterProcessor(120_000)],
   defaultOptions: {
+    maxSteps: 8,
     delegation: {
-      messageFilter: ({ messages }) => {
-        return messages
-          .filter((m) => {
-            const parts = (m as any).content?.parts
-            if (!Array.isArray(parts)) return true
-            return !parts.every(
-              (p: any) =>
-                p.type === "tool-invocation" || p.type === "tool-result"
-            )
-          })
-          .slice(-10)
+      onDelegationStart: ({ primitiveId, prompt, iteration, runId }) => {
+        console.log(`[coordinator] delegation:start`, {
+          agent: primitiveId,
+          iteration,
+          runId,
+          prompt: prompt.length > 150 ? prompt.slice(0, 150) + "..." : prompt,
+        })
+      },
+      onDelegationComplete: ({
+        primitiveId,
+        success,
+        duration,
+        error,
+        iteration,
+        runId,
+      }) => {
+        console.log(`[coordinator] delegation:complete`, {
+          agent: primitiveId,
+          success,
+          duration: `${(duration / 1000).toFixed(1)}s`,
+          iteration,
+          runId,
+          ...(error && { error: error.message }),
+        })
+
+        if (!success) {
+          return {
+            feedback: `Delegation to ${primitiveId} failed${error ? `: ${error.message}` : ""}. Try discovering workspace files first to find the correct path, or delegate to a different agent if this task doesn't match ${primitiveId}'s capabilities.`,
+          }
+        }
+      },
+      messageFilter: ({ messages, primitiveId }) => {
+        const cleaned = messages.filter((m) => {
+          const parts = (m as any).content?.parts
+          if (!Array.isArray(parts)) return true
+          return !parts.every(
+            (p: any) =>
+              p.type === "tool-invocation" || p.type === "tool-result"
+          )
+        })
+        // Creative agent benefits from more context for research tasks
+        const limit = primitiveId === "creative-agent" ? 20 : 10
+        return cleaned.slice(-limit)
       },
     },
   },

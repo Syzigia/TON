@@ -4,6 +4,7 @@ import { getUserId } from "@/lib/auth"
 import { createProjectContext, getMastraInstance } from "@/lib/mastra"
 import { getChat } from "@/src/mastra/db"
 import { NextResponse } from "next/server"
+import { activeStreams, pendingApprovals } from "./state"
 
 export const maxDuration = 300
 
@@ -17,7 +18,7 @@ const enabledAgents = new Set([
 export async function POST(req: Request) {
   const userId = await getUserId()
   const body = await req.json()
-  const { messages, agentId, chatId, projectId } = body
+  const { messages, agentId, chatId, projectId, requireApproval } = body
 
   if (!agentId) {
     return NextResponse.json({ error: "agentId is required" }, { status: 400 })
@@ -76,7 +77,43 @@ export async function POST(req: Request) {
   }
   options.requestContext = ctx.requestContext
 
-  const stream = await agent.stream(messages, options)
+  // --- Abort: cancel any previous stream for this chat ---
+  const prev = activeStreams.get(chatId)
+  if (prev) prev.abort()
+
+  const controller = new AbortController()
+  activeStreams.set(chatId, controller)
+
+  // --- Stream with abort signal, optional tool approval, and observability ---
+  const stream = await agent.stream(messages, {
+    ...options,
+    abortSignal: controller.signal,
+    ...(requireApproval && {
+      requireToolApproval: true,
+      toolCallConcurrency: 1,
+    }),
+    onStepFinish: (event: any) => {
+      const toolNames = event.toolCalls
+        ?.map((tc: any) => tc.toolName)
+        .join(", ")
+      if (toolNames) {
+        console.log(`[${agentId}] step:finish`, {
+          tools: toolNames,
+          usage: event.usage,
+        })
+      }
+    },
+    onFinish: (event: any) => {
+      console.log(`[${agentId}] stream:finish`, {
+        chatId,
+        totalUsage: event.totalUsage,
+        steps: event.steps?.length,
+      })
+    },
+    onAbort: () => {
+      console.log(`[${agentId}] stream:aborted`, { chatId })
+    },
+  })
 
   const sdkStream = toAISdkStream(stream, { from: "agent" })
   const reader = sdkStream.getReader()
@@ -84,10 +121,26 @@ export async function POST(req: Request) {
   const uiMessageStream = createUIMessageStream({
     originalMessages: messages,
     execute: async ({ writer }) => {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        await writer.write(value as Parameters<typeof writer.write>[0])
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          await writer.write(value as Parameters<typeof writer.write>[0])
+        }
+
+        // If the stream was suspended (tool approval pending), store context
+        // so the /approve endpoint can resume execution.
+        const finishReason = await stream.finishReason
+        if (finishReason === "suspended") {
+          pendingApprovals.set(chatId, {
+            runId: stream.runId,
+            agentId,
+            options,
+            requireApproval: !!requireApproval,
+          })
+        }
+      } finally {
+        activeStreams.delete(chatId)
       }
     },
   })
