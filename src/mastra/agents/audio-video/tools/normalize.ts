@@ -1,0 +1,112 @@
+import { createTool } from "@mastra/core/tools"
+import { z } from "zod"
+import type { ToolExecutionContext } from "@mastra/core/tools"
+import { audioServiceFetch } from "@/lib/audio-service"
+import { getProjectContext } from "../../../workspace/context"
+
+export const normalizeTool = createTool({
+  id: "normalize-audio",
+  description: `Normalize the audio loudness of audio or video files to broadcast standard (-16 LUFS).
+
+Useful for making audio levels consistent across files, removing clipping, and preparing
+content for publishing.
+
+Output:
+- Normalized files saved to "normalized/" folder with _normalized suffix
+- Example: "podcast.mp3" becomes "normalized/podcast_normalized.mp3"
+- For video: audio is normalized, video stream is preserved
+
+Examples:
+- Normalize audio: { files: ["podcast.mp3"] }
+- Normalize multiple: { files: ["ep1.mp3", "ep2.mp3", "ep3.mp3"] }
+- Normalize video: { files: ["interview.mp4"] }`,
+  inputSchema: z.object({
+    files: z
+      .array(z.string())
+      .min(1)
+      .describe(
+        "Array of relative paths to audio/video files in the workspace"
+      ),
+  }),
+  outputSchema: z.object({
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    results: z.array(
+      z.object({
+        input: z.string(),
+        output: z.string(),
+        mediaType: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
+  }),
+  execute: async ({ files }, context: ToolExecutionContext) => {
+    const projectCtx = getProjectContext(context)
+    if (!projectCtx) {
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({ file: f, error: "No project context" })),
+      }
+    }
+
+    const { s3Prefix } = projectCtx
+    const apiBase = s3Prefix.replace(/^users\//, "")
+
+    let res: Response
+    try {
+      res = await audioServiceFetch(`/${apiBase}/normalize`, {
+        method: "POST",
+        body: JSON.stringify({ files }),
+      })
+    } catch (err: any) {
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({
+          file: f,
+          error: `Network error: ${err.message}`,
+        })),
+      }
+    }
+
+    const data = await res.json()
+
+    if (!res.ok) {
+      const msg = data.error ?? `API error ${res.status}`
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({ file: f, error: msg })),
+      }
+    }
+
+    const apiResults: any[] = data.results ?? []
+    const results = apiResults
+      .filter((r) => !r.error)
+      .map((r) => ({ input: r.input, output: r.output, mediaType: r.mediaType }))
+    const errors = apiResults
+      .filter((r) => r.error)
+      .map((r) => ({ file: r.input, error: r.error }))
+
+    return {
+      success: results.length > 0,
+      processed: results.length,
+      failed: errors.length,
+      results,
+      errors,
+    }
+  },
+})
