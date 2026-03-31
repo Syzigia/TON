@@ -1,5 +1,5 @@
 import { Agent } from "@mastra/core/agent"
-import { gpt53ChatModelId } from "../../models/azure-openai"
+import { gpt5MiniModelId } from "../../models/azure-openai"
 import Exa from "exa-js"
 import { createTool } from "@mastra/core/tools"
 import z from "zod"
@@ -24,7 +24,7 @@ const webSearchTool = createTool({
   ),
   execute: async (inputData) => {
     const { results } = await exa.search(inputData.query, {
-      numResults: 8,
+      numResults: 3,
     })
 
     return results.map((result) => ({
@@ -57,7 +57,8 @@ How to present findings:
 
 Write in a conversational, inspiring tone. Help designers see possibilities, not just facts.`,
   tools: { webSearchTool },
-  model: gpt53ChatModelId,
+  model: gpt5MiniModelId,
+  defaultGenerateOptions: { maxSteps: 2 },
 })
 
 export const visualInspirationAgent = new Agent({
@@ -82,7 +83,8 @@ How to present findings:
 
 Write like you're sharing exciting finds with a designer friend. Make them want to open Figma right away.`,
   tools: { webSearchTool },
-  model: gpt53ChatModelId,
+  model: gpt5MiniModelId,
+  defaultGenerateOptions: { maxSteps: 2 },
 })
 
 export const industryShowcaseAgent = new Agent({
@@ -107,7 +109,8 @@ How to present findings:
 
 Write with authority about the industry while remaining inspiring. Help designers understand the playing field.`,
   tools: { webSearchTool },
-  model: gpt53ChatModelId,
+  model: gpt5MiniModelId,
+  defaultGenerateOptions: { maxSteps: 2 },
 })
 
 export const creativeDirectionsAgent = new Agent({
@@ -132,7 +135,8 @@ How to present findings:
 
 Write with creative energy and strategic thinking. Push designers to consider angles they haven't thought of yet.`,
   tools: { webSearchTool },
-  model: gpt53ChatModelId,
+  model: gpt5MiniModelId,
+  defaultGenerateOptions: { maxSteps: 2 },
 })
 
 export const exa = new Exa(process.env.EXA_API_KEY || "")

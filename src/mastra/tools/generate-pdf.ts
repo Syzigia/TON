@@ -60,10 +60,33 @@ export const generatePdfTool = createTool({
   ) => {
     try {
       const filesystem = getFilesystem(context)
+      console.log(
+        `[generate-pdf] Filesystem type: ${filesystem.constructor.name}`
+      )
+
+      if (!subtitles || subtitles.length === 0) {
+        console.error(
+          "[generate-pdf] No subtitles provided, cannot generate PDF"
+        )
+        return {
+          success: false,
+          error: "No subtitles provided - cannot generate PDF without content",
+        }
+      }
+
+      if (!contents || contents.length === 0) {
+        console.error(
+          "[generate-pdf] No contents provided, cannot generate PDF"
+        )
+        return {
+          success: false,
+          error: "No contents provided - cannot generate PDF without content",
+        }
+      }
+
       const safeFilename = `${filename.replace(/[^a-zA-Z0-9-_]/g, "-")}.pdf`
       const filePath = `reports/${safeFilename}`
 
-      // Ensure reports directory exists
       try {
         await filesystem.readdir("reports")
       } catch {
@@ -71,17 +94,12 @@ export const generatePdfTool = createTool({
       }
 
       console.log(`[generate-pdf] Starting PDF: ${filePath}`)
-      console.log(`[generate-pdf] Images received: ${images?.length ?? 0}`)
-      if (images && images.length > 0) {
-        images.forEach((img, i) => {
-          console.log(
-            `[generate-pdf] Image ${i}: id=${img.id}, url=${img.url?.substring(0, 60)}..., photographer=${img.photographer}`
-          )
-        })
-      }
+      console.log(
+        `[generate-pdf] Sections: ${subtitles.length}, Images received: ${images?.length ?? 0}`
+      )
 
-      // Process images: fetch and convert to buffer for PDFKit
       const processedImages: ProcessedImage[] = []
+      const unsplashKey = process.env.UNSPLASH_API_KEY
 
       if (images && images.length > 0) {
         for (const img of images) {
@@ -91,10 +109,15 @@ export const generatePdfTool = createTool({
           }
 
           try {
+            // Unsplash URLs require the client_id to download
+            const fetchUrl = unsplashKey
+              ? `${img.url}${img.url.includes("?") ? "&" : "?"}client_id=${unsplashKey}`
+              : img.url
+
             console.log(
               `[generate-pdf] Fetching image ${img.id}: ${img.url.substring(0, 60)}...`
             )
-            const imageResponse = await fetch(img.url)
+            const imageResponse = await fetch(fetchUrl)
             if (!imageResponse.ok) {
               console.error(
                 `[generate-pdf] Image ${img.id}: fetch failed with status ${imageResponse.status}`
@@ -102,8 +125,7 @@ export const generatePdfTool = createTool({
               continue
             }
 
-            const contentType =
-              imageResponse.headers.get("content-type") || ""
+            const contentType = imageResponse.headers.get("content-type") || ""
             const arrayBuffer = await imageResponse.arrayBuffer()
             const imageBuffer = Buffer.from(arrayBuffer)
 
@@ -151,6 +173,11 @@ export const generatePdfTool = createTool({
 
       doc.on("data", (chunk: Buffer) => chunks.push(chunk))
 
+      const pdfReady = new Promise<void>((resolve, reject) => {
+        doc.on("end", resolve)
+        doc.on("error", reject)
+      })
+
       // Portada con título
       doc.font("Times-Bold").fontSize(28).text(title, { align: "center" })
       doc.moveDown(2)
@@ -166,10 +193,9 @@ export const generatePdfTool = createTool({
           doc
             .font("Times-Italic")
             .fontSize(10)
-            .text(
-              `Foto por ${processedImages[0].photographer} en Unsplash`,
-              { align: "center" }
-            )
+            .text(`Foto por ${processedImages[0].photographer} en Unsplash`, {
+              align: "center",
+            })
           doc.moveDown(2)
           console.log("[generate-pdf] Hero image embedded in cover page")
         } catch (imgError) {
@@ -220,19 +246,14 @@ export const generatePdfTool = createTool({
             doc
               .font("Times-Italic")
               .fontSize(8)
-              .text(
-                `Foto por ${sectionImage.photographer} en Unsplash`,
-                { align: "center" }
-              )
-            console.log(
-              `[generate-pdf] Section ${index} image embedded`
-            )
+              .text(`Foto por ${sectionImage.photographer} en Unsplash`, {
+                align: "center",
+              })
+            console.log(`[generate-pdf] Section ${index} image embedded`)
           } catch (imgError) {
             console.error(
               `[generate-pdf] Failed to embed section ${index} image:`,
-              imgError instanceof Error
-                ? imgError.message
-                : String(imgError)
+              imgError instanceof Error ? imgError.message : String(imgError)
             )
           }
         }
@@ -292,29 +313,46 @@ export const generatePdfTool = createTool({
           } catch (imgError) {
             console.error(
               `[generate-pdf] Moodboard image ${i} failed:`,
-              imgError instanceof Error
-                ? imgError.message
-                : String(imgError)
+              imgError instanceof Error ? imgError.message : String(imgError)
             )
           }
         })
       }
 
       doc.end()
-
-      // Wait for PDF generation to complete
-      await new Promise<void>((resolve, reject) => {
-        doc.on("end", resolve)
-        doc.on("error", reject)
-      })
+      await pdfReady
 
       const pdfBuffer = Buffer.concat(chunks)
+      console.log(
+        `[generate-pdf] PDF buffer size: ${pdfBuffer.length} bytes, chunks: ${chunks.length}`
+      )
 
-      // Save to workspace filesystem in reports folder
+      if (pdfBuffer.length === 0) {
+        console.error("[generate-pdf] Generated PDF buffer is empty!")
+        return {
+          success: false,
+          error: "Generated PDF is empty (0 bytes)",
+        }
+      }
+
       await filesystem.writeFile(filePath, pdfBuffer)
+      console.log(`[generate-pdf] PDF written to filesystem: ${filePath}`)
+
+      const verifyBuffer = (await filesystem.readFile(filePath)) as Buffer
+      console.log(
+        `[generate-pdf] Verified: read back ${verifyBuffer.length} bytes from ${filePath}`
+      )
+
+      if (verifyBuffer.length !== pdfBuffer.length) {
+        console.error(
+          `[generate-pdf] SIZE MISMATCH! Written: ${pdfBuffer.length}, Read back: ${verifyBuffer.length}`
+        )
+      }
 
       const stats = `${processedImages.length}/${images?.length ?? 0} images embedded`
-      console.log(`[generate-pdf] PDF saved: ${filePath} (${pdfBuffer.length} bytes, ${stats})`)
+      console.log(
+        `[generate-pdf] PDF saved: ${filePath} (${pdfBuffer.length} bytes, ${stats})`
+      )
 
       return {
         success: true,

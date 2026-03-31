@@ -20,12 +20,6 @@ interface ImageData {
   color: string
 }
 
-interface SelectedImage {
-  id: string
-  reason: string
-  placement: string
-}
-
 interface ImageForPdf {
   id: string
   url: string
@@ -156,33 +150,59 @@ Sé audaz y creativo. Presenta opciones que el diseñador no haya considerado. A
       let availableImages: ImageData[] = []
 
       if (searchUnsplashImagesTool?.execute) {
-        const imageSearchQuery =
-          `${topic} ${projectType || "design"} ${industry || ""}`.trim()
-        const imageSearchResult = await searchUnsplashImagesTool.execute(
-          {
-            query: imageSearchQuery,
-            perPage: 12,
-            orientation: projectType?.toLowerCase().includes("mobile")
-              ? "portrait"
-              : "landscape",
-          },
-          context
+        // Build short English queries — Unsplash does AND matching, so long queries return few results
+        // Strategy: run multiple short queries (max 2-3 words each) and merge results
+        const queries: string[] = []
+        const topicLower = topic.toLowerCase()
+        const allContext = `${topic} ${projectType || ""} ${industry || ""}`.toLowerCase()
+
+        if (/logo|marca|brand|isotipo|logotipo/.test(allContext)) queries.push("logo design")
+        if (/mecáni|mechanic|taller|carro|vehicul|automotri|automotive/.test(allContext)) queries.push("car mechanic", "automotive workshop")
+        if (/domicilio|home service|móvil|movil/.test(allContext)) queries.push("mobile service")
+        if (/comida|food|restauran/.test(allContext)) queries.push("restaurant food")
+        if (/salud|health|médico|medical/.test(allContext)) queries.push("healthcare")
+        if (/moda|fashion|ropa|clothing/.test(allContext)) queries.push("fashion design")
+        if (/tecnolog|tech|software/.test(allContext)) queries.push("technology")
+        if (/web|landing|sitio/.test(allContext)) queries.push("website design")
+        if (/app\b/.test(allContext)) queries.push("mobile app")
+        if (/packaging|empaque/.test(allContext)) queries.push("packaging design")
+        if (queries.length === 0) queries.push("design inspiration", "branding")
+
+        const orientation = projectType?.toLowerCase().includes("mobile")
+          ? ("portrait" as const)
+          : ("landscape" as const)
+
+        // Run up to 3 queries in parallel, 4 images each, to get variety
+        const searchQueries = queries.slice(0, 3)
+        console.log(`[trending-report] Unsplash queries: ${JSON.stringify(searchQueries)}`)
+
+        const searchResults = await Promise.all(
+          searchQueries.map((q) =>
+            searchUnsplashImagesTool.execute!(
+              { query: q, perPage: 4, orientation },
+              context
+            )
+          )
         )
 
-        console.log("[trending-report] Unsplash search result:", JSON.stringify({
-          success: "success" in imageSearchResult ? imageSearchResult.success : "N/A",
-          hasImages: "images" in imageSearchResult,
-          imageCount: "images" in imageSearchResult ? (imageSearchResult as any).images?.length : 0,
-          error: "error" in imageSearchResult ? imageSearchResult.error : undefined,
-        }))
-
-        if (
-          "success" in imageSearchResult &&
-          imageSearchResult.success &&
-          "images" in imageSearchResult
-        ) {
-          availableImages = imageSearchResult.images
+        // Merge results, deduplicating by id
+        const seenIds = new Set<string>()
+        for (const result of searchResults) {
+          if (
+            "success" in result &&
+            result.success &&
+            "images" in result
+          ) {
+            for (const img of result.images) {
+              if (!seenIds.has(img.id)) {
+                seenIds.add(img.id)
+                availableImages.push(img)
+              }
+            }
+          }
         }
+
+        console.log(`[trending-report] Total unique images from Unsplash: ${availableImages.length}`)
       }
 
       // Step 3: Generate written content using writerAgent with inspiration focus
@@ -204,19 +224,6 @@ ${industryResult.text}
 --- FUENTE 4: DIRECCIONES CREATIVAS ---
 ${directionsResult.text}
 
---- IMÁGENES DE REFERENCIA DISPONIBLES ---
-${availableImages
-  .map(
-    (img: ImageData, i: number) => `
-Imagen ${i + 1}:
-- ID: ${img.id}
-- Descripción: ${img.description || img.altDescription || "Sin descripción"}
-- Fotógrafo: ${img.photographer}
-- Color dominante: ${img.color}
-`
-  )
-  .join("\n")}
-
 TU TAREA:
 Crea entre 4 y 6 secciones que organicen esta inspiración de forma útil para un diseñador.
 
@@ -226,14 +233,6 @@ Cada sección debe:
 - Conectar la inspiración con el contexto del proyecto
 - Sugerir aplicaciones prácticas
 - Mantener un tono conversacional, como compartir hallazgos con un colega
-
-SELECCIÓN DE IMÁGENES:
-De las ${availableImages.length} imágenes disponibles, selecciona las 5-6 más relevantes para ilustrar el reporte.
-
-Para cada imagen seleccionada, proporciona:
-- ID de la imagen
-- Por qué es relevante (1-2 frases explicando cómo se relaciona con el contenido)
-- Dónde colocarla en el documento (ej: "después de la sección X", "en la sección de moodboard")
 
 IMPORTANTE:
 - NO copies frases textualmente de las fuentes
@@ -246,14 +245,7 @@ Responde ÚNICAMENTE con JSON válido:
 
 {
 "subtitles": ["Título sección 1", "Título sección 2", ...],
-"contents": ["Contenido redactado sección 1...", "Contenido redactado sección 2...", ...],
-"selectedImages": [
-  {
-    "id": "id-de-la-imagen-unsplash",
-    "reason": "Explicación de por qué es relevante",
-    "placement": "dónde colocar en el documento"
-  }
-]
+"contents": ["Contenido redactado sección 1...", "Contenido redactado sección 2...", ...]
 }
 `.trim()
 
@@ -262,7 +254,6 @@ Responde ÚNICAMENTE con JSON válido:
       // Parse JSON response
       let subtitles: string[] = []
       let contents: string[] = []
-      let selectedImages: SelectedImage[] = []
 
       try {
         const jsonMatch = writerResult.text.match(/\{[\s\S]*\}/)
@@ -270,46 +261,52 @@ Responde ÚNICAMENTE con JSON válido:
           const parsed = JSON.parse(jsonMatch[0])
           subtitles = parsed.subtitles || []
           contents = parsed.contents || []
-          selectedImages = parsed.selectedImages || []
         }
       } catch (parseError) {
-        console.error("Failed to parse writer response:", parseError)
+        console.error(
+          "[trending-report] Failed to parse writer response:",
+          parseError
+        )
+        console.error(
+          "[trending-report] Writer raw text (first 500 chars):",
+          writerResult.text?.substring(0, 500)
+        )
+      }
+
+      // Fallback: if writer failed to produce structured content, build sections from raw research
+      if (subtitles.length === 0 || contents.length === 0) {
+        console.warn("[trending-report] Writer produced no structured content — using raw research as fallback")
+        subtitles = ["Proyectos Inspiradores", "Tendencias Visuales", "Ejemplos del Sector", "Direcciones Creativas"]
+        contents = [
+          projectsResult.text.slice(0, 800),
+          visualResult.text.slice(0, 800),
+          industryResult.text.slice(0, 800),
+          directionsResult.text.slice(0, 800),
+        ]
       }
 
       console.log(`[trending-report] Available images: ${availableImages.length}`)
-      console.log(`[trending-report] Writer selected images: ${selectedImages.length}`)
-      if (selectedImages.length > 0) {
-        console.log("[trending-report] Selected IDs:", selectedImages.map(s => s.id))
-        console.log("[trending-report] Available IDs:", availableImages.map(a => a.id))
-      }
 
-      // Step 4: Prepare images for PDF
-      const imagesForPdf: ImageForPdf[] = selectedImages
-        .map((selected: SelectedImage) => {
-          const imgData = availableImages.find(
-            (img: ImageData) => img.id === selected.id
-          )
-          if (!imgData) {
-            console.warn(`[trending-report] Image ID "${selected.id}" not found in available images`)
-            return null
-          }
-          return {
-            id: imgData.id,
-            url: imgData.url,
-            caption: selected.reason,
-            photographer: imgData.photographer,
-            photographerUrl: imgData.photographerUrl,
-            color: imgData.color,
-            placement: selected.placement,
-          }
-        })
-        .filter((img: ImageForPdf | null): img is ImageForPdf => img !== null)
-        .slice(0, 6) // Máximo 6 imágenes
+      // Step 4: Prepare images for PDF — use available images directly
+      const imagesForPdf: ImageForPdf[] = availableImages
+        .slice(0, 6)
+        .map((imgData: ImageData) => ({
+          id: imgData.id,
+          // Force PNG format — PDFKit has known issues with CMYK and progressive JPEGs
+          url: imgData.url + (imgData.url.includes("?") ? "&" : "?") + "fm=png&w=800",
+          caption: imgData.description || imgData.altDescription || "",
+          photographer: imgData.photographer,
+          photographerUrl: imgData.photographerUrl,
+          color: imgData.color,
+          placement: "",
+        }))
 
       console.log(`[trending-report] Images for PDF: ${imagesForPdf.length}`)
       if (imagesForPdf.length > 0) {
         imagesForPdf.forEach((img, i) => {
-          console.log(`[trending-report] PDF image ${i}: id=${img.id}, url=${img.url?.substring(0, 60)}, photographer=${img.photographer}`)
+          console.log(
+            `[trending-report] PDF image ${i}: id=${img.id}, url=${img.url?.substring(0, 60)}, photographer=${img.photographer}`
+          )
         })
       }
 
@@ -338,6 +335,7 @@ Responde ÚNICAMENTE con JSON válido:
 
       // Handle potential validation errors
       if ("error" in pdfResult && !("success" in pdfResult)) {
+        console.error("[trending-report] PDF validation error:", pdfResult)
         return {
           success: false,
           topic,
@@ -353,12 +351,41 @@ Responde ÚNICAMENTE con JSON válido:
         error?: string
       }
 
+      if (!pdfData.success) {
+        console.error("[trending-report] PDF generation failed:", pdfData.error)
+        return {
+          success: false,
+          topic,
+          subtitles,
+          contents,
+          error: pdfData.error || "PDF generation failed for unknown reason",
+        }
+      }
+
+      if (!pdfData.filePath) {
+        console.error(
+          "[trending-report] PDF succeeded but no filePath returned"
+        )
+        return {
+          success: false,
+          topic,
+          subtitles,
+          contents,
+          error:
+            "PDF generation reported success but no file path was returned",
+        }
+      }
+
+      console.log(
+        `[trending-report] PDF generated successfully: ${pdfData.filePath}`
+      )
+
       return {
         success: true,
         topic,
         subtitles,
         contents,
-        pdfPath: pdfData.success ? pdfData.filePath : undefined,
+        pdfPath: pdfData.filePath,
       }
     } catch (error) {
       const errorMessage =

@@ -10,6 +10,8 @@ const nextConfig = {
   },
   serverExternalPackages: [
     "sharp",
+    "pdfkit",
+    "fontkit",
     "@mastra/core",
     "@mastra/memory",
     "@mastra/libsql",

@@ -1,6 +1,7 @@
 import { Agent } from "@mastra/core/agent"
 import { gpt53ChatModelId, gpt5MiniModelId } from "../../models/azure-openai"
 import { generateTrendingReportTool } from "./tools/generate-trending-report"
+import { getWorkspace } from "../../workspace/context"
 
 export const creativeAgent = new Agent({
   id: "creative-agent",
@@ -57,5 +58,6 @@ The generated report will include:
 - ALWAYS execute the tool for any research request
 - If the topic is ambiguous, make your best guess and proceed`,
   model: gpt5MiniModelId,
+  workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: { generateTrendingReportTool },
 })

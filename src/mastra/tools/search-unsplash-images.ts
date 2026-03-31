@@ -76,14 +76,16 @@ export const searchUnsplashImagesTool = createTool({
         params.append("orientation", orientation)
       }
 
-      const response = await fetch(
-        `https://api.unsplash.com/search/photos?${params.toString()}`,
-        {
-          headers: {
-            "Accept-Version": "v1",
-          },
-        }
-      )
+      const fetchUrl = `https://api.unsplash.com/search/photos?${params.toString()}`
+      console.log(`[unsplash] Fetching: ${fetchUrl.substring(0, 120)}...`)
+
+      const response = await fetch(fetchUrl, {
+        headers: {
+          "Accept-Version": "v1",
+        },
+      })
+
+      console.log(`[unsplash] Response status: ${response.status}`)
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}))
@@ -95,16 +97,26 @@ export const searchUnsplashImagesTool = createTool({
       }
 
       const data = await response.json()
+      console.log(
+        `[unsplash] API returned: total=${data.total}, total_pages=${data.total_pages}, results_length=${data.results?.length}`
+      )
+
+      if (!data.results || data.results.length === 0) {
+        console.warn(`[unsplash] No results for query: "${query}"`)
+        return { success: true, images: [] }
+      }
 
       const images = data.results.map((img: UnsplashImage) => ({
         id: img.id,
-        url: img.urls.regular, // Usamos regular (1080px de ancho)
-        description: img.description,
-        altDescription: img.alt_description,
+        url: img.urls.regular,
+        description: img.description ?? null,
+        altDescription: img.alt_description ?? null,
         photographer: img.user?.name || "Unknown",
         photographerUrl: img.user?.links?.html || "",
-        color: img.color,
+        color: img.color || "#000000",
       }))
+
+      console.log(`[unsplash] Mapped ${images.length} images successfully`)
 
       return {
         success: true,
