@@ -30,7 +30,7 @@ export const productionAgent = new Agent({
 
 ### 2. Background Removal (background-remover)
 - Remove backgrounds from images using AI
-- Output: Saved to "nobg/" folder with _nobg suffix (e.g., "nobg/copilot_nobg.png")
+- Output: Saved to "backgroundRemoved/" folder (e.g., "backgroundRemoved/copilot.png")
 - Models: small (fast), medium (default), large (quality)
 
 ### 3. Format Conversion (format-converter)
@@ -46,7 +46,7 @@ export const productionAgent = new Agent({
 
 ### 5. Image Vectorization (image-vectorizer)
 - Convert raster images to SVG
-- Output: Saved to "vector/" folder (e.g., "vector/copilot.svg")
+- Output: Saved to "vectorized/" folder (e.g., "vectorized/copilot.svg")
 - Modes: default (photos), graphic (logos/clipart)
 
 ### 6. Batch Asset Resizing (batch-asset-resizer)

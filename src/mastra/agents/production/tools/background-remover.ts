@@ -1,16 +1,8 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
-import * as path from "path"
-import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import { sanitizePath } from "../../../workspace"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
+import { audioServiceFetch } from "@/lib/audio-service"
+import { getProjectContext } from "../../../workspace/context"
 
 const MODELS = ["small", "medium", "large"] as const
 
@@ -21,8 +13,8 @@ export const backgroundRemoverTool = createTool({
 This tool automatically converts the image to PNG to preserve transparency.
 
 Output:
-- Images are saved to the "nobg/" folder with _nobg suffix
-- Example: "copilot.jpg" becomes "nobg/copilot_nobg.png"
+- Images are saved to the "backgroundRemoved/" folder
+- Example: "copilot.jpg" becomes "backgroundRemoved/copilot.png"
 
 Models:
 - small: Fastest, ~40MB (good for previews)
@@ -44,68 +36,89 @@ Examples:
       .optional()
       .default("medium")
       .describe("Model size: small (fast), medium (default), large (quality)"),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder name (default: backgroundRemoved)"),
+  }),
+  outputSchema: z.object({
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    results: z.array(
+      z.object({
+        original: z.string(),
+        outputPath: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
   }),
   execute: async (
-    { files, model = "medium" },
+    { files, model = "medium", outputFolder },
     context: ToolExecutionContext
   ) => {
-    const filesystem = getFilesystem(context)
-
-    const results: Array<{
-      original: string
-      outputPath: string
-    }> = []
-    const errors: Array<{ file: string; error: string }> = []
-
-    for (const file of files) {
-      const relInput = sanitizePath(file)
-
-      const exists = await filesystem.exists(relInput)
-      if (!exists) {
-        errors.push({ file: relInput, error: "File not found" })
-        continue
-      }
-
-      const baseName = path.basename(relInput, path.extname(relInput))
-      // Guardar en carpeta nobg/ con sufijo _nobg
-      const destPath = `nobg/${baseName}_nobg.png`
-
-      const tempDir = createTempWorkspace()
-
-      try {
-        const { localPath: srcPath } = await ensureLocalFile(
-          filesystem,
-          relInput,
-          tempDir
-        )
-
-        const { removeBackground } =
-          await import("@imgly/background-removal-node")
-
-        const blob = await removeBackground(srcPath, {
-          model: model as "small" | "medium" | "large",
-        })
-
-        const arrayBuffer = await blob.arrayBuffer()
-        const buffer = Buffer.from(arrayBuffer)
-
-        const processedBuffer = await sharp(buffer).png().toBuffer()
-
-        const localDestPath = path.join(tempDir, path.basename(destPath))
-        await sharp(processedBuffer).toFile(localDestPath)
-
-        await uploadToS3(filesystem, localDestPath, destPath)
-
-        results.push({
-          original: relInput,
-          outputPath: destPath,
-        })
-      } catch (err: any) {
-        errors.push({ file: relInput, error: err.message })
-      } finally {
-        cleanupTempWorkspace(tempDir)
+    const projectCtx = getProjectContext(context)
+    if (!projectCtx) {
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({ file: f, error: "No project context" })),
       }
     }
+
+    const { s3Prefix } = projectCtx
+    const apiBase = s3Prefix.replace(/^users\//, "")
+
+    let res: Response
+    try {
+      res = await audioServiceFetch(`/${apiBase}/remove-background`, {
+        method: "POST",
+        body: JSON.stringify({
+          files,
+          model,
+          ...(outputFolder ? { outputPath: outputFolder } : {}),
+        }),
+      })
+    } catch (err: any) {
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({
+          file: f,
+          error: `Network error: ${err.message}`,
+        })),
+      }
+    }
+
+    const data = await res.json()
+
+    if (!res.ok) {
+      const msg = data.error ?? `API error ${res.status}`
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({ file: f, error: msg })),
+      }
+    }
+
+    const apiResults: any[] = data.results ?? []
+    const results = apiResults
+      .filter((r) => !r.error)
+      .map((r) => ({ original: r.input, outputPath: r.output }))
+    const errors = apiResults
+      .filter((r) => r.error)
+      .map((r) => ({ file: r.input, error: r.error }))
 
     return {
       success: results.length > 0,

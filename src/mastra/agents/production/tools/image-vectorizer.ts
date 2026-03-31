@@ -1,13 +1,9 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
-import * as path from "path"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import pLimit from "p-limit"
-import { sanitizePath } from "../../../workspace"
-import { getFilesystem } from "../../../workspace/context"
+import { audioServiceFetch } from "@/lib/audio-service"
+import { getProjectContext } from "../../../workspace/context"
 
-const CONCURRENCY = 5
-const BATCH_TIMEOUT_MS = 240_000
 const MODES = ["default", "graphic"] as const
 
 export const imageVectorizerTool = createTool({
@@ -15,8 +11,8 @@ export const imageVectorizerTool = createTool({
   description: `Convert a raster image (JPG/PNG) to SVG vector format.
 
 Output:
-- Vectorized images are saved to the "vector/" folder
-- Example: "copilot.jpg" becomes "vector/copilot.svg"
+- Vectorized images are saved to the "vectorized/" folder
+- Example: "copilot.jpg" becomes "vectorized/copilot.svg"
 
 Modes:
 - default: Best for photos and complex images
@@ -37,74 +33,90 @@ Examples:
       .optional()
       .default("default")
       .describe("Mode: default (photos), graphic (logos/clipart)"),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder name (default: vectorized)"),
+  }),
+  outputSchema: z.object({
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    results: z.array(
+      z.object({
+        original: z.string(),
+        outputPath: z.string(),
+        mode: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
   }),
   execute: async (
-    { files, mode = "default" },
+    { files, mode = "default", outputFolder },
     context: ToolExecutionContext
   ) => {
-    const fs = getFilesystem(context)
+    const projectCtx = getProjectContext(context)
+    if (!projectCtx) {
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({ file: f, error: "No project context" })),
+      }
+    }
 
-    const results: Array<{
-      original: string
-      outputPath: string
-      mode: string
-    }> = []
-    const errors: Array<{ file: string; error: string }> = []
-    const skipped: string[] = []
+    const { s3Prefix } = projectCtx
+    const apiBase = s3Prefix.replace(/^users\//, "")
 
-    const limit = pLimit(CONCURRENCY)
-    const start = Date.now()
-
-    const promises = files.map((inputPath) =>
-      limit(async () => {
-        if (Date.now() - start > BATCH_TIMEOUT_MS) {
-          skipped.push(inputPath)
-          return
-        }
-
-        try {
-          const relInput = sanitizePath(inputPath)
-
-          const exists = await fs.exists(relInput)
-          if (!exists) {
-            errors.push({
-              file: relInput,
-              error: "File not found in workspace",
-            })
-            return
-          }
-
-          const inputExt = path.extname(relInput).toLowerCase()
-          if (![".jpg", ".jpeg", ".png", ".bmp", ".gif"].includes(inputExt)) {
-            errors.push({
-              file: relInput,
-              error: `Unsupported input format: ${inputExt}`,
-            })
-            return
-          }
-
-          const baseName = path.basename(relInput, inputExt)
-          // Guardar en carpeta vector/
-          const outputPath = `vector/${baseName}.svg`
-
-          const inputBuffer = (await fs.readFile(relInput)) as Buffer
-          const { vectorize } = await import("@neplex/vectorizer")
-          const svgContent = await vectorize(inputBuffer)
-
-          await fs.writeFile(outputPath, Buffer.from(svgContent, "utf-8"))
-
-          results.push({
-            original: relInput,
-            outputPath,
-            mode,
-          })
-        } catch (err: any) {
-          errors.push({ file: inputPath, error: err.message })
-        }
+    let res: Response
+    try {
+      res = await audioServiceFetch(`/${apiBase}/vectorize`, {
+        method: "POST",
+        body: JSON.stringify({
+          files,
+          mode,
+          ...(outputFolder ? { outputPath: outputFolder } : {}),
+        }),
       })
-    )
+    } catch (err: any) {
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({
+          file: f,
+          error: `Network error: ${err.message}`,
+        })),
+      }
+    }
 
-    await Promise.all(promises)
+    const data = await res.json()
+
+    if (!res.ok) {
+      const msg = data.error ?? `API error ${res.status}`
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({ file: f, error: msg })),
+      }
+    }
+
+    const apiResults: any[] = data.results ?? []
+    const results = apiResults
+      .filter((r) => !r.error)
+      .map((r) => ({ original: r.input, outputPath: r.output, mode: r.mode ?? mode }))
+    const errors = apiResults
+      .filter((r) => r.error)
+      .map((r) => ({ file: r.input, error: r.error }))
 
     return {
       success: results.length > 0,
@@ -112,8 +124,6 @@ Examples:
       failed: errors.length,
       results,
       errors,
-      skipped: skipped.length,
-      remaining: skipped,
     }
   },
 })
