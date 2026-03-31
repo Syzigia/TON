@@ -9,8 +9,6 @@ import { backgroundRemoverTool } from "./tools/background-remover"
 import { formatConverterTool } from "./tools/format-converter"
 import { imageResizerTool } from "./tools/image-resizer"
 import { imageVectorizerTool } from "./tools/image-vectorizer"
-import { audioConverterTool } from "./tools/audio-converter"
-import { videoConverterTool } from "./tools/video-converter"
 import { batchAssetResizerTool } from "./tools/batch-asset-resizer"
 import { preflightCheckerTool } from "./tools/preflight-checker"
 import { watermarkProoferTool } from "./tools/watermark-proofer"
@@ -25,53 +23,54 @@ export const productionAgent = new Agent({
 
 ### 1. Image Conversion (convert-to-webp)
 - Convert images to WebP format
+- Output: Saved to "webp/" folder (e.g., "webp/copilot.webp")
 - Workflow: First list files, then pass all paths in the "files" array
 - Never call multiple times - always batch in one call
 
 ### 2. Background Removal (background-remover)
 - Remove backgrounds from images using AI
+- Output: Saved to "nobg/" folder with _nobg suffix (e.g., "nobg/copilot_nobg.png")
 - Models: small (fast), medium (default), large (quality)
-- Output: PNG with transparency
 
 ### 3. Format Conversion (format-converter)
 - Convert between image formats: jpg, png, webp, tiff
+- Output: Saved to format-named folder (e.g., "webp/copilot.webp", "png/copilot.png")
 - Quality control for lossy formats (1-100)
 
 ### 4. Image Resizing (image-resizer)
 - Resize by width, height, or max dimension
+- Output: Saved to "resized/" folder with dimensions in filename
+- Example: "copilot.jpg" resized to 2000x4000 becomes "resized/copilot_2000x4000.jpg"
 - Supports stretch mode or preserve aspect ratio
 
 ### 5. Image Vectorization (image-vectorizer)
 - Convert raster images to SVG
+- Output: Saved to "vector/" folder (e.g., "vector/copilot.svg")
 - Modes: default (photos), graphic (logos/clipart)
 
-### 6. Audio Conversion (audio-converter)
-- Convert audio formats: mp3, wav, flac, m4a, aac, ogg
-- Bitrate control for compressed formats
-
-### 7. Video Conversion (video-converter)
-- Convert video formats: mp4, mov, avi, mkv, webm
-- Codec options: copy, h264, h265, vp9
-- Quality presets: low, medium, high
-
-### 8. Batch Asset Resizing (batch-asset-resizer)
+### 6. Batch Asset Resizing (batch-asset-resizer)
 - Create multiple sizes from one image
+- Output: Saved to "variants/" folder with preset name in filename
+- Example: "logo.png" with "logo_small" preset becomes "variants/logo_logo_small.png"
 - Presets: social, logo, web
 - Custom sizes supported
 
-### 9. Preflight Checker (preflight-checker)
+### 7. Preflight Checker (preflight-checker)
 - Validate files against print guidelines
 - Checks: DPI, dimensions, color mode, file size
 - Returns detailed report with issues and suggestions
 
-### 10. Watermark Proofer (watermark-proofer)
+### 8. Watermark Proofer (watermark-proofer)
 - Add text or image watermarks
+- Output: Saved to "proofs/" folder with _proof suffix (e.g., "proofs/copilot_proof.png")
 - Configurable per file type
 - Positions: center, bottom-right, tile
 
-### 11. Image Enhancement (image-enhancer)
-- Upscale images using lanczos3 algorithm
-- 2x scale factor supported
+### 9. Image Enhancement (image-enhancer)
+- Upscale images using AI-powered Real-ESRGAN model
+- Output: Saved to "enhanced/" folder with scale factor in filename
+- Example: "copilot.jpg" upscaled 2x becomes "enhanced/copilot_2x.png"
+- Supported scales: 2x, 3x, 4x
 
 ## IMPORTANT - Path rules:
 - To list the workspace root ALWAYS use path: "./"
@@ -102,8 +101,6 @@ When the user asks to process:
     formatConverterTool,
     imageResizerTool,
     imageVectorizerTool,
-    audioConverterTool,
-    videoConverterTool,
     batchAssetResizerTool,
     preflightCheckerTool,
     watermarkProoferTool,

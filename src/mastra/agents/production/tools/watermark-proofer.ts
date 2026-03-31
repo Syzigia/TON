@@ -3,14 +3,12 @@ import { z } from "zod"
 import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
+import pLimit from "p-limit"
 import { sanitizePath } from "../../../workspace"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
+import { getFilesystem } from "../../../workspace/context"
+
+const CONCURRENCY = 5
+const BATCH_TIMEOUT_MS = 240_000
 
 const WatermarkPosition = {
   CENTER: "center",
@@ -33,12 +31,15 @@ export const watermarkProoferTool = createTool({
   id: "watermark-proofer",
   description: `Apply watermarks to files for proofing purposes.
 
+Output:
+- Watermarked images are saved to the "proofs/" folder with _proof suffix
+- Example: "copilot.jpg" becomes "proofs/copilot_proof.png"
+
 Configure different watermarks for different file types. Supports text and image watermarks with configurable position, opacity, and other options.
 
 Examples:
-- Text watermark on PDFs: { files: ["doc.pdf"], watermarkConfig: { byExtension: { ".pdf": { type: "text", content: "PROOF", position: "center", opacity: 30 } } } }
-- Image watermark on images: { files: ["photo.jpg"], watermarkConfig: { byExtension: { ".jpg": { type: "image", content: "logo.png", position: "tile", opacity: 20 } } } }
-- Mixed: { files: ["doc.pdf", "photo.jpg"], watermarkConfig: { byExtension: { ".pdf": { type: "text", content: "DRAFT", position: "center" }, ".jpg": { type: "text", content: "SAMPLE", position: "bottom-right", opacity: 50 } } } }`,
+- Text watermark: { files: ["photo.jpg"], watermarkConfig: { byExtension: { ".jpg": { type: "text", content: "SAMPLE", position: "center", opacity: 30 } } } }
+- Image watermark: { files: ["photo.jpg"], watermarkConfig: { byExtension: { ".jpg": { type: "image", content: "logo.png", position: "tile", opacity: 20 } } } }`,
   inputSchema: z.object({
     files: z
       .array(z.string())
@@ -59,42 +60,12 @@ Examples:
       .optional()
       .default(true)
       .describe("Reduce resolution to 72 DPI for web-safe proofs"),
-    outputFolder: z
-      .string()
-      .optional()
-      .default("output/proofs")
-      .describe("Output folder for watermarked files"),
-  }),
-  outputSchema: z.object({
-    success: z.boolean(),
-    processed: z.number(),
-    failed: z.number(),
-    results: z.array(
-      z.object({
-        original: z.string(),
-        outputPath: z.string(),
-        watermark: z.string(),
-      })
-    ),
-    errors: z.array(
-      z.object({
-        file: z.string(),
-        error: z.string(),
-      })
-    ),
   }),
   execute: async (
-    {
-      files,
-      watermarkConfig,
-      reduceResolution = true,
-      outputFolder = "output/proofs",
-    },
+    { files, watermarkConfig, reduceResolution = true },
     context: ToolExecutionContext
   ) => {
-    const filesystem = getFilesystem(context)
-
-    console.log("[watermark-proofer] Starting:", { files, outputFolder })
+    const fs = getFilesystem(context)
 
     const results: Array<{
       original: string
@@ -102,123 +73,123 @@ Examples:
       watermark: string
     }> = []
     const errors: Array<{ file: string; error: string }> = []
+    const skipped: string[] = []
 
-    for (const file of files) {
-      const relFile = sanitizePath(file)
-      const exists = await filesystem.exists(relFile)
+    const limit = pLimit(CONCURRENCY)
+    const start = Date.now()
 
-      if (!exists) {
-        errors.push({ file: relFile, error: "File not found" })
-        continue
-      }
+    const promises = files.map((file) =>
+      limit(async () => {
+        if (Date.now() - start > BATCH_TIMEOUT_MS) {
+          skipped.push(file)
+          return
+        }
 
-      const ext = path.extname(relFile).toLowerCase()
-      const config =
-        watermarkConfig.byExtension[ext] || watermarkConfig.defaultConfig
+        try {
+          const relFile = sanitizePath(file)
+          const exists = await fs.exists(relFile)
 
-      if (!config) {
-        errors.push({
-          file: relFile,
-          error: `No watermark configuration for ${ext}`,
-        })
-        continue
-      }
-
-      const tempDir = createTempWorkspace()
-
-      try {
-        const { localPath: srcPath } = await ensureLocalFile(
-          filesystem,
-          relFile,
-          tempDir
-        )
-        const baseName = path.basename(relFile, ext)
-        const outputExt = ext === ".pdf" ? ".png" : ext
-        const outputPath = `${outputFolder}/${baseName}_proof${outputExt}`
-        const localDestPath = path.join(tempDir, path.basename(outputPath))
-
-        const metadata = await sharp(srcPath).metadata()
-        const width = metadata.width || 800
-        const height = metadata.height || 600
-
-        let watermarkOverlay: sharp.OverlayOptions[]
-        const opacity = (config.opacity ?? 30) / 100
-
-        if (config.type === "text") {
-          const fontSize =
-            config.fontSize || Math.max(20, Math.min(width, height) / 10)
-          const color = config.color || "#FF0000"
-
-          const svgText = `
-            <svg width="${width}" height="${height}">
-              <style>
-                .watermark {
-                  fill: ${color};
-                  font-size: ${fontSize}px;
-                  font-family: Arial, sans-serif;
-                  font-weight: bold;
-                  text-anchor: middle;
-                  dominant-baseline: middle;
-                }
-              </style>
-              ${
-                config.position === "tile"
-                  ? `
-                <text x="25%" y="25%" class="watermark" transform="rotate(-45 25% 25%)">${config.content}</text>
-                <text x="75%" y="25%" class="watermark" transform="rotate(-45 75% 25%)">${config.content}</text>
-                <text x="25%" y="75%" class="watermark" transform="rotate(-45 25% 75%)">${config.content}</text>
-                <text x="75%" y="75%" class="watermark" transform="rotate(-45 75% 75%)">${config.content}</text>
-              `
-                  : `
-                <text x="50%" y="50%" class="watermark">${config.content}</text>
-              `
-              }
-            </svg>
-          `
-
-          const textBuffer = Buffer.from(svgText)
-
-          if (config.position === "tile") {
-            watermarkOverlay = [
-              { input: textBuffer, top: 0, left: 0, blend: "dest-over" },
-            ]
-          } else if (config.position === "bottom-right") {
-            const textWidth = config.content.length * fontSize * 0.6
-            const textHeight = fontSize * 1.2
-            watermarkOverlay = [
-              {
-                input: textBuffer,
-                top: Math.max(0, height - textHeight - 20),
-                left: Math.max(0, width - textWidth - 20),
-                blend: "dest-over",
-              },
-            ]
-          } else {
-            watermarkOverlay = [
-              { input: textBuffer, top: 0, left: 0, blend: "dest-over" },
-            ]
+          if (!exists) {
+            errors.push({ file: relFile, error: "File not found" })
+            return
           }
-        } else {
-          const watermarkRelPath = sanitizePath(config.content)
-          const watermarkExists = await filesystem.exists(watermarkRelPath)
 
-          if (!watermarkExists) {
+          const ext = path.extname(relFile).toLowerCase()
+          const config =
+            watermarkConfig.byExtension[ext] || watermarkConfig.defaultConfig
+
+          if (!config) {
             errors.push({
               file: relFile,
-              error: `Watermark image not found: ${config.content}`,
+              error: `No watermark configuration for ${ext}`,
             })
-            continue
+            return
           }
 
-          const watermarkTempDir = createTempWorkspace()
-          try {
-            const { localPath: watermarkSrcPath } = await ensureLocalFile(
-              filesystem,
-              watermarkRelPath,
-              watermarkTempDir
-            )
+          const baseName = path.basename(relFile, ext)
+          const outputExt = ext === ".pdf" ? ".png" : ext
+          // Guardar en carpeta proofs/ con sufijo _proof
+          const outputPath = `proofs/${baseName}_proof${outputExt}`
 
-            const wmMeta = await sharp(watermarkSrcPath).metadata()
+          const inputBuffer = (await fs.readFile(relFile)) as Buffer
+
+          const metadata = await sharp(inputBuffer).metadata()
+          const width = metadata.width || 800
+          const height = metadata.height || 600
+
+          let watermarkOverlay: sharp.OverlayOptions[]
+          const opacity = (config.opacity ?? 30) / 100
+
+          if (config.type === "text") {
+            const fontSize =
+              config.fontSize || Math.max(20, Math.min(width, height) / 10)
+            const color = config.color || "#FF0000"
+
+            const svgText = `
+              <svg width="${width}" height="${height}">
+                <style>
+                  .watermark {
+                    fill: ${color};
+                    font-size: ${fontSize}px;
+                    font-family: Arial, sans-serif;
+                    font-weight: bold;
+                    text-anchor: middle;
+                    dominant-baseline: middle;
+                  }
+                </style>
+                ${
+                  config.position === "tile"
+                    ? `
+                  <text x="25%" y="25%" class="watermark" transform="rotate(-45 25% 25%)">${config.content}</text>
+                  <text x="75%" y="25%" class="watermark" transform="rotate(-45 75% 25%)">${config.content}</text>
+                  <text x="25%" y="75%" class="watermark" transform="rotate(-45 25% 75%)">${config.content}</text>
+                  <text x="75%" y="75%" class="watermark" transform="rotate(-45 75% 75%)">${config.content}</text>
+                `
+                    : `
+                  <text x="50%" y="50%" class="watermark">${config.content}</text>
+                `
+                }
+              </svg>
+            `
+
+            const textBuffer = Buffer.from(svgText)
+
+            if (config.position === "tile") {
+              watermarkOverlay = [
+                { input: textBuffer, top: 0, left: 0, blend: "dest-over" },
+              ]
+            } else if (config.position === "bottom-right") {
+              const textWidth = config.content.length * fontSize * 0.6
+              const textHeight = fontSize * 1.2
+              watermarkOverlay = [
+                {
+                  input: textBuffer,
+                  top: Math.max(0, height - textHeight - 20),
+                  left: Math.max(0, width - textWidth - 20),
+                  blend: "dest-over",
+                },
+              ]
+            } else {
+              watermarkOverlay = [
+                { input: textBuffer, top: 0, left: 0, blend: "dest-over" },
+              ]
+            }
+          } else {
+            const watermarkRelPath = sanitizePath(config.content)
+            const watermarkExists = await fs.exists(watermarkRelPath)
+
+            if (!watermarkExists) {
+              errors.push({
+                file: relFile,
+                error: `Watermark image not found: ${config.content}`,
+              })
+              return
+            }
+
+            const watermarkBuffer = (await fs.readFile(
+              watermarkRelPath
+            )) as Buffer
+            const wmMeta = await sharp(watermarkBuffer).metadata()
             const wmWidth = wmMeta.width || 200
             const wmHeight = wmMeta.height || 200
 
@@ -226,12 +197,12 @@ Examples:
             const scaledWidth = Math.round(wmWidth * scale)
             const scaledHeight = Math.round(wmHeight * scale)
 
-            let watermarkBuffer: Buffer
+            let finalWatermarkBuffer: Buffer
             if (config.position === "tile") {
               const tileCount = 4
               const tiles: Buffer[] = []
               for (let i = 0; i < tileCount; i++) {
-                const resized = await sharp(watermarkSrcPath)
+                const resized = await sharp(watermarkBuffer)
                   .resize(scaledWidth, scaledHeight, { fit: "inside" })
                   .ensureAlpha(opacity)
                   .toBuffer()
@@ -240,7 +211,7 @@ Examples:
 
               const canvasWidth = scaledWidth * 2
               const canvasHeight = scaledHeight * 2
-              watermarkBuffer = await sharp({
+              finalWatermarkBuffer = await sharp({
                 create: {
                   width: canvasWidth,
                   height: canvasHeight,
@@ -256,7 +227,7 @@ Examples:
                 ])
                 .toBuffer()
             } else {
-              watermarkBuffer = await sharp(watermarkSrcPath)
+              finalWatermarkBuffer = await sharp(watermarkBuffer)
                 .resize(scaledWidth, scaledHeight, { fit: "inside" })
                 .ensureAlpha(opacity)
                 .toBuffer()
@@ -274,39 +245,31 @@ Examples:
             }
 
             watermarkOverlay = [
-              { input: watermarkBuffer, top, left, blend: "dest-over" },
+              { input: finalWatermarkBuffer, top, left, blend: "dest-over" },
             ]
-          } finally {
-            cleanupTempWorkspace(watermarkTempDir)
           }
+
+          let pipeline = sharp(inputBuffer).composite(watermarkOverlay)
+
+          if (reduceResolution) {
+            pipeline = pipeline.png({ compressionLevel: 0 })
+          }
+
+          const outputBuffer = await pipeline.toBuffer()
+          await fs.writeFile(outputPath, outputBuffer)
+
+          results.push({
+            original: relFile,
+            outputPath,
+            watermark: config.content,
+          })
+        } catch (err: any) {
+          errors.push({ file, error: err.message })
         }
+      })
+    )
 
-        let pipeline = sharp(srcPath).composite(watermarkOverlay)
-
-        if (reduceResolution) {
-          pipeline = pipeline.png({ compressionLevel: 0 })
-        }
-
-        await pipeline.toFile(localDestPath)
-
-        await uploadToS3(filesystem, localDestPath, outputPath)
-
-        results.push({
-          original: relFile,
-          outputPath,
-          watermark: config.content,
-        })
-      } catch (err: any) {
-        errors.push({ file: relFile, error: err.message })
-      } finally {
-        cleanupTempWorkspace(tempDir)
-      }
-    }
-
-    console.log("[watermark-proofer] Complete:", {
-      processed: results.length,
-      failed: errors.length,
-    })
+    await Promise.all(promises)
 
     return {
       success: results.length > 0,
@@ -314,6 +277,8 @@ Examples:
       failed: errors.length,
       results,
       errors,
+      skipped: skipped.length,
+      remaining: skipped,
     }
   },
 })

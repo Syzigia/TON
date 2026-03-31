@@ -3,14 +3,12 @@ import { z } from "zod"
 import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
+import pLimit from "p-limit"
 import { sanitizePath } from "../../../workspace"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
+import { getFilesystem } from "../../../workspace/context"
+
+const CONCURRENCY = 5
+const BATCH_TIMEOUT_MS = 240_000
 
 const SOCIAL_PRESETS: Record<
   string,
@@ -87,6 +85,11 @@ export const batchAssetResizerTool = createTool({
   id: "batch-asset-resizer",
   description: `Resize images to multiple preset sizes or custom dimensions.
 
+Output:
+- Resized images are saved to the "variants/" folder
+- Each variant is named: {original}_{preset_name}.{ext}
+- Example: "logo.png" with "logo_small" preset becomes "variants/logo_logo_small.png"
+
 Presets:
 - social: Common social media sizes (instagram, twitter, linkedin, facebook, youtube)
 - logo: Logo sizes (favicon, small, medium, large, xlarge)
@@ -116,48 +119,12 @@ Examples:
       )
       .optional()
       .describe("Custom size configurations"),
-    outputFolder: z
-      .string()
-      .optional()
-      .default("output/variants")
-      .describe("Output folder for resized files"),
-  }),
-  outputSchema: z.object({
-    success: z.boolean(),
-    processed: z.number(),
-    failed: z.number(),
-    results: z.array(
-      z.object({
-        original: z.string(),
-        variants: z.array(
-          z.object({
-            name: z.string(),
-            outputPath: z.string(),
-            width: z.number(),
-            height: z.number(),
-          })
-        ),
-      })
-    ),
-    errors: z.array(
-      z.object({
-        file: z.string(),
-        error: z.string(),
-      })
-    ),
   }),
   execute: async (
-    { files, presets = [], customSizes = [], outputFolder = "output/variants" },
+    { files, presets = [], customSizes = [] },
     context: ToolExecutionContext
   ) => {
-    const filesystem = getFilesystem(context)
-
-    console.log("[batch-asset-resizer] Starting:", {
-      files,
-      presets,
-      customSizes,
-    })
-
+    const fs = getFilesystem(context)
     const sizes = [...resolvePresets(presets), ...customSizes]
 
     if (sizes.length === 0) {
@@ -167,6 +134,8 @@ Examples:
         failed: 0,
         results: [],
         errors: [{ file: "", error: "No presets or custom sizes provided" }],
+        skipped: 0,
+        remaining: [],
       }
     }
 
@@ -180,76 +149,77 @@ Examples:
       }>
     }> = []
     const errors: Array<{ file: string; error: string }> = []
+    const skipped: string[] = []
 
-    for (const file of files) {
-      const relFile = sanitizePath(file)
-      const exists = await filesystem.exists(relFile)
+    const limit = pLimit(CONCURRENCY)
+    const start = Date.now()
 
-      if (!exists) {
-        errors.push({ file: relFile, error: "File not found" })
-        continue
-      }
+    const promises = files.map((file) =>
+      limit(async () => {
+        if (Date.now() - start > BATCH_TIMEOUT_MS) {
+          skipped.push(file)
+          return
+        }
 
-      const tempDir = createTempWorkspace()
-      const fileResults: Array<{
-        name: string
-        outputPath: string
-        width: number
-        height: number
-      }> = []
+        try {
+          const relFile = sanitizePath(file)
+          const exists = await fs.exists(relFile)
 
-      try {
-        const { localPath: srcPath } = await ensureLocalFile(
-          filesystem,
-          relFile,
-          tempDir
-        )
-        const ext = path.extname(relFile).toLowerCase()
-        const baseName = path.basename(relFile, ext)
-
-        for (const size of sizes) {
-          try {
-            const outputName = `${baseName}_${size.name}${ext}`
-            const outputPath = `${outputFolder}/${outputName}`
-            const localDestPath = path.join(tempDir, outputName)
-
-            await sharp(srcPath)
-              .resize(size.width, size.height, {
-                fit: "inside",
-                withoutEnlargement: false,
-              })
-              .toFile(localDestPath)
-
-            await uploadToS3(filesystem, localDestPath, outputPath)
-
-            fileResults.push({
-              name: size.name,
-              outputPath,
-              width: size.width,
-              height: size.height,
-            })
-          } catch (err: any) {
-            errors.push({
-              file: relFile,
-              error: `Failed to create ${size.name}: ${err.message}`,
-            })
+          if (!exists) {
+            errors.push({ file: relFile, error: "File not found" })
+            return
           }
-        }
 
-        if (fileResults.length > 0) {
-          results.push({ original: relFile, variants: fileResults })
-        }
-      } catch (err: any) {
-        errors.push({ file: relFile, error: err.message })
-      } finally {
-        cleanupTempWorkspace(tempDir)
-      }
-    }
+          const ext = path.extname(relFile).toLowerCase()
+          const baseName = path.basename(relFile, ext)
+          const inputBuffer = (await fs.readFile(relFile)) as Buffer
 
-    console.log("[batch-asset-resizer] Complete:", {
-      processed: results.length,
-      failed: errors.length,
-    })
+          const fileResults: Array<{
+            name: string
+            outputPath: string
+            width: number
+            height: number
+          }> = []
+
+          for (const size of sizes) {
+            try {
+              // Guardar en carpeta variants/
+              const outputName = `${baseName}_${size.name}${ext}`
+              const outputPath = `variants/${outputName}`
+
+              const outputBuffer = await sharp(inputBuffer)
+                .resize(size.width, size.height, {
+                  fit: "inside",
+                  withoutEnlargement: false,
+                })
+                .toBuffer()
+
+              await fs.writeFile(outputPath, outputBuffer)
+
+              fileResults.push({
+                name: size.name,
+                outputPath,
+                width: size.width,
+                height: size.height,
+              })
+            } catch (err: any) {
+              errors.push({
+                file: relFile,
+                error: `Failed to create ${size.name}: ${err.message}`,
+              })
+            }
+          }
+
+          if (fileResults.length > 0) {
+            results.push({ original: relFile, variants: fileResults })
+          }
+        } catch (err: any) {
+          errors.push({ file, error: err.message })
+        }
+      })
+    )
+
+    await Promise.all(promises)
 
     return {
       success: results.length > 0,
@@ -257,6 +227,8 @@ Examples:
       failed: errors.length,
       results,
       errors,
+      skipped: skipped.length,
+      remaining: skipped,
     }
   },
 })

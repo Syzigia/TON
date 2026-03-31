@@ -25,13 +25,17 @@ export const imageEnhancerTool = createTool({
 
 This tool uses the Real-ESRGAN AI model via Replicate to upscale images with high quality. It provides much better results than traditional interpolation methods.
 
+Output:
+- Enhanced images are saved to the "enhanced/" folder
+- Filename includes scale factor: {name}_{scale}x.{ext}
+- Example: "copilot.jpg" upscaled 2x becomes "enhanced/copilot_2x.png"
+
 Supported scales: 2x, 3x, 4x
 
 Examples:
 - Upscale 2x: { files: ["small-photo.jpg"], scale: 2 }
 - Upscale 4x: { files: ["photo.jpg"], scale: 4 }
-- Upscale and convert to WebP: { files: ["photo.jpg"], scale: 2, outputFormat: "webp" }
-- Custom output: { files: ["image.png"], scale: 2, outputFolder: "upscaled/" }`,
+- Upscale and convert to WebP: { files: ["photo.jpg"], scale: 2, outputFormat: "webp" }`,
   inputSchema: z.object({
     files: z
       .array(z.string())
@@ -47,11 +51,6 @@ Examples:
       .enum(OUTPUT_FORMATS)
       .optional()
       .describe("Output format (default: preserve original)"),
-    outputFolder: z
-      .string()
-      .optional()
-      .default("output/enhanced")
-      .describe("Output folder for enhanced files"),
     quality: z
       .number()
       .min(1)
@@ -65,41 +64,11 @@ Examples:
       .default(false)
       .describe("Apply face enhancement for portraits (slower)"),
   }),
-  outputSchema: z.object({
-    success: z.boolean(),
-    processed: z.number(),
-    failed: z.number(),
-    results: z.array(
-      z.object({
-        original: z.string(),
-        outputPath: z.string(),
-        originalWidth: z.number(),
-        originalHeight: z.number(),
-        newWidth: z.number(),
-        newHeight: z.number(),
-      })
-    ),
-    errors: z.array(
-      z.object({
-        file: z.string(),
-        error: z.string(),
-      })
-    ),
-  }),
   execute: async (
-    {
-      files,
-      scale = 2,
-      outputFormat,
-      outputFolder = "output/enhanced",
-      quality = 90,
-      faceEnhance = false,
-    },
+    { files, scale = 2, outputFormat, quality = 90, faceEnhance = false },
     context: ToolExecutionContext
   ) => {
     const filesystem = getFilesystem(context)
-
-    console.log("[image-enhancer] Starting:", { files, scale, outputFolder })
 
     if (![2, 3, 4].includes(scale)) {
       return {
@@ -188,13 +157,10 @@ Examples:
         const format = outputFormat || originalExt.replace(".", "") || "png"
         const outputExt = format === "jpeg" ? ".jpeg" : `.${format}`
 
+        // Guardar en carpeta enhanced/ con sufijo _{scale}x
         const outputName = `${path.basename(relFile, originalExt)}_${scale}x${outputExt}`
-        const outputPath = `${outputFolder}/${outputName}`
+        const outputPath = `enhanced/${outputName}`
         const localDestPath = path.join(tempDir, outputName)
-
-        console.log(
-          `[image-enhancer] Processing ${relFile} with scale ${scale}x`
-        )
 
         const output = await replicate.run("nightmareai/real-esrgan:f121d640", {
           input: {
@@ -241,20 +207,11 @@ Examples:
           newHeight,
         })
       } catch (err: any) {
-        console.error(
-          `[image-enhancer] Error processing ${relFile}:`,
-          err.message
-        )
         errors.push({ file: relFile, error: err.message })
       } finally {
         cleanupTempWorkspace(tempDir)
       }
     }
-
-    console.log("[image-enhancer] Complete:", {
-      processed: results.length,
-      failed: errors.length,
-    })
 
     return {
       success: results.length > 0,

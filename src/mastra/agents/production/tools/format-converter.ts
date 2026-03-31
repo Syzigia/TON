@@ -3,15 +3,12 @@ import { z } from "zod"
 import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
+import pLimit from "p-limit"
 import { sanitizePath } from "../../../workspace"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
+import { getFilesystem } from "../../../workspace/context"
 
+const CONCURRENCY = 5
+const BATCH_TIMEOUT_MS = 240_000
 const OUTPUT_FORMATS = ["jpg", "jpeg", "png", "webp", "tiff"] as const
 
 function getOutputExtension(format: string): string {
@@ -25,22 +22,24 @@ export const formatConverterTool = createTool({
 Supported input formats: jpg, jpeg, png, webp, tiff, psd, raw, arw, cr2, nef, dng, svg
 Supported output formats: jpg, png, webp, tiff
 
+Output:
+- Converted images are saved to a folder named after the format
+- Example: converting to webp saves to "webp/copilot.webp"
+- Example: converting to png saves to "png/copilot.png"
+
 For SVG output, use the image-vectorizer tool instead.
 
 Examples:
-- Convert to WebP: { inputPath: "photo.jpg", outputFormat: "webp" }
-- Convert to PNG: { inputPath: "photo.jpg", outputFormat: "png", quality: 90 }`,
+- Convert to WebP: { files: ["photo.jpg"], outputFormat: "webp" }
+- Convert to PNG: { files: ["photo.jpg"], outputFormat: "png", quality: 90 }`,
   inputSchema: z.object({
-    inputPath: z
-      .string()
-      .describe("Relative path to the input image within the workspace"),
-    outputFormat: z.enum(OUTPUT_FORMATS).describe("Desired output format"),
-    outputPath: z
-      .string()
-      .optional()
+    files: z
+      .array(z.string())
+      .min(1)
       .describe(
-        "Optional output path (relative to workspace). If not provided, saves to output/ folder"
+        "Array of relative paths to the input images within the workspace"
       ),
+    outputFormat: z.enum(OUTPUT_FORMATS).describe("Desired output format"),
     quality: z
       .number()
       .min(1)
@@ -49,108 +48,100 @@ Examples:
       .default(80)
       .describe("Quality for lossy formats (1-100, default: 80)"),
   }),
-  outputSchema: z.object({
-    success: z.boolean(),
-    inputPath: z.string(),
-    outputPath: z.string(),
-    message: z.string(),
-  }),
   execute: async (
-    { inputPath, outputFormat, outputPath, quality = 80 },
+    { files, outputFormat, quality = 80 },
     context: ToolExecutionContext
   ) => {
-    const filesystem = getFilesystem(context)
+    const fs = getFilesystem(context)
+    const results: Array<{
+      original: string
+      outputPath: string
+      format: string
+    }> = []
+    const errors: Array<{ file: string; error: string }> = []
+    const skipped: string[] = []
 
-    console.log("[format-converter] Starting conversion:", {
-      inputPath,
-      outputFormat,
-      quality,
-    })
+    const limit = pLimit(CONCURRENCY)
+    const start = Date.now()
 
-    const relInput = sanitizePath(inputPath)
+    const promises = files.map((inputPath) =>
+      limit(async () => {
+        if (Date.now() - start > BATCH_TIMEOUT_MS) {
+          skipped.push(inputPath)
+          return
+        }
 
-    const exists = await filesystem.exists(relInput)
-    if (!exists) {
-      console.log("[format-converter] File not found:", relInput)
-      return {
-        success: false,
-        inputPath: relInput,
-        outputPath: "",
-        message: `File not found: ${inputPath}`,
-      }
-    }
+        try {
+          const relInput = sanitizePath(inputPath)
 
-    let destPath: string
-
-    if (outputPath) {
-      const relOutput = sanitizePath(outputPath)
-      destPath = relOutput.includes(".")
-        ? relOutput
-        : `${relOutput}${getOutputExtension(outputFormat)}`
-    } else {
-      const baseName = path.basename(relInput, path.extname(relInput))
-      destPath = `output/${baseName}${getOutputExtension(outputFormat)}`
-    }
-
-    const tempDir = createTempWorkspace()
-
-    try {
-      const { localPath: srcPath } = await ensureLocalFile(
-        filesystem,
-        relInput,
-        tempDir
-      )
-
-      const localDestPath = path.join(tempDir, path.basename(destPath))
-
-      const pipeline = sharp(srcPath)
-
-      const outputExt = path.extname(destPath).toLowerCase()
-
-      switch (outputExt) {
-        case ".jpg":
-        case ".jpeg":
-          await pipeline.jpeg({ quality }).toFile(localDestPath)
-          break
-        case ".png":
-          await pipeline
-            .png({ quality: Math.round(quality / 10) })
-            .toFile(localDestPath)
-          break
-        case ".webp":
-          await pipeline.webp({ quality }).toFile(localDestPath)
-          break
-        case ".tiff":
-          await pipeline.tiff({ quality }).toFile(localDestPath)
-          break
-        default:
-          return {
-            success: false,
-            inputPath: relInput,
-            outputPath: "",
-            message: `Unsupported output format: ${outputFormat}`,
+          const exists = await fs.exists(relInput)
+          if (!exists) {
+            errors.push({
+              file: relInput,
+              error: "File not found in workspace",
+            })
+            return
           }
-      }
 
-      await uploadToS3(filesystem, localDestPath, destPath)
+          const ext = path.extname(relInput).toLowerCase()
+          const baseName = path.basename(relInput, ext)
+          const outputExt = getOutputExtension(outputFormat)
 
-      console.log("[format-converter] Conversion successful:", destPath)
-      return {
-        success: true,
-        inputPath: relInput,
-        outputPath: destPath,
-        message: `Converted: ${path.basename(relInput)} -> ${path.basename(destPath)}`,
-      }
-    } catch (err: any) {
-      console.log("[format-converter] Error:", err.message)
-      return {
-        success: false,
-        inputPath: relInput,
-        outputPath: "",
-        message: `Error converting: ${err.message}`,
-      }
-    } finally {
-      cleanupTempWorkspace(tempDir)
+          // Guardar en carpeta según formato: webp/, png/, jpg/, tiff/
+          const outputPath = `${outputFormat.toLowerCase()}/${baseName}${outputExt}`
+
+          const inputBuffer = (await fs.readFile(relInput)) as Buffer
+          let outputBuffer: Buffer
+
+          const pipeline = sharp(inputBuffer)
+
+          switch (outputFormat.toLowerCase()) {
+            case "jpg":
+            case "jpeg":
+              outputBuffer = await pipeline.jpeg({ quality }).toBuffer()
+              break
+            case "png":
+              outputBuffer = await pipeline
+                .png({ quality: Math.round(quality / 10) })
+                .toBuffer()
+              break
+            case "webp":
+              outputBuffer = await pipeline.webp({ quality }).toBuffer()
+              break
+            case "tiff":
+              outputBuffer = await pipeline.tiff({ quality }).toBuffer()
+              break
+            default:
+              errors.push({
+                file: relInput,
+                error: `Unsupported output format: ${outputFormat}`,
+              })
+              return
+          }
+
+          await fs.writeFile(outputPath, outputBuffer)
+
+          results.push({
+            original: relInput,
+            outputPath,
+            format: outputFormat,
+          })
+        } catch (err: any) {
+          errors.push({ file: inputPath, error: err.message })
+        }
+      })
+    )
+
+    await Promise.all(promises)
+
+    return {
+      success: results.length > 0,
+      converted: results.length,
+      failed: errors.length,
+      results,
+      errors,
+      skipped: skipped.length,
+      remaining: skipped,
     }
   },
 })

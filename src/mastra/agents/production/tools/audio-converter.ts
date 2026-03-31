@@ -1,3 +1,7 @@
+// Tool disabled - requires @ffmpeg-installer/ffmpeg
+// TODO: Re-enable when FFmpeg is needed
+
+/*
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import * as path from "path"
@@ -184,3 +188,7 @@ Examples:
     }
   },
 })
+*/
+
+// Placeholder export to prevent import errors
+export const audioConverterTool = null as any

@@ -20,23 +20,24 @@ export const backgroundRemoverTool = createTool({
 
 This tool automatically converts the image to PNG to preserve transparency.
 
+Output:
+- Images are saved to the "nobg/" folder with _nobg suffix
+- Example: "copilot.jpg" becomes "nobg/copilot_nobg.png"
+
 Models:
 - small: Fastest, ~40MB (good for previews)
 - medium: Best balance (default, ~80MB)
 - large: Highest quality, slower
 
 Examples:
-- Remove background: { inputPath: "photo.jpg" }
-- With custom output: { inputPath: "photo.jpg", outputPath: "no-bg/result.png" }`,
+- Remove background: { files: ["photo.jpg"] }
+- Remove from multiple: { files: ["photo1.jpg", "photo2.png"] }`,
   inputSchema: z.object({
-    inputPath: z
-      .string()
-      .describe("Relative path to the input image within the workspace"),
-    outputPath: z
-      .string()
-      .optional()
+    files: z
+      .array(z.string())
+      .min(1)
       .describe(
-        "Optional output path. If not provided, saves to output/ folder with _nobg suffix"
+        "Array of relative paths to the input images within the workspace"
       ),
     model: z
       .enum(MODELS)
@@ -44,93 +45,74 @@ Examples:
       .default("medium")
       .describe("Model size: small (fast), medium (default), large (quality)"),
   }),
-  outputSchema: z.object({
-    success: z.boolean(),
-    inputPath: z.string(),
-    outputPath: z.string(),
-    message: z.string(),
-  }),
   execute: async (
-    { inputPath, outputPath, model = "medium" },
+    { files, model = "medium" },
     context: ToolExecutionContext
   ) => {
     const filesystem = getFilesystem(context)
 
-    console.log("[background-remover] Starting:", {
-      inputPath,
-      outputPath,
-      model,
-    })
+    const results: Array<{
+      original: string
+      outputPath: string
+    }> = []
+    const errors: Array<{ file: string; error: string }> = []
 
-    const relInput = sanitizePath(inputPath)
+    for (const file of files) {
+      const relInput = sanitizePath(file)
 
-    const exists = await filesystem.exists(relInput)
-    if (!exists) {
-      console.log("[background-remover] File not found:", relInput)
-      return {
-        success: false,
-        inputPath: relInput,
-        outputPath: "",
-        message: `File not found: ${inputPath}`,
+      const exists = await filesystem.exists(relInput)
+      if (!exists) {
+        errors.push({ file: relInput, error: "File not found" })
+        continue
       }
-    }
 
-    let destPath: string
-
-    if (outputPath) {
-      const relOutput = sanitizePath(outputPath)
-      destPath = relOutput.endsWith(".png") ? relOutput : `${relOutput}.png`
-    } else {
       const baseName = path.basename(relInput, path.extname(relInput))
-      destPath = `output/${baseName}_nobg.png`
+      // Guardar en carpeta nobg/ con sufijo _nobg
+      const destPath = `nobg/${baseName}_nobg.png`
+
+      const tempDir = createTempWorkspace()
+
+      try {
+        const { localPath: srcPath } = await ensureLocalFile(
+          filesystem,
+          relInput,
+          tempDir
+        )
+
+        const { removeBackground } =
+          await import("@imgly/background-removal-node")
+
+        const blob = await removeBackground(srcPath, {
+          model: model as "small" | "medium" | "large",
+        })
+
+        const arrayBuffer = await blob.arrayBuffer()
+        const buffer = Buffer.from(arrayBuffer)
+
+        const processedBuffer = await sharp(buffer).png().toBuffer()
+
+        const localDestPath = path.join(tempDir, path.basename(destPath))
+        await sharp(processedBuffer).toFile(localDestPath)
+
+        await uploadToS3(filesystem, localDestPath, destPath)
+
+        results.push({
+          original: relInput,
+          outputPath: destPath,
+        })
+      } catch (err: any) {
+        errors.push({ file: relInput, error: err.message })
+      } finally {
+        cleanupTempWorkspace(tempDir)
+      }
     }
 
-    const tempDir = createTempWorkspace()
-
-    try {
-      const { localPath: srcPath } = await ensureLocalFile(
-        filesystem,
-        relInput,
-        tempDir
-      )
-
-      const { removeBackground } =
-        await import("@imgly/background-removal-node")
-
-      const blob = await removeBackground(srcPath, {
-        model: model as "small" | "medium" | "large",
-      })
-
-      const arrayBuffer = await blob.arrayBuffer()
-      const buffer = Buffer.from(arrayBuffer)
-
-      const processedBuffer = await sharp(buffer).png().toBuffer()
-
-      const localDestPath = path.join(tempDir, path.basename(destPath))
-      await sharp(processedBuffer).toFile(localDestPath)
-
-      await uploadToS3(filesystem, localDestPath, destPath)
-
-      console.log(
-        "[background-remover] Background removed successfully:",
-        destPath
-      )
-      return {
-        success: true,
-        inputPath: relInput,
-        outputPath: destPath,
-        message: `Background removed: ${path.basename(relInput)} -> ${path.basename(destPath)}`,
-      }
-    } catch (err: any) {
-      console.log("[background-remover] Error:", err.message)
-      return {
-        success: false,
-        inputPath: relInput,
-        outputPath: "",
-        message: `Error removing background: ${err.message}`,
-      }
-    } finally {
-      cleanupTempWorkspace(tempDir)
+    return {
+      success: results.length > 0,
+      processed: results.length,
+      failed: errors.length,
+      results,
+      errors,
     }
   },
 })

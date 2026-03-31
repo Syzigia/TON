@@ -3,14 +3,12 @@ import { z } from "zod"
 import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
+import pLimit from "p-limit"
 import { sanitizePath } from "../../../workspace"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
+import { getFilesystem } from "../../../workspace/context"
+
+const CONCURRENCY = 5
+const BATCH_TIMEOUT_MS = 240_000
 
 export const imageResizerTool = createTool({
   id: "image-resizer",
@@ -21,20 +19,20 @@ You can specify:
 - Max dimension (fit within while preserving aspect ratio)
 - Stretch (force exact dimensions, ignoring aspect ratio)
 
+Output:
+- Resized images are saved to the "resized/" folder
+- Filename includes dimensions: {name}_{width}x{height}.{ext}
+
 Examples:
-- Resize by width: { inputPath: "photo.jpg", width: 800 }
-- Resize by height: { inputPath: "photo.jpg", height: 600 }
-- Max dimension: { inputPath: "photo.jpg", maxDimension: 1920 }
-- Exact dimensions: { inputPath: "photo.jpg", width: 800, height: 600, stretch: true }`,
+- Resize to exact: { files: ["photo.jpg"], width: 2000, height: 4000 }
+- Resize by width: { files: ["photo.jpg"], width: 800 }
+- Max dimension: { files: ["photo.jpg"], maxDimension: 1920 }`,
   inputSchema: z.object({
-    inputPath: z
-      .string()
-      .describe("Relative path to the input image within the workspace"),
-    outputPath: z
-      .string()
-      .optional()
+    files: z
+      .array(z.string())
+      .min(1)
       .describe(
-        "Optional output path. If not provided, saves to output/ folder with _resized suffix"
+        "Array of relative paths to the input images within the workspace"
       ),
     width: z.number().positive().optional().describe("Target width in pixels"),
     height: z
@@ -57,137 +55,138 @@ Examples:
         "If true, stretch to exact dimensions. If false, preserve aspect ratio"
       ),
   }),
-  outputSchema: z.object({
-    success: z.boolean(),
-    inputPath: z.string(),
-    outputPath: z.string(),
-    message: z.string(),
-  }),
   execute: async (
-    { inputPath, outputPath, width, height, maxDimension, stretch = false },
+    { files, width, height, maxDimension, stretch = false },
     context: ToolExecutionContext
   ) => {
-    const filesystem = getFilesystem(context)
-
-    console.log("[image-resizer] Starting resize:", {
-      inputPath,
-      width,
-      height,
-      maxDimension,
-      stretch,
-    })
-
-    const relInput = sanitizePath(inputPath)
-
-    const exists = await filesystem.exists(relInput)
-    if (!exists) {
-      console.log("[image-resizer] File not found:", relInput)
-      return {
-        success: false,
-        inputPath: relInput,
-        outputPath: "",
-        message: `File not found: ${inputPath}`,
-      }
-    }
+    const fs = getFilesystem(context)
+    const results: Array<{
+      original: string
+      outputPath: string
+      width: number
+      height: number
+    }> = []
+    const errors: Array<{ file: string; error: string }> = []
+    const skipped: string[] = []
 
     if (!width && !height && !maxDimension) {
-      console.log("[image-resizer] No dimensions specified")
       return {
         success: false,
-        inputPath: relInput,
-        outputPath: "",
-        message: "Please specify width, height, or maxDimension",
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({
+          file: f,
+          error: "Please specify width, height, or maxDimension",
+        })),
+        skipped: 0,
+        remaining: [],
       }
     }
 
-    let destPath: string
+    const limit = pLimit(CONCURRENCY)
+    const start = Date.now()
 
-    if (outputPath) {
-      const relOutput = sanitizePath(outputPath)
-      destPath = relOutput
-    } else {
-      const baseName = path.basename(relInput, path.extname(relInput))
-      const ext = path.extname(relInput)
-      destPath = `output/${baseName}_resized${ext}`
-    }
-
-    const tempDir = createTempWorkspace()
-
-    try {
-      const { localPath: srcPath } = await ensureLocalFile(
-        filesystem,
-        relInput,
-        tempDir
-      )
-
-      const localDestPath = path.join(tempDir, path.basename(destPath))
-
-      let pipeline = sharp(srcPath)
-
-      let finalWidth = width
-      let finalHeight = height
-
-      if (maxDimension) {
-        const metadata = await sharp(srcPath).metadata()
-        const currentMax = Math.max(metadata.width || 0, metadata.height || 0)
-
-        if (currentMax > maxDimension) {
-          const scale = maxDimension / currentMax
-          finalWidth = Math.round((metadata.width || 0) * scale)
-          finalHeight = Math.round((metadata.height || 0) * scale)
-        } else {
-          finalWidth = metadata.width
-          finalHeight = metadata.height
+    const promises = files.map((inputPath) =>
+      limit(async () => {
+        if (Date.now() - start > BATCH_TIMEOUT_MS) {
+          skipped.push(inputPath)
+          return
         }
-      }
 
-      if (finalWidth || finalHeight) {
-        pipeline = pipeline.resize({
-          width: finalWidth,
-          height: finalHeight,
-          fit: stretch ? "fill" : "inside",
-          withoutEnlargement: true,
-        })
-      }
+        try {
+          const relInput = sanitizePath(inputPath)
 
-      const ext = path.extname(destPath).toLowerCase()
-      switch (ext) {
-        case ".jpg":
-        case ".jpeg":
-          await pipeline.jpeg({ quality: 90 }).toFile(localDestPath)
-          break
-        case ".png":
-          await pipeline.png().toFile(localDestPath)
-          break
-        case ".webp":
-          await pipeline.webp({ quality: 90 }).toFile(localDestPath)
-          break
-        case ".tiff":
-          await pipeline.tiff({ quality: 90 }).toFile(localDestPath)
-          break
-        default:
-          await pipeline.toFile(localDestPath)
-      }
+          const exists = await fs.exists(relInput)
+          if (!exists) {
+            errors.push({
+              file: relInput,
+              error: "File not found in workspace",
+            })
+            return
+          }
 
-      await uploadToS3(filesystem, localDestPath, destPath)
+          const ext = path.extname(relInput).toLowerCase()
+          const baseName = path.basename(relInput, ext)
 
-      console.log("[image-resizer] Resize successful:", destPath)
-      return {
-        success: true,
-        inputPath: relInput,
-        outputPath: destPath,
-        message: `Resized: ${path.basename(relInput)} -> ${path.basename(destPath)} (${finalWidth}x${finalHeight})`,
-      }
-    } catch (err: any) {
-      console.log("[image-resizer] Error:", err.message)
-      return {
-        success: false,
-        inputPath: relInput,
-        outputPath: "",
-        message: `Error resizing: ${err.message}`,
-      }
-    } finally {
-      cleanupTempWorkspace(tempDir)
+          const inputBuffer = (await fs.readFile(relInput)) as Buffer
+          let pipeline = sharp(inputBuffer)
+
+          let finalWidth = width
+          let finalHeight = height
+
+          if (maxDimension) {
+            const metadata = await sharp(inputBuffer).metadata()
+            const currentMax = Math.max(
+              metadata.width || 0,
+              metadata.height || 0
+            )
+
+            if (currentMax > maxDimension) {
+              const scale = maxDimension / currentMax
+              finalWidth = Math.round((metadata.width || 0) * scale)
+              finalHeight = Math.round((metadata.height || 0) * scale)
+            } else {
+              finalWidth = metadata.width || 0
+              finalHeight = metadata.height || 0
+            }
+          }
+
+          if (finalWidth || finalHeight) {
+            pipeline = pipeline.resize({
+              width: finalWidth,
+              height: finalHeight,
+              fit: stretch ? "fill" : "inside",
+              withoutEnlargement: true,
+            })
+          }
+
+          let outputBuffer: Buffer
+
+          switch (ext) {
+            case ".jpg":
+            case ".jpeg":
+              outputBuffer = await pipeline.jpeg({ quality: 90 }).toBuffer()
+              break
+            case ".png":
+              outputBuffer = await pipeline.png().toBuffer()
+              break
+            case ".webp":
+              outputBuffer = await pipeline.webp({ quality: 90 }).toBuffer()
+              break
+            case ".tiff":
+              outputBuffer = await pipeline.tiff({ quality: 90 }).toBuffer()
+              break
+            default:
+              outputBuffer = await pipeline.toBuffer()
+          }
+
+          // Nombre incluye dimensiones: {name}_{width}x{height}.{ext}
+          const outputPath = `resized/${baseName}_${finalWidth}x${finalHeight}${ext}`
+          await fs.writeFile(outputPath, outputBuffer)
+
+          results.push({
+            original: relInput,
+            outputPath,
+            width: finalWidth || 0,
+            height: finalHeight || 0,
+          })
+        } catch (err: any) {
+          errors.push({ file: inputPath, error: err.message })
+        }
+      })
+    )
+
+    await Promise.all(promises)
+
+    return {
+      success: results.length > 0,
+      processed: results.length,
+      failed: errors.length,
+      results,
+      errors,
+      skipped: skipped.length,
+      remaining: skipped,
     }
   },
 })

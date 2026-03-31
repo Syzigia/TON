@@ -2,38 +2,35 @@ import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import * as path from "path"
 import type { ToolExecutionContext } from "@mastra/core/tools"
+import pLimit from "p-limit"
 import { sanitizePath } from "../../../workspace"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
+import { getFilesystem } from "../../../workspace/context"
 
+const CONCURRENCY = 5
+const BATCH_TIMEOUT_MS = 240_000
 const MODES = ["default", "graphic"] as const
 
 export const imageVectorizerTool = createTool({
   id: "image-vectorizer",
   description: `Convert a raster image (JPG/PNG) to SVG vector format.
 
+Output:
+- Vectorized images are saved to the "vector/" folder
+- Example: "copilot.jpg" becomes "vector/copilot.svg"
+
 Modes:
 - default: Best for photos and complex images
 - graphic: Best for logos, icons, and clipart
 
 Examples:
-- Convert to SVG: { inputPath: "photo.jpg" }
-- For logo/clipart: { inputPath: "logo.png", mode: "graphic" }
-- Custom output: { inputPath: "photo.jpg", outputPath: "vector/logo.svg" }`,
+- Convert to SVG: { files: ["photo.jpg"] }
+- For logo/clipart: { files: ["logo.png"], mode: "graphic" }`,
   inputSchema: z.object({
-    inputPath: z
-      .string()
-      .describe("Relative path to the input image within the workspace"),
-    outputPath: z
-      .string()
-      .optional()
+    files: z
+      .array(z.string())
+      .min(1)
       .describe(
-        "Optional output path. If not provided, saves to output/ folder with _vectorized suffix"
+        "Array of relative paths to the input images within the workspace"
       ),
     mode: z
       .enum(MODES)
@@ -41,100 +38,82 @@ Examples:
       .default("default")
       .describe("Mode: default (photos), graphic (logos/clipart)"),
   }),
-  outputSchema: z.object({
-    success: z.boolean(),
-    inputPath: z.string(),
-    outputPath: z.string(),
-    message: z.string(),
-  }),
   execute: async (
-    { inputPath, outputPath, mode = "default" },
+    { files, mode = "default" },
     context: ToolExecutionContext
   ) => {
-    const filesystem = getFilesystem(context)
+    const fs = getFilesystem(context)
 
-    console.log("[image-vectorizer] Starting vectorization:", {
-      inputPath,
-      mode,
-    })
+    const results: Array<{
+      original: string
+      outputPath: string
+      mode: string
+    }> = []
+    const errors: Array<{ file: string; error: string }> = []
+    const skipped: string[] = []
 
-    const relInput = sanitizePath(inputPath)
+    const limit = pLimit(CONCURRENCY)
+    const start = Date.now()
 
-    const exists = await filesystem.exists(relInput)
-    if (!exists) {
-      console.log("[image-vectorizer] File not found:", relInput)
-      return {
-        success: false,
-        inputPath: relInput,
-        outputPath: "",
-        message: `File not found: ${inputPath}`,
-      }
-    }
+    const promises = files.map((inputPath) =>
+      limit(async () => {
+        if (Date.now() - start > BATCH_TIMEOUT_MS) {
+          skipped.push(inputPath)
+          return
+        }
 
-    const inputExt = path.extname(relInput).toLowerCase()
-    if (![".jpg", ".jpeg", ".png", ".bmp", ".gif"].includes(inputExt)) {
-      console.log("[image-vectorizer] Unsupported format:", inputExt)
-      return {
-        success: false,
-        inputPath: relInput,
-        outputPath: "",
-        message: `Unsupported input format: ${inputExt}`,
-      }
-    }
+        try {
+          const relInput = sanitizePath(inputPath)
 
-    let destPath: string
+          const exists = await fs.exists(relInput)
+          if (!exists) {
+            errors.push({
+              file: relInput,
+              error: "File not found in workspace",
+            })
+            return
+          }
 
-    if (outputPath) {
-      const relOutput = sanitizePath(outputPath)
-      if (!path.extname(relOutput).toLowerCase()) {
-        destPath = `${relOutput}.svg`
-      } else if (path.extname(relOutput).toLowerCase() !== ".svg") {
-        destPath = relOutput.replace(/\.[^.]+$/, ".svg")
-      } else {
-        destPath = relOutput
-      }
-    } else {
-      const baseName = path.basename(relInput, path.extname(relInput))
-      destPath = `output/${baseName}_vectorized.svg`
-    }
+          const inputExt = path.extname(relInput).toLowerCase()
+          if (![".jpg", ".jpeg", ".png", ".bmp", ".gif"].includes(inputExt)) {
+            errors.push({
+              file: relInput,
+              error: `Unsupported input format: ${inputExt}`,
+            })
+            return
+          }
 
-    const tempDir = createTempWorkspace()
+          const baseName = path.basename(relInput, inputExt)
+          // Guardar en carpeta vector/
+          const outputPath = `vector/${baseName}.svg`
 
-    try {
-      const { localPath: srcPath } = await ensureLocalFile(
-        filesystem,
-        relInput,
-        tempDir
-      )
+          const inputBuffer = (await fs.readFile(relInput)) as Buffer
+          const { vectorize } = await import("@neplex/vectorizer")
+          const svgContent = await vectorize(inputBuffer)
 
-      const { vectorize } = await import("@neplex/vectorizer")
+          await fs.writeFile(outputPath, Buffer.from(svgContent, "utf-8"))
 
-      const imageBuffer = require("fs").readFileSync(srcPath)
+          results.push({
+            original: relInput,
+            outputPath,
+            mode,
+          })
+        } catch (err: any) {
+          errors.push({ file: inputPath, error: err.message })
+        }
+      })
+    )
 
-      const svgContent = await vectorize(imageBuffer)
+    await Promise.all(promises)
 
-      const localDestPath = path.join(tempDir, path.basename(destPath))
-      require("fs").writeFileSync(localDestPath, svgContent, "utf-8")
-
-      await uploadToS3(filesystem, localDestPath, destPath)
-
-      console.log("[image-vectorizer] Vectorization successful:", destPath)
-      return {
-        success: true,
-        inputPath: relInput,
-        outputPath: destPath,
-        message: `Vectorized: ${path.basename(relInput)} -> ${path.basename(destPath)}`,
-      }
-    } catch (err: any) {
-      console.log("[image-vectorizer] Error:", err.message)
-      return {
-        success: false,
-        inputPath: relInput,
-        outputPath: "",
-        message: `Error vectorizing: ${err.message}`,
-      }
-    } finally {
-      cleanupTempWorkspace(tempDir)
+    return {
+      success: results.length > 0,
+      processed: results.length,
+      failed: errors.length,
+      results,
+      errors,
+      skipped: skipped.length,
+      remaining: skipped,
     }
   },
 })
