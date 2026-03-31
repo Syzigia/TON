@@ -9,6 +9,7 @@ import { backgroundRemoverTool } from "./tools/background-remover"
 import { formatConverterTool } from "./tools/format-converter"
 import { imageResizerTool } from "./tools/image-resizer"
 import { imageVectorizerTool } from "./tools/image-vectorizer"
+import { audioConverterTool } from "./tools/audio-converter"
 import { batchAssetResizerTool } from "./tools/batch-asset-resizer"
 import { preflightCheckerTool } from "./tools/preflight-checker"
 import { watermarkProoferTool } from "./tools/watermark-proofer"
@@ -101,6 +102,7 @@ When the user asks to process:
     formatConverterTool,
     imageResizerTool,
     imageVectorizerTool,
+    audioConverterTool,
     batchAssetResizerTool,
     preflightCheckerTool,
     watermarkProoferTool,
