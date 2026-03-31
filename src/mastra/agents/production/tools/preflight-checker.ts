@@ -89,6 +89,37 @@ Examples:
       })
       .describe("Validation guidelines to apply"),
   }),
+  outputSchema: z.object({
+    success: z.boolean(),
+    totalFiles: z.number(),
+    passed: z.number(),
+    warnings: z.number(),
+    errors: z.number(),
+    results: z.array(
+      z.object({
+        file: z.string(),
+        status: z.string(),
+        issues: z.array(
+          z.object({
+            type: z.string(),
+            severity: z.string(),
+            message: z.string(),
+            suggestion: z.string().optional(),
+          })
+        ),
+        metadata: z.object({
+          width: z.number(),
+          height: z.number(),
+          dpi: z.number().nullable(),
+          format: z.string(),
+          hasAlpha: z.boolean(),
+          fileSizeMB: z.number(),
+        }),
+      })
+    ),
+    skipped: z.number(),
+    remaining: z.array(z.string()),
+  }),
   execute: async ({ files, guidelines }, context: ToolExecutionContext) => {
     const fs = getFilesystem(context)
 

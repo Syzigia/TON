@@ -55,6 +55,27 @@ Examples:
         "If true, stretch to exact dimensions. If false, preserve aspect ratio"
       ),
   }),
+  outputSchema: z.object({
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    results: z.array(
+      z.object({
+        original: z.string(),
+        outputPath: z.string(),
+        width: z.number(),
+        height: z.number(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
+    skipped: z.number(),
+    remaining: z.array(z.string()),
+  }),
   execute: async (
     { files, width, height, maxDimension, stretch = false },
     context: ToolExecutionContext

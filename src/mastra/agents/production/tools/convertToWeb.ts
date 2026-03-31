@@ -38,6 +38,28 @@ Examples:
       .default(85)
       .describe("WebP quality from 1 to 100 (default: 85)"),
   }),
+  outputSchema: z.object({
+    success: z.boolean(),
+    converted: z.number(),
+    failed: z.number(),
+    results: z.array(
+      z.object({
+        original: z.string(),
+        webp: z.string(),
+        sizeOriginal: z.number(),
+        sizeWebp: z.number(),
+        reduction: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
+    skipped: z.number(),
+    remaining: z.array(z.string()),
+  }),
   execute: async ({ files, quality }, context: ToolExecutionContext) => {
     const fs = getFilesystem(context)
     const results: Array<{

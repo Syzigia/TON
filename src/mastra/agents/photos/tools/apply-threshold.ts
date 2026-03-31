@@ -1,8 +1,8 @@
 import sharp from "sharp"
 import { errorResult } from "./types"
-import { Tool } from "@mastra/core/tools"
+import { createTool } from "@mastra/core/tools"
 import z from "zod"
-import { getFilesystem } from "@/src/mastra/workspace/context"
+import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
 
 const CONCURRENCY = 5
@@ -31,7 +31,7 @@ async function applyThreshold(
   }
 }
 
-export const applyThresholdTool = new Tool({
+export const applyThresholdTool = createTool({
   id: "apply-threshold",
   description: `Converts the image to pure black and white based on a threshold value.
 
@@ -73,26 +73,24 @@ Output: "basic_filters/drawing_threshold180.jpg"
       ),
   }),
   outputSchema: z.object({
-    result: z.object({
-      success: z.boolean(),
-      processed: z.number(),
-      failed: z.number(),
-      skipped: z.number(),
-      remaining: z.array(z.string()),
-      results: z.array(
-        z.object({
-          file: z.string(),
-          threshold: z.number(),
-          outputPath: z.string(),
-        })
-      ),
-      errors: z.array(
-        z.object({
-          file: z.string(),
-          error: z.string(),
-        })
-      ),
-    }),
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    skipped: z.number(),
+    remaining: z.array(z.string()),
+    results: z.array(
+      z.object({
+        file: z.string(),
+        threshold: z.number(),
+        outputPath: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
   }),
   execute: async ({ files, threshold }, context) => {
     const fs = getFilesystem(context)
@@ -113,7 +111,7 @@ Output: "basic_filters/drawing_threshold180.jpg"
         try {
           const exists = await fs.exists(file)
           if (!exists) {
-            errors.push({ file, error: "File not found in S3" })
+            errors.push({ file, error: "File not found in workspace" })
             return
           }
 
@@ -146,15 +144,13 @@ Output: "basic_filters/drawing_threshold180.jpg"
     await Promise.all(promises)
 
     return {
-      result: {
-        success: results.length > 0,
-        processed: results.length,
-        failed: errors.length,
-        skipped: skipped.length,
-        remaining: skipped,
-        results,
-        errors,
-      },
+      success: results.length > 0,
+      processed: results.length,
+      failed: errors.length,
+      skipped: skipped.length,
+      remaining: skipped,
+      results,
+      errors,
     }
   },
 })

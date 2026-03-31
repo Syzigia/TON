@@ -5,10 +5,10 @@ import { writerAgent } from "../agent"
 export const generateWriteStep = createStep({
   id: "generate-write",
   inputSchema: z.object({
-    definition: z.string(),
-    characteristics: z.string(),
-    companies: z.string(),
-    trends: z.string(),
+    projects: z.string(),
+    visual: z.string(),
+    industry: z.string(),
+    directions: z.string(),
   }),
   outputSchema: z.object({
     topic: z.string(),
@@ -26,17 +26,17 @@ export const generateWriteStep = createStep({
 
         The document should be about: ${topic}
 
-        --- SOURCE 1 (Definition) ---
-        ${inputData.definition}
+        --- SOURCE 1 (Projects & Case Studies) ---
+        ${inputData.projects}
 
-        --- SOURCE 2 (Characteristics) ---
-        ${inputData.characteristics}
+        --- SOURCE 2 (Visual Inspiration) ---
+        ${inputData.visual}
 
-        --- SOURCE 3 (Companies) ---
-        ${inputData.companies}
+        --- SOURCE 3 (Industry Examples) ---
+        ${inputData.industry}
 
-        --- SOURCE 4 (Design Trends) ---
-        ${inputData.trends}
+        --- SOURCE 4 (Creative Directions) ---
+        ${inputData.directions}
 
         Your task:
         - Extract important ideas, data, and concepts from the 4 sources

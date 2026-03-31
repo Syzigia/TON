@@ -139,4 +139,7 @@ Write with creative energy and strategic thinking. Push designers to consider an
   defaultGenerateOptionsLegacy: { maxSteps: 2 },
 })
 
-export const exa = new Exa(process.env.EXA_API_KEY || "")
+if (!process.env.EXA_API_KEY) {
+  throw new Error("EXA_API_KEY is required for research agents")
+}
+export const exa = new Exa(process.env.EXA_API_KEY)

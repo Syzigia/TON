@@ -1,8 +1,8 @@
 import sharp from "sharp"
 import { errorResult } from "./types"
-import { Tool } from "@mastra/core/tools"
+import { createTool } from "@mastra/core/tools"
 import z from "zod"
-import { getFilesystem } from "@/src/mastra/workspace/context"
+import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
 
 const CONCURRENCY = 5
@@ -202,7 +202,7 @@ async function applyLUTToBuffer(
   }
 }
 
-export const applyLutTool = new Tool({
+export const applyLutTool = createTool({
   id: "apply-lut",
   description: `Applies a color grading LUT (Look-Up Table) from a .cube file to images.
 
@@ -246,26 +246,24 @@ Output: "lut_applied/raw_lut.jpg"
       .describe("Path to the .cube LUT file to apply to the images."),
   }),
   outputSchema: z.object({
-    result: z.object({
-      success: z.boolean(),
-      processed: z.number(),
-      failed: z.number(),
-      skipped: z.number(),
-      remaining: z.array(z.string()),
-      results: z.array(
-        z.object({
-          file: z.string(),
-          lutFile: z.string(),
-          outputPath: z.string(),
-        })
-      ),
-      errors: z.array(
-        z.object({
-          file: z.string(),
-          error: z.string(),
-        })
-      ),
-    }),
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    skipped: z.number(),
+    remaining: z.array(z.string()),
+    results: z.array(
+      z.object({
+        file: z.string(),
+        lutFile: z.string(),
+        outputPath: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
   }),
   execute: async ({ files, lutFile }, context) => {
     const fs = getFilesystem(context)
@@ -279,24 +277,6 @@ Output: "lut_applied/raw_lut.jpg"
       const lutExists = await fs.exists(lutFile)
       if (!lutExists) {
         return {
-          result: {
-            success: false,
-            processed: 0,
-            failed: files.length,
-            skipped: 0,
-            remaining: [],
-            results: [],
-            errors: files.map((file) => ({
-              file,
-              error: `LUT file not found: ${lutFile}`,
-            })),
-          },
-        }
-      }
-      lut = await parseCubeLUT(lutFile, fs)
-    } catch (error) {
-      return {
-        result: {
           success: false,
           processed: 0,
           failed: files.length,
@@ -305,9 +285,23 @@ Output: "lut_applied/raw_lut.jpg"
           results: [],
           errors: files.map((file) => ({
             file,
-            error: `Failed to parse LUT file: ${error}`,
+            error: `LUT file not found: ${lutFile}`,
           })),
-        },
+        }
+      }
+      lut = await parseCubeLUT(lutFile, fs)
+    } catch (error) {
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        skipped: 0,
+        remaining: [],
+        results: [],
+        errors: files.map((file) => ({
+          file,
+          error: `Failed to parse LUT file: ${error}`,
+        })),
       }
     }
 
@@ -375,15 +369,13 @@ Output: "lut_applied/raw_lut.jpg"
     await Promise.all(promises)
 
     return {
-      result: {
-        success: results.length > 0,
-        processed: results.length,
-        failed: errors.length,
-        skipped: skipped.length,
-        remaining: skipped,
-        results,
-        errors,
-      },
+      success: results.length > 0,
+      processed: results.length,
+      failed: errors.length,
+      skipped: skipped.length,
+      remaining: skipped,
+      results,
+      errors,
     }
   },
 })

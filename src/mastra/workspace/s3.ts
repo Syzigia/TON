@@ -125,8 +125,11 @@ class PatchedS3Filesystem extends S3Filesystem {
   }
 }
 
-function getDefaultPrefix() {
-  return process.env.S3_PREFIX || "test"
+export function getDefaultPrefix() {
+  if (!process.env.S3_PREFIX) {
+    throw new Error("S3_PREFIX environment variable is required")
+  }
+  return process.env.S3_PREFIX
 }
 
 let cachedDefaultS3Filesystem: PatchedS3Filesystem | null = null

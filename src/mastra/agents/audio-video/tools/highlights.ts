@@ -3,6 +3,19 @@ import { z } from "zod"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import { audioServiceFetch } from "@/lib/audio-service"
 import { getProjectContext } from "../../../workspace/context"
+import { getDefaultPrefix } from "../../../workspace/s3"
+
+function resolveApiBase(context?: ToolExecutionContext): string | null {
+  const projectCtx = getProjectContext(context)
+  if (projectCtx) {
+    return projectCtx.s3Prefix.replace(/^users\//, "")
+  }
+  try {
+    return getDefaultPrefix().replace(/^users\//, "")
+  } catch {
+    return null
+  }
+}
 
 export const highlightsTool = createTool({
   id: "extract-highlights",
@@ -23,7 +36,9 @@ Examples:
     files: z
       .array(z.string())
       .min(1)
-      .describe("Array of relative paths to audio/video files in the workspace"),
+      .describe(
+        "Array of relative paths to audio/video files in the workspace"
+      ),
     clipCount: z
       .number()
       .int()
@@ -76,19 +91,19 @@ Examples:
     { files, clipCount = 3, clipDuration = 60, locale },
     context: ToolExecutionContext
   ) => {
-    const projectCtx = getProjectContext(context)
-    if (!projectCtx) {
+    const apiBase = resolveApiBase(context)
+    if (!apiBase) {
       return {
         success: false,
         processed: 0,
         failed: files.length,
         results: [],
-        errors: files.map((f) => ({ file: f, error: "No project context" })),
+        errors: files.map((f) => ({
+          file: f,
+          error: "No workspace context available",
+        })),
       }
     }
-
-    const { s3Prefix } = projectCtx
-    const apiBase = s3Prefix.replace(/^users\//, "")
 
     let res: Response
     try {

@@ -41,3 +41,4 @@ coverage
 output.txt
 temp/
 .env*.local
+.opencode/

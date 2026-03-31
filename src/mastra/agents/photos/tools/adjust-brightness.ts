@@ -1,8 +1,8 @@
 import sharp from "sharp"
 import { errorResult } from "./types"
-import { Tool } from "@mastra/core/tools"
+import { createTool } from "@mastra/core/tools"
 import z from "zod"
-import { getFilesystem } from "@/src/mastra/workspace/context"
+import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
 
 const CONCURRENCY = 5
@@ -35,7 +35,7 @@ async function changeBrightness(
   }
 }
 
-export const changeBrightnessTool = new Tool({
+export const changeBrightnessTool = createTool({
   id: "change-brightness",
   description: `Adjusts the brightness of one or more images by a specified percentage.
 
@@ -69,26 +69,24 @@ export const changeBrightnessTool = new Tool({
       ),
   }),
   outputSchema: z.object({
-    result: z.object({
-      success: z.boolean(),
-      processed: z.number(),
-      failed: z.number(),
-      skipped: z.number(),
-      remaining: z.array(z.string()),
-      results: z.array(
-        z.object({
-          file: z.string(),
-          value: z.number(),
-          outputPath: z.string(),
-        })
-      ),
-      errors: z.array(
-        z.object({
-          file: z.string(),
-          error: z.string(),
-        })
-      ),
-    }),
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    skipped: z.number(),
+    remaining: z.array(z.string()),
+    results: z.array(
+      z.object({
+        file: z.string(),
+        value: z.number(),
+        outputPath: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
   }),
   execute: async ({ files, increase, percentage }, context) => {
     const fs = getFilesystem(context)
@@ -109,7 +107,7 @@ export const changeBrightnessTool = new Tool({
         try {
           const exists = await fs.exists(file)
           if (!exists) {
-            errors.push({ file, error: "File not found in S3" })
+            errors.push({ file, error: "File not found in workspace" })
             return
           }
 
@@ -137,15 +135,13 @@ export const changeBrightnessTool = new Tool({
     await Promise.all(promises)
 
     return {
-      result: {
-        success: results.length > 0,
-        processed: results.length,
-        failed: errors.length,
-        skipped: skipped.length,
-        remaining: skipped,
-        results,
-        errors,
-      },
+      success: results.length > 0,
+      processed: results.length,
+      failed: errors.length,
+      skipped: skipped.length,
+      remaining: skipped,
+      results,
+      errors,
     }
   },
 })

@@ -1,8 +1,8 @@
 import sharp from "sharp"
 import { errorResult } from "./types"
-import { Tool } from "@mastra/core/tools"
+import { createTool } from "@mastra/core/tools"
 import z from "zod"
-import { getFilesystem } from "@/src/mastra/workspace/context"
+import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
 
 const CONCURRENCY = 5
@@ -111,7 +111,7 @@ async function applyGrain(
   }
 }
 
-export const adjustGrainTool = new Tool({
+export const adjustGrainTool = createTool({
   id: "adjust-grain",
   description: `Adds film grain/noise for a cinematic or analog film look.
 
@@ -160,26 +160,24 @@ Output: "grain_adjustment/night-photo_grain85.jpg"
       ),
   }),
   outputSchema: z.object({
-    result: z.object({
-      success: z.boolean(),
-      processed: z.number(),
-      failed: z.number(),
-      skipped: z.number(),
-      remaining: z.array(z.string()),
-      results: z.array(
-        z.object({
-          file: z.string(),
-          intensity: z.number(),
-          outputPath: z.string(),
-        })
-      ),
-      errors: z.array(
-        z.object({
-          file: z.string(),
-          error: z.string(),
-        })
-      ),
-    }),
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    skipped: z.number(),
+    remaining: z.array(z.string()),
+    results: z.array(
+      z.object({
+        file: z.string(),
+        intensity: z.number(),
+        outputPath: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
   }),
   execute: async ({ files, intensity }, context) => {
     const fs = getFilesystem(context)
@@ -200,7 +198,7 @@ Output: "grain_adjustment/night-photo_grain85.jpg"
         try {
           const exists = await fs.exists(file)
           if (!exists) {
-            errors.push({ file, error: "File not found in S3" })
+            errors.push({ file, error: "File not found in workspace" })
             return
           }
 
@@ -233,15 +231,13 @@ Output: "grain_adjustment/night-photo_grain85.jpg"
     await Promise.all(promises)
 
     return {
-      result: {
-        success: results.length > 0,
-        processed: results.length,
-        failed: errors.length,
-        skipped: skipped.length,
-        remaining: skipped,
-        results,
-        errors,
-      },
+      success: results.length > 0,
+      processed: results.length,
+      failed: errors.length,
+      skipped: skipped.length,
+      remaining: skipped,
+      results,
+      errors,
     }
   },
 })

@@ -1,5 +1,6 @@
 import { Memory } from "@mastra/memory"
 import { LibSQLStore } from "@mastra/libsql"
+import { gpt5NanoModelId } from "../models/azure-openai"
 
 const databaseUrl = process.env.DATABASE_URL
 const databaseToken = process.env.DATABASE_TOKEN
@@ -14,14 +15,6 @@ export const sharedStore = new LibSQLStore({
   authToken: databaseToken,
 })
 
-/**
- * Memory for the coordinator agent — working memory enabled with a focused
- * template so the model only tracks what actually matters between sessions.
- *
- * Without a custom template Mastra injects a generic "User Information" block
- * and instructs the model to "call updateWorkingMemory in EVERY response",
- * which causes dozens of unnecessary round-trips to Azure OpenAI.
- */
 export const coordinatorMemory = new Memory({
   storage: sharedStore,
   options: {
@@ -35,17 +28,18 @@ export const coordinatorMemory = new Memory({
 - **Pending Approvals**: [workflow step waiting for user confirmation, if any]
 - **User Preferences**: [any explicit preferences the user has stated, e.g. style, format]`,
     },
+    observationalMemory: {
+      model: gpt5NanoModelId,
+      observation: {
+        messageTokens: 30_000,
+      },
+      reflection: {
+        observationTokens: 40_000,
+      },
+    },
   },
 })
 
-/**
- * Memory for sub-agents (production, photos) — NO working memory.
- *
- * These agents are tool executors delegated to by the coordinator. They don't
- * need to persist user context across sessions — the coordinator already owns
- * that. Disabling working memory here eliminates redundant updateWorkingMemory
- * tool calls that were causing extra latency on every agent turn.
- */
 export const agentMemory = new Memory({
   storage: sharedStore,
   options: {

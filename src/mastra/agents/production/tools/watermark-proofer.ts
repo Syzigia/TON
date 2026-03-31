@@ -61,6 +61,26 @@ Examples:
       .default(true)
       .describe("Reduce resolution to 72 DPI for web-safe proofs"),
   }),
+  outputSchema: z.object({
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    results: z.array(
+      z.object({
+        original: z.string(),
+        outputPath: z.string(),
+        watermark: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
+    skipped: z.number(),
+    remaining: z.array(z.string()),
+  }),
   execute: async (
     { files, watermarkConfig, reduceResolution = true },
     context: ToolExecutionContext

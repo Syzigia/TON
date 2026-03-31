@@ -1,8 +1,13 @@
 import { Agent } from "@mastra/core/agent"
-import { TokenLimiterProcessor } from "@mastra/core/processors"
+import {
+  TokenLimiterProcessor,
+  PromptInjectionDetector,
+  LanguageDetector,
+  PIIDetector,
+} from "@mastra/core/processors"
 import { coordinatorMemory } from "../../memory"
 import { productionAgent } from "../production"
-import { gpt53ChatModelId } from "../../models/azure-openai"
+import { gpt53ChatModelId, gpt5NanoModelId } from "../../models/azure-openai"
 import { photosAgent } from "../photos"
 import { pdfAgent } from "../pdf"
 import { audioVideoAgent } from "../audio-video"
@@ -32,42 +37,21 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 - Remove silent pauses from recordings
 
 ### photos-agent
-- Detect blurry or out-of-focus photos
-- Filter, classify or analyze photo quality
-- Brightness adjustment (brighter/darker, percentage-based)
-- Contrast adjustment (value -100 to 100)
-- Temperature adjustment (warm/cool tones, value -100 to 100)
-- Tint adjustment (magenta/green cast correction, value -100 to 100)
-- Saturation adjustment (value 0 to 200)
-- Vignette adjustment (intensity 0 to 100)
-- Grain / film noise adjustment (intensity 0 to 100)
-- Grayscale, sepia, negative, threshold filters
-- Shadow recovery (value 0 to 100)
-- Highlight recovery (value 0 to 100)
-- Gamma adjustment (options: apple, srgb, broadcast)
-- Sharpen (sigma 0.3 to 10)
-- Blur / soften (sigma 0.3 to 100)
-- Edge detection (directions: horizontal, vertical, combined)
-- LUT application — apply a .cube LUT file for color grading/film look
 - Any task related to photo quality, color grading, or visual enhancement
+- Blur detection, brightness, contrast, temperature, tint, saturation
+- Vignette, grain, grayscale, sepia, negative, threshold filters
+- Shadow/highlight recovery, gamma, sharpen, blur, edge detection, LUT
 
 ### pdf-agent
-- Merge PDFs together
-- Split or extract pages from PDFs
-- Convert PDFs to images
-- Convert images to PDF
-- Compress PDFs
-- Edit PDF metadata
-- Extract text from PDFs
+- Merge, split, compress PDFs
+- Convert PDFs to images or images to PDF
+- Edit PDF metadata, extract text
 - Any PDF manipulation task
 
 ### creative-agent
 - Research topics, trends, or any subject matter
 - Generate comprehensive reports on any topic
-- When user asks about "tendencias" (trends) on any topic
-- When user says "busca" (search), "investiga" (research), "dime sobre" (tell me about)
-- When user needs information about companies, technologies, concepts, or industries
-- When user requests a report or analysis on any subject
+- When user asks about "tendencias" (trends), "busca" (search), "investiga" (research), "dime sobre" (tell me about)
 - ANY research or information gathering request
 
 ## Important rules
@@ -83,12 +67,55 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 3. **Filesystem-first resolution**: If a file path is missing, ambiguous, or a delegated tool reports "file not found", ALWAYS run a workspace discovery pass before concluding failure.
    - Delegate to production-agent to list/search the workspace and find matching candidates.
    - Retry delegation with the resolved exact path when possible.
-   - Only ask the user to choose when multiple valid candidates remain.`,
+   - Only ask the user to choose when multiple valid candidates remain.
+
+## Error Recovery Protocol
+
+When a delegation fails with "file not found" or similar path errors:
+1. NEVER ask the user for the correct path immediately.
+2. ALWAYS delegate to production-agent with: "list the workspace to find [filename]".
+3. If found: retry the original task with the resolved path.
+4. If multiple matches: present ONLY the candidates to the user.
+5. If not found: THEN ask the user.
+
+## Example recovery flow:
+- User: "convierte foto.jpg a webp"
+- Delegate to production-agent: convert-to-webp with "foto.jpg"
+- Tool returns: "File not found"
+- Delegate to production-agent: "list workspace to find foto.jpg"
+- Found: "photos/foto.jpg"
+- Retry: convert-to-webp with "photos/foto.jpg"
+- Success: report result to user`,
   model: gpt53ChatModelId,
-  agents: { productionAgent, photosAgent, pdfAgent, audioVideoAgent, creativeAgent },
-  inputProcessors: [new TokenLimiterProcessor(120_000)],
+  agents: {
+    productionAgent,
+    photosAgent,
+    pdfAgent,
+    audioVideoAgent,
+    creativeAgent,
+  },
+  inputProcessors: [
+    new PromptInjectionDetector({
+      model: gpt5NanoModelId,
+      threshold: 0.8,
+      strategy: "rewrite",
+    }),
+    new LanguageDetector({
+      model: gpt5NanoModelId,
+      targetLanguages: ["English", "Spanish", "en", "es"],
+      strategy: "translate",
+      threshold: 0.8,
+    }),
+    new PIIDetector({
+      model: gpt5NanoModelId,
+      threshold: 0.6,
+      strategy: "redact",
+      redactionMethod: "mask",
+    }),
+    new TokenLimiterProcessor(120_000),
+  ],
   defaultOptions: {
-    maxSteps: 8,
+    maxSteps: 12,
     delegation: {
       onDelegationStart: ({ primitiveId, prompt, iteration, runId }) => {
         console.log(`[coordinator] delegation:start`, {
@@ -117,7 +144,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 
         if (!success) {
           return {
-            feedback: `Delegation to ${primitiveId} failed${error ? `: ${error.message}` : ""}. Try discovering workspace files first to find the correct path, or delegate to a different agent if this task doesn't match ${primitiveId}'s capabilities.`,
+            feedback: `Delegation to ${primitiveId} failed${error ? `: ${error.message}` : ""}. RECOVERY: Delegate to production-agent with instruction "list the workspace to find the correct file path", then retry with the resolved path. Only ask the user if no files are found.`,
           }
         }
       },
@@ -126,8 +153,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
           const parts = (m as any).content?.parts
           if (!Array.isArray(parts)) return true
           return !parts.every(
-            (p: any) =>
-              p.type === "tool-invocation" || p.type === "tool-result"
+            (p: any) => p.type === "tool-invocation" || p.type === "tool-result"
           )
         })
         // Creative agent benefits from more context for research tasks

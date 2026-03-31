@@ -1,8 +1,8 @@
 import sharp from "sharp"
 import { errorResult } from "./types"
-import { Tool } from "@mastra/core/tools"
+import { createTool } from "@mastra/core/tools"
 import z from "zod"
-import { getFilesystem } from "@/src/mastra/workspace/context"
+import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
 
 const CONCURRENCY = 5
@@ -35,7 +35,7 @@ async function changeSaturation(
   }
 }
 
-export const changeSaturationTool = new Tool({
+export const changeSaturationTool = createTool({
   id: "adjust-saturation",
   description: `Adjusts image saturation from black and white to highly saturated colors.
 
@@ -80,26 +80,24 @@ Output: "saturation_adjustment/landscape_saturation140.jpg", "saturation_adjustm
       ),
   }),
   outputSchema: z.object({
-    result: z.object({
-      success: z.boolean(),
-      processed: z.number(),
-      failed: z.number(),
-      skipped: z.number(),
-      remaining: z.array(z.string()),
-      results: z.array(
-        z.object({
-          file: z.string(),
-          value: z.number(),
-          outputPath: z.string(),
-        })
-      ),
-      errors: z.array(
-        z.object({
-          file: z.string(),
-          error: z.string(),
-        })
-      ),
-    }),
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    skipped: z.number(),
+    remaining: z.array(z.string()),
+    results: z.array(
+      z.object({
+        file: z.string(),
+        value: z.number(),
+        outputPath: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
   }),
   execute: async ({ files, value }, context) => {
     const fs = getFilesystem(context)
@@ -120,7 +118,7 @@ Output: "saturation_adjustment/landscape_saturation140.jpg", "saturation_adjustm
         try {
           const exists = await fs.exists(file)
           if (!exists) {
-            errors.push({ file, error: "File not found in S3" })
+            errors.push({ file, error: "File not found in workspace" })
             return
           }
 
@@ -153,15 +151,13 @@ Output: "saturation_adjustment/landscape_saturation140.jpg", "saturation_adjustm
     await Promise.all(promises)
 
     return {
-      result: {
-        success: results.length > 0,
-        processed: results.length,
-        failed: errors.length,
-        skipped: skipped.length,
-        remaining: skipped,
-        results,
-        errors,
-      },
+      success: results.length > 0,
+      processed: results.length,
+      failed: errors.length,
+      skipped: skipped.length,
+      remaining: skipped,
+      results,
+      errors,
     }
   },
 })

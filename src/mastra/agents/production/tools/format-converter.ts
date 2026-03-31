@@ -48,6 +48,26 @@ Examples:
       .default(80)
       .describe("Quality for lossy formats (1-100, default: 80)"),
   }),
+  outputSchema: z.object({
+    success: z.boolean(),
+    converted: z.number(),
+    failed: z.number(),
+    results: z.array(
+      z.object({
+        original: z.string(),
+        outputPath: z.string(),
+        format: z.string(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
+    skipped: z.number(),
+    remaining: z.array(z.string()),
+  }),
   execute: async (
     { files, outputFormat, quality = 80 },
     context: ToolExecutionContext

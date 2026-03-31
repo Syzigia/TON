@@ -3,6 +3,19 @@ import { z } from "zod"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import { audioServiceFetch } from "@/lib/audio-service"
 import { getProjectContext } from "../../../workspace/context"
+import { getDefaultPrefix } from "../../../workspace/s3"
+
+function resolveApiBase(context?: ToolExecutionContext): string | null {
+  const projectCtx = getProjectContext(context)
+  if (projectCtx) {
+    return projectCtx.s3Prefix.replace(/^users\//, "")
+  }
+  try {
+    return getDefaultPrefix().replace(/^users\//, "")
+  } catch {
+    return null
+  }
+}
 
 export const normalizeTool = createTool({
   id: "normalize-audio",
@@ -47,19 +60,19 @@ Examples:
     ),
   }),
   execute: async ({ files }, context: ToolExecutionContext) => {
-    const projectCtx = getProjectContext(context)
-    if (!projectCtx) {
+    const apiBase = resolveApiBase(context)
+    if (!apiBase) {
       return {
         success: false,
         processed: 0,
         failed: files.length,
         results: [],
-        errors: files.map((f) => ({ file: f, error: "No project context" })),
+        errors: files.map((f) => ({
+          file: f,
+          error: "No workspace context available",
+        })),
       }
     }
-
-    const { s3Prefix } = projectCtx
-    const apiBase = s3Prefix.replace(/^users\//, "")
 
     let res: Response
     try {
@@ -96,7 +109,11 @@ Examples:
     const apiResults: any[] = data.results ?? []
     const results = apiResults
       .filter((r) => !r.error)
-      .map((r) => ({ input: r.input, output: r.output, mediaType: r.mediaType }))
+      .map((r) => ({
+        input: r.input,
+        output: r.output,
+        mediaType: r.mediaType,
+      }))
     const errors = apiResults
       .filter((r) => r.error)
       .map((r) => ({ file: r.input, error: r.error }))

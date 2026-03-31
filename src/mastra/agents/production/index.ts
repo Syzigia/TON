@@ -73,6 +73,12 @@ export const productionAgent = new Agent({
 - Example: "copilot.jpg" upscaled 2x becomes "enhanced/copilot_2x.png"
 - Supported scales: 2x, 3x, 4x
 
+## Defaults
+- convert-to-webp: quality 85
+- background-remover: model "medium"
+- image-enhancer: scale 2x
+- format-converter: quality 90
+
 ## IMPORTANT - Path rules:
 - To list the workspace root ALWAYS use path: "./"
 - For subdirectories use relative paths: "./folder/subfolder"
