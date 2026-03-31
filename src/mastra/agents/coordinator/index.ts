@@ -21,8 +21,22 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 ### photos-agent
 - Detect blurry or out-of-focus photos
 - Filter, classify or analyze photo quality
-- Adjust gamma/brightness of photos (change-gamma tool with options: apple, srgb, broadcast - saves to gamma_correction folder)
-- Any task related to photo quality or enhancement
+- Brightness adjustment (brighter/darker, percentage-based)
+- Contrast adjustment (value -100 to 100)
+- Temperature adjustment (warm/cool tones, value -100 to 100)
+- Tint adjustment (magenta/green cast correction, value -100 to 100)
+- Saturation adjustment (value 0 to 200)
+- Vignette adjustment (intensity 0 to 100)
+- Grain / film noise adjustment (intensity 0 to 100)
+- Grayscale, sepia, negative, threshold filters
+- Shadow recovery (value 0 to 100)
+- Highlight recovery (value 0 to 100)
+- Gamma adjustment (options: apple, srgb, broadcast)
+- Sharpen (sigma 0.3 to 10)
+- Blur / soften (sigma 0.3 to 100)
+- Edge detection (directions: horizontal, vertical, combined)
+- LUT application — apply a .cube LUT file for color grading/film look
+- Any task related to photo quality, color grading, or visual enhancement
 
 ## Important rules
 
