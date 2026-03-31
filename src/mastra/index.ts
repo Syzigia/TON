@@ -13,6 +13,7 @@ import {
   normalizedAzureDirectBaseUrl,
 } from "./models/azure-openai"
 import { photosAgent } from "./agents/photos"
+import { pdfAgent } from "./agents/pdf"
 
 const directOverrides = normalizedAzureDirectBaseUrl
   ? {
@@ -24,7 +25,7 @@ const directOverrides = normalizedAzureDirectBaseUrl
   : undefined
 
 export const mastra = new Mastra({
-  agents: { productionAgent, coordinatorAgent, photosAgent },
+  agents: { productionAgent, coordinatorAgent, photosAgent, pdfAgent },
   gateways: {
     azureOpenAI: new MultiResourceAzureGateway({
       defaultResourceName: azureResourceName,

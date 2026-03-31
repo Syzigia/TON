@@ -1,1 +1,11 @@
-export { convertToWebpTool } from './convertToWeb';
+export { convertToWebpTool } from "./convertToWeb"
+export { backgroundRemoverTool } from "./background-remover"
+export { formatConverterTool } from "./format-converter"
+export { imageResizerTool } from "./image-resizer"
+export { imageVectorizerTool } from "./image-vectorizer"
+export { audioConverterTool } from "./audio-converter"
+// export { videoConverterTool } from "./video-converter"
+export { batchAssetResizerTool } from "./batch-asset-resizer"
+export { preflightCheckerTool } from "./preflight-checker"
+export { watermarkProoferTool } from "./watermark-proofer"
+export { imageEnhancerTool } from "./image-enhancer"

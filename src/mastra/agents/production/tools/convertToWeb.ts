@@ -1,21 +1,23 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
-import * as fs from "fs"
 import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
+import pLimit from "p-limit"
 import { sanitizePath } from "../../../workspace"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
+import { getFilesystem } from "../../../workspace/context"
+
+const CONCURRENCY = 5
+const BATCH_TIMEOUT_MS = 240_000
 
 export const convertToWebpTool = createTool({
   id: "convert-to-webp",
   description: `Converts a list of images to WebP, generating COPIES. Originals are NEVER modified or deleted.
+
+Output:
+- Converted images are saved to the "webp/" folder
+- Example: "copilot.jpg" becomes "webp/copilot.webp"
+
 First use list_files to get exact paths, then pass all the files you want to convert in a single call.
 Examples:
 - One image:    { files: ["photo.jpg"] }
@@ -37,7 +39,7 @@ Examples:
       .describe("WebP quality from 1 to 100 (default: 85)"),
   }),
   execute: async ({ files, quality }, context: ToolExecutionContext) => {
-    const filesystem = getFilesystem(context)
+    const fs = getFilesystem(context)
     const results: Array<{
       original: string
       webp: string
@@ -46,69 +48,68 @@ Examples:
       reduction: string
     }> = []
     const errors: Array<{ file: string; error: string }> = []
+    const skipped: string[] = []
 
-    for (const rawFile of files) {
-      const tempDir = createTempWorkspace()
+    const limit = pLimit(CONCURRENCY)
+    const start = Date.now()
 
-      try {
-        const relFile = sanitizePath(rawFile)
-
-        // Check if file exists in S3
-        const exists = await filesystem.exists(relFile)
-        if (!exists) {
-          errors.push({ file: relFile, error: "File not found in workspace" })
-          continue
+    const promises = files.map((rawFile) =>
+      limit(async () => {
+        if (Date.now() - start > BATCH_TIMEOUT_MS) {
+          skipped.push(rawFile)
+          return
         }
 
-        // Skip if already webp
-        const ext = path.extname(relFile).toLowerCase()
-        if (ext === ".webp") {
-          errors.push({
-            file: relFile,
-            error: "File is already .webp, skipped to avoid overwriting",
+        try {
+          const relFile = sanitizePath(rawFile)
+
+          const exists = await fs.exists(relFile)
+          if (!exists) {
+            errors.push({ file: relFile, error: "File not found in workspace" })
+            return
+          }
+
+          const ext = path.extname(relFile).toLowerCase()
+          if (ext === ".webp") {
+            errors.push({
+              file: relFile,
+              error: "File is already .webp, skipped to avoid overwriting",
+            })
+            return
+          }
+
+          const baseName = path.basename(relFile, ext)
+          // Guardar en carpeta webp/
+          const webpRel = `webp/${baseName}.webp`
+
+          const originalContent = (await fs.readFile(relFile)) as Buffer
+          const webpBuffer = await sharp(originalContent)
+            .webp({ quality })
+            .toBuffer()
+
+          await fs.writeFile(webpRel, webpBuffer)
+
+          const sizeOriginal = originalContent.length
+          const sizeWebp = webpBuffer.length
+          const reduction = (
+            ((sizeOriginal - sizeWebp) / sizeOriginal) *
+            100
+          ).toFixed(1)
+
+          results.push({
+            original: relFile,
+            webp: webpRel,
+            sizeOriginal,
+            sizeWebp,
+            reduction: `${reduction}%`,
           })
-          continue
+        } catch (err: any) {
+          errors.push({ file: rawFile, error: err.message })
         }
+      })
+    )
 
-        const webpRel = relFile.replace(/\.[^.]+$/, ".webp")
-
-        // Download from S3
-        const { localPath: srcPath } = await ensureLocalFile(
-          filesystem,
-          relFile,
-          tempDir
-        )
-        const localDestPath = path.join(tempDir, path.basename(webpRel))
-
-        // Convert
-        await sharp(srcPath).webp({ quality }).toFile(localDestPath)
-
-        // Upload to S3
-        await uploadToS3(filesystem, localDestPath, webpRel)
-
-        // Get sizes
-        const originalContent = await filesystem.readFile(relFile)
-        const webpContent = await filesystem.readFile(webpRel)
-        const sizeOriginal = originalContent.length
-        const sizeWebp = webpContent.length
-        const reduction = (
-          ((sizeOriginal - sizeWebp) / sizeOriginal) *
-          100
-        ).toFixed(1)
-
-        results.push({
-          original: relFile,
-          webp: webpRel,
-          sizeOriginal,
-          sizeWebp,
-          reduction: `${reduction}%`,
-        })
-      } catch (err: any) {
-        errors.push({ file: rawFile, error: err.message })
-      } finally {
-        cleanupTempWorkspace(tempDir)
-      }
-    }
+    await Promise.all(promises)
 
     return {
       success: results.length > 0,
@@ -116,6 +117,8 @@ Examples:
       failed: errors.length,
       results,
       errors,
+      skipped: skipped.length,
+      remaining: skipped,
     }
   },
 })

@@ -11,6 +11,7 @@ const enabledAgents = new Set([
   "coordinatorAgent",
   "productionAgent",
   "photosAgent",
+  "pdfAgent",
 ])
 
 export async function POST(req: Request) {
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         error:
-          "Agent not enabled. Available: coordinatorAgent, productionAgent, photosAgent.",
+          "Agent not enabled. Available: coordinatorAgent, productionAgent, photosAgent, pdfAgent.",
       },
       { status: 400 }
     )

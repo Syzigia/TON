@@ -4,6 +4,7 @@ import { coordinatorMemory } from "../../memory"
 import { productionAgent } from "../production"
 import { gpt53ChatModelId } from "../../models/azure-openai"
 import { photosAgent } from "../photos"
+import { pdfAgent } from "../pdf"
 
 export const coordinatorAgent = new Agent({
   id: "coordinator-agent",
@@ -17,6 +18,10 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 ### production-agent
 - Explore workspace files (list, search)
 - Convert images to WebP
+- Background removal, format conversion, image resizing, vectorization
+- Audio and video conversion
+- Batch asset resizing, preflight checking, watermarking, image enhancement
+- Any file conversion or asset processing task
 
 ### photos-agent
 - Detect blurry or out-of-focus photos
@@ -38,6 +43,16 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 - LUT application — apply a .cube LUT file for color grading/film look
 - Any task related to photo quality, color grading, or visual enhancement
 
+### pdf-agent
+- Merge PDFs together
+- Split or extract pages from PDFs
+- Convert PDFs to images
+- Convert images to PDF
+- Compress PDFs
+- Edit PDF metadata
+- Extract text from PDFs
+- Any PDF manipulation task
+
 ## Important rules
 
 1. **Paths**: Always pass paths EXACTLY as the user writes them.
@@ -53,7 +68,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
    - Retry delegation with the resolved exact path when possible.
    - Only ask the user to choose when multiple valid candidates remain.`,
   model: gpt53ChatModelId,
-  agents: { productionAgent, photosAgent },
+  agents: { productionAgent, photosAgent, pdfAgent },
   inputProcessors: [new TokenLimiterProcessor(120_000)],
   defaultOptions: {
     delegation: {
