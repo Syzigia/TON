@@ -14,6 +14,16 @@ import {
 } from "./models/azure-openai"
 import { photosAgent } from "./agents/photos"
 import { pdfAgent } from "./agents/pdf"
+import { creativeAgent } from "./agents/creative"
+import { searchTrending } from "./workflows/trending-research/workflow"
+import {
+  projectExamplesAgent,
+  visualInspirationAgent,
+  industryShowcaseAgent,
+  creativeDirectionsAgent,
+} from "./workflows/trending-research/agent"
+import { trandingResearchReportWorkflow } from "./workflows/trending-research-report/workflow"
+import { writerAgent } from "./workflows/trending-research-report/agent"
 
 const directOverrides = normalizedAzureDirectBaseUrl
   ? {
@@ -25,7 +35,19 @@ const directOverrides = normalizedAzureDirectBaseUrl
   : undefined
 
 export const mastra = new Mastra({
-  agents: { productionAgent, coordinatorAgent, photosAgent, pdfAgent },
+  agents: {
+    productionAgent,
+    coordinatorAgent,
+    photosAgent,
+    pdfAgent,
+    projectExamplesAgent,
+    visualInspirationAgent,
+    industryShowcaseAgent,
+    creativeDirectionsAgent,
+    writerAgent,
+    creativeAgent,
+  },
+  workflows: { searchTrending, trandingResearchReportWorkflow },
   gateways: {
     azureOpenAI: new MultiResourceAzureGateway({
       defaultResourceName: azureResourceName,

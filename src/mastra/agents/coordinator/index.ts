@@ -6,6 +6,7 @@ import { gpt53ChatModelId } from "../../models/azure-openai"
 import { photosAgent } from "../photos"
 import { pdfAgent } from "../pdf"
 import { audioVideoAgent } from "../audio-video"
+import { creativeAgent } from "../creative"
 
 export const coordinatorAgent = new Agent({
   id: "coordinator-agent",
@@ -60,6 +61,15 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 - Extract text from PDFs
 - Any PDF manipulation task
 
+### creative-agent
+- Research topics, trends, or any subject matter
+- Generate comprehensive reports on any topic
+- When user asks about "tendencias" (trends) on any topic
+- When user says "busca" (search), "investiga" (research), "dime sobre" (tell me about)
+- When user needs information about companies, technologies, concepts, or industries
+- When user requests a report or analysis on any subject
+- ANY research or information gathering request
+
 ## Important rules
 
 1. **Paths**: Always pass paths EXACTLY as the user writes them.
@@ -75,7 +85,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
    - Retry delegation with the resolved exact path when possible.
    - Only ask the user to choose when multiple valid candidates remain.`,
   model: gpt53ChatModelId,
-  agents: { productionAgent, photosAgent, pdfAgent, audioVideoAgent },
+  agents: { productionAgent, photosAgent, pdfAgent, audioVideoAgent, creativeAgent },
   inputProcessors: [new TokenLimiterProcessor(120_000)],
   defaultOptions: {
     delegation: {
