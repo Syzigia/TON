@@ -5,6 +5,7 @@ import { productionAgent } from "../production"
 import { gpt53ChatModelId } from "../../models/azure-openai"
 import { photosAgent } from "../photos"
 import { pdfAgent } from "../pdf"
+import { audioVideoAgent } from "../audio-video"
 
 export const coordinatorAgent = new Agent({
   id: "coordinator-agent",
@@ -22,6 +23,12 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 - Audio and video conversion
 - Batch asset resizing, preflight checking, watermarking, image enhancement
 - Any file conversion or asset processing task
+
+### audio-video-agent
+- Transcribe speech from audio or video files to text
+- Extract highlight clips from a video or audio using AI
+- Normalize audio loudness (broadcast standard -16 LUFS)
+- Remove silent pauses from recordings
 
 ### photos-agent
 - Detect blurry or out-of-focus photos
@@ -68,7 +75,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
    - Retry delegation with the resolved exact path when possible.
    - Only ask the user to choose when multiple valid candidates remain.`,
   model: gpt53ChatModelId,
-  agents: { productionAgent, photosAgent, pdfAgent },
+  agents: { productionAgent, photosAgent, pdfAgent, audioVideoAgent },
   inputProcessors: [new TokenLimiterProcessor(120_000)],
   defaultOptions: {
     delegation: {
