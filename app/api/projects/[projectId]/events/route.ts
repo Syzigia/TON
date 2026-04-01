@@ -100,7 +100,7 @@ export async function GET(req: Request, { params }: Params) {
         }
 
         if (closed) return
-        pollTimer = setTimeout(poll, 1200)
+        pollTimer = setTimeout(poll, 800)
       }
 
       send("ready", { cursor })

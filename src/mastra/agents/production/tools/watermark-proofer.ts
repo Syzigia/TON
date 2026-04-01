@@ -4,7 +4,6 @@ import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import pLimit from "p-limit"
-import { sanitizePath } from "../../../workspace"
 import { getFilesystem } from "../../../workspace/context"
 
 const CONCURRENCY = 5
@@ -106,7 +105,7 @@ Examples:
         }
 
         try {
-          const relFile = sanitizePath(file)
+          const relFile = file
           const exists = await fs.exists(relFile)
 
           if (!exists) {
@@ -195,7 +194,7 @@ Examples:
               ]
             }
           } else {
-            const watermarkRelPath = sanitizePath(config.content)
+            const watermarkRelPath = config.content
             const watermarkExists = await fs.exists(watermarkRelPath)
 
             if (!watermarkExists) {

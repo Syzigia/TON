@@ -34,6 +34,7 @@ type ChatRequestBody = {
   selectedFileMimeType?: unknown
   selectedFileSize?: unknown
   selectedFileModifiedAt?: unknown
+  selectedFiles?: unknown
 }
 
 export const maxDuration = 300
@@ -91,57 +92,91 @@ function parseSuspendPayload(payload: unknown): {
   }
 }
 
+type SelectedFileInfo = {
+  path?: string
+  name?: string
+  kind?: string
+  mimeType?: string
+  size?: number
+  modifiedAt?: string
+}
+
+function buildFileContextBlock(file: SelectedFileInfo): string | null {
+  const filePath = typeof file.path === "string" ? file.path.trim() : ""
+  if (!filePath) return null
+
+  const fileName =
+    (typeof file.name === "string" ? file.name.trim() : "") ||
+    filePath.split("/").pop() ||
+    filePath
+  const fileKind =
+    (typeof file.kind === "string" ? file.kind.trim() : "") || "archivo"
+  const fileMimeType =
+    typeof file.mimeType === "string" ? file.mimeType.trim() : ""
+  const fileSize =
+    typeof file.size === "number" && Number.isFinite(file.size)
+      ? file.size
+      : undefined
+  const fileModifiedAt =
+    typeof file.modifiedAt === "string" ? file.modifiedAt.trim() : ""
+
+  const lines = [
+    `- Ruta: ${filePath}`,
+    `- Nombre: ${fileName}`,
+    `- Tipo: ${fileKind}`,
+  ]
+
+  if (fileMimeType) lines.push(`- MIME: ${fileMimeType}`)
+  if (typeof fileSize === "number") lines.push(`- Tamaño (bytes): ${fileSize}`)
+  if (fileModifiedAt) lines.push(`- Última modificación: ${fileModifiedAt}`)
+
+  return lines.join("\n")
+}
+
 function enrichMessagesWithSelectedFile(
   messages: unknown,
-  selectedFile: {
-    path?: string
-    name?: string
-    kind?: string
-    mimeType?: string
-    size?: number
-    modifiedAt?: string
-  }
+  selectedFile: SelectedFileInfo,
+  selectedFiles?: SelectedFileInfo[]
 ) {
   if (!Array.isArray(messages)) {
     return messages
   }
 
-  const selectedPath = selectedFile.path?.trim()
-  if (!selectedPath) {
+  // Build context block from multiple files or fall back to single file
+  const filesToProcess: SelectedFileInfo[] =
+    Array.isArray(selectedFiles) && selectedFiles.length > 0
+      ? selectedFiles
+      : [selectedFile]
+
+  const fileBlocks = filesToProcess
+    .map((file) => buildFileContextBlock(file))
+    .filter((block): block is string => block !== null)
+
+  if (fileBlocks.length === 0) {
     return messages
   }
 
-  const selectedName =
-    selectedFile.name?.trim() || selectedPath.split("/").pop() || selectedPath
-  const selectedKind = selectedFile.kind?.trim() || "archivo"
-  const selectedMimeType = selectedFile.mimeType?.trim()
-  const selectedSize =
-    typeof selectedFile.size === "number" && Number.isFinite(selectedFile.size)
-      ? selectedFile.size
-      : undefined
-  const selectedModifiedAt = selectedFile.modifiedAt?.trim()
-
-  const contextLines = [
-    "Contexto del archivo seleccionado:",
-    `- Ruta: ${selectedPath}`,
-    `- Nombre: ${selectedName}`,
-    `- Tipo: ${selectedKind}`,
-  ]
-
-  if (selectedMimeType) {
-    contextLines.push(`- MIME: ${selectedMimeType}`)
+  const contextLines: string[] = []
+  if (fileBlocks.length === 1) {
+    contextLines.push("Contexto del archivo seleccionado:")
+    contextLines.push(fileBlocks[0])
+    contextLines.push(
+      "Trabaja esta respuesta tomando este archivo como objetivo principal.",
+      "Usa esta ruta exacta al llamar tools y no inventes rutas nuevas."
+    )
+  } else {
+    contextLines.push(
+      `Contexto de los ${fileBlocks.length} archivos seleccionados:`
+    )
+    fileBlocks.forEach((block, index) => {
+      contextLines.push(`\nArchivo ${index + 1}:`)
+      contextLines.push(block)
+    })
+    contextLines.push(
+      "\nTrabaja esta respuesta tomando estos archivos como objetivo principal.",
+      "Usa estas rutas exactas al llamar tools y no inventes rutas nuevas."
+    )
   }
-  if (typeof selectedSize === "number") {
-    contextLines.push(`- Tamaño (bytes): ${selectedSize}`)
-  }
-  if (selectedModifiedAt) {
-    contextLines.push(`- Última modificación: ${selectedModifiedAt}`)
-  }
-
-  contextLines.push(
-    "Trabaja esta respuesta tomando este archivo como objetivo principal.",
-    "Usa esta ruta exacta al llamar tools y no inventes rutas nuevas."
-  )
 
   const contextBlock = `\n\n${contextLines.join("\n")}`
   const cloned = [...messages]
@@ -251,6 +286,12 @@ export async function POST(req: Request) {
       ? body.selectedFileModifiedAt
       : undefined
 
+  const selectedFiles: SelectedFileInfo[] = Array.isArray(body.selectedFiles)
+    ? (body.selectedFiles as SelectedFileInfo[]).filter(
+        (f) => f && typeof f === "object" && typeof f.path === "string"
+      )
+    : []
+
   if (!agentId) {
     return NextResponse.json({ error: "agentId is required" }, { status: 400 })
   }
@@ -331,14 +372,18 @@ export async function POST(req: Request) {
     requireApproval === true || basePolicy.action === "ask"
 
   // --- Stream with abort signal, optional tool approval, and observability ---
-  const enrichedMessages = enrichMessagesWithSelectedFile(messages, {
-    path: selectedFilePath,
-    name: selectedFileName,
-    kind: selectedFileKind,
-    mimeType: selectedFileMimeType,
-    size: selectedFileSize,
-    modifiedAt: selectedFileModifiedAt,
-  })
+  const enrichedMessages = enrichMessagesWithSelectedFile(
+    messages,
+    {
+      path: selectedFilePath,
+      name: selectedFileName,
+      kind: selectedFileKind,
+      mimeType: selectedFileMimeType,
+      size: selectedFileSize,
+      modifiedAt: selectedFileModifiedAt,
+    },
+    selectedFiles
+  )
 
   const streamResult = await executeWithPolicy<unknown>({
     run: () =>

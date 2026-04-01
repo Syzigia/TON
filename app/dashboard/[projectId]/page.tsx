@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils"
 import {
   ArrowLeft,
   Bot,
+  ChevronRight,
   Download,
   Expand,
   File,
@@ -116,12 +117,10 @@ type ChatMessagesResponse = {
   messages?: StoredMessage[]
 }
 
-type ToolWorkspaceKey = "blurry_photos" | "gamma_correction" | "webp_conversion"
-
 type WorkspaceCardItem =
   | {
       type: "folder"
-      key: ToolWorkspaceKey
+      key: string
       label: string
       count: number
     }
@@ -129,12 +128,6 @@ type WorkspaceCardItem =
       type: "file"
       file: ProjectFileWithUrls
     }
-
-const TOOL_WORKSPACES: Array<{ key: ToolWorkspaceKey; label: string }> = [
-  { key: "blurry_photos", label: "Blurry Photos" },
-  { key: "gamma_correction", label: "Gamma Correction" },
-  { key: "webp_conversion", label: "WebP Conversion" },
-]
 
 type LoadedChatMessages = {
   ok: boolean
@@ -359,17 +352,17 @@ function formatToolName(name: string): string {
   return name.replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase())
 }
 
-function toToolWorkspaceKey(folder: string): ToolWorkspaceKey | null {
-  if (folder === "blurry_photos") return "blurry_photos"
-  if (folder === "gamma_correction") return "gamma_correction"
-  if (folder === "webp_conversion") return "webp_conversion"
+/** Extract the first path segment from a file path (the root folder name). */
+function getRootFolderFromPath(path: string): string | null {
+  const normalized = path.trim().replace(/\\/g, "/")
+  const segments = normalized.split("/")
+  if (segments.length > 1 && segments[0]) return segments[0]
   return null
 }
 
-function getWorkspaceFromPath(path: string): ToolWorkspaceKey | null {
-  const normalized = path.trim().replace(/\\/g, "/")
-  const root = normalized.split("/")[0] ?? ""
-  return toToolWorkspaceKey(root)
+/** Pretty-print a folder name: replace underscores/hyphens with spaces and title-case. */
+function prettifyFolderName(folder: string): string {
+  return folder.replace(/[_-]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
 function uploadFileWithProgress({
@@ -476,11 +469,10 @@ export default function ProjectPage() {
   const [projectFiles, setProjectFiles] = useState<ProjectFileWithUrls[]>([])
   const [filesLoading, setFilesLoading] = useState(true)
   const [selectedFilePaths, setSelectedFilePaths] = useState<string[]>([])
-  const [selectedFolderKeys, setSelectedFolderKeys] = useState<
-    ToolWorkspaceKey[]
-  >([])
-  const [activeWorkspacePath, setActiveWorkspacePath] =
-    useState<ToolWorkspaceKey | null>(null)
+  const [selectedFolderKeys, setSelectedFolderKeys] = useState<string[]>([])
+  const [activeWorkspacePath, setActiveWorkspacePath] = useState<string | null>(
+    null
+  )
   const [justAddedKeys, setJustAddedKeys] = useState<Record<string, number>>({})
 
   const [uploading, setUploading] = useState(false)
@@ -523,6 +515,13 @@ export default function ProjectPage() {
   const messageCacheRef = useRef<Record<string, UIMessage[]>>({})
   const refreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // Stores a pending message that should be sent once a newly created chat
+  // becomes active and the useChat hook re-initializes with the correct chatId.
+  const pendingSendRef = useRef<{
+    text: string
+    body: Record<string, unknown>
+  } | null>(null)
+
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({})
   const cardVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({})
   const fullscreenVideoRef = useRef<HTMLVideoElement>(null)
@@ -546,7 +545,7 @@ export default function ProjectPage() {
   )
 
   const { messages, sendMessage, status, setMessages } = useChat({
-    id: activeChat?.id ?? `project-${projectId}`,
+    id: `project-${projectId}-chat-${activeChat?.id ?? "pending"}`,
     transport: chatTransport,
     onToolCall: async ({ toolCall }) => {
       const toolName = toolCall.toolName
@@ -559,6 +558,17 @@ export default function ProjectPage() {
       await refreshApprovals(activeChat.id)
     },
   })
+
+  // Flush a pending message that was queued while a new chat was being created.
+  // At this point chatTransport has re-memoized with the correct chatId.
+  useEffect(() => {
+    const pending = pendingSendRef.current
+    if (!pending || !activeChat?.id) return
+
+    // Clear ref before sending to prevent double-sends on fast re-renders
+    pendingSendRef.current = null
+    sendMessage({ text: pending.text }, { body: pending.body })
+  }, [activeChat?.id, sendMessage])
 
   async function refreshApprovals(chatId: string) {
     setApprovalsLoading(true)
@@ -634,6 +644,14 @@ export default function ProjectPage() {
     [selectedPrimaryPath, filesByPath]
   )
 
+  const selectedFiles = useMemo(
+    () =>
+      selectedFilePaths
+        .map((path) => filesByPath.get(path))
+        .filter((file): file is ProjectFileWithUrls => file != null),
+    [selectedFilePaths, filesByPath]
+  )
+
   const selectedWorkspaceCount =
     selectedFilePaths.length + selectedFolderKeys.length
 
@@ -646,9 +664,7 @@ export default function ProjectPage() {
 
     if (selectedWorkspaceCount === 1 && selectedFolderKeys.length === 1) {
       const key = selectedFolderKeys[0]
-      const label = TOOL_WORKSPACES.find(
-        (workspace) => workspace.key === key
-      )?.label
+      const label = prettifyFolderName(key ?? "")
       return label ? `${label} (carpeta)` : "1 carpeta seleccionada"
     }
 
@@ -660,59 +676,68 @@ export default function ProjectPage() {
     selectedFile,
   ])
 
-  const filesByToolWorkspace = useMemo(() => {
-    const grouped: Record<ToolWorkspaceKey, ProjectFileWithUrls[]> = {
-      blurry_photos: [],
-      gamma_correction: [],
-      webp_conversion: [],
-    }
+  /**
+   * Generic folder navigation: compute visible items (folders + files) at the
+   * current `activeWorkspacePath` depth. Works for arbitrary nesting.
+   */
+  const visibleWorkspaceItems = useMemo<WorkspaceCardItem[]>(() => {
+    const prefix = activeWorkspacePath ? `${activeWorkspacePath}/` : ""
+    const folderCounts = new Map<string, number>()
+    const directFiles: ProjectFileWithUrls[] = []
 
     for (const file of projectFiles) {
-      for (const workspace of TOOL_WORKSPACES) {
-        if (file.path.startsWith(`${workspace.key}/`)) {
-          grouped[workspace.key].push(file)
-        }
+      // Only consider files under the current prefix
+      if (prefix && !file.path.startsWith(prefix)) continue
+
+      const relativePath = prefix ? file.path.slice(prefix.length) : file.path
+      const slashIndex = relativePath.indexOf("/")
+
+      if (slashIndex === -1) {
+        // File is directly at this level
+        directFiles.push(file)
+      } else {
+        // File is inside a subfolder
+        const folderName = relativePath.slice(0, slashIndex)
+        folderCounts.set(folderName, (folderCounts.get(folderName) ?? 0) + 1)
       }
     }
 
-    return grouped
-  }, [projectFiles])
-
-  const visibleWorkspaceItems = useMemo<WorkspaceCardItem[]>(() => {
-    if (activeWorkspacePath) {
-      return filesByToolWorkspace[activeWorkspacePath].map((file) => ({
-        type: "file",
-        file,
+    const folders: WorkspaceCardItem[] = Array.from(folderCounts.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([folderName, count]) => ({
+        type: "folder",
+        key: prefix ? `${prefix}${folderName}` : folderName,
+        label: prettifyFolderName(folderName),
+        count,
       }))
-    }
 
-    const folders: WorkspaceCardItem[] = TOOL_WORKSPACES.filter(
-      (workspace) => filesByToolWorkspace[workspace.key].length > 0
-    ).map((workspace) => ({
-      type: "folder",
-      key: workspace.key,
-      label: workspace.label,
-      count: filesByToolWorkspace[workspace.key].length,
+    const files: WorkspaceCardItem[] = directFiles.map((file) => ({
+      type: "file",
+      file,
     }))
 
-    const regularFiles: WorkspaceCardItem[] = projectFiles
-      .filter(
-        (file) =>
-          !TOOL_WORKSPACES.some((workspace) =>
-            file.path.startsWith(`${workspace.key}/`)
-          )
-      )
-      .map((file) => ({ type: "file", file }))
+    return [...folders, ...files]
+  }, [activeWorkspacePath, projectFiles])
 
-    return [...folders, ...regularFiles]
-  }, [activeWorkspacePath, filesByToolWorkspace, projectFiles])
+  /** Navigate up one directory level (or to root if already at top). */
+  const navigateUp = useCallback(() => {
+    if (!activeWorkspacePath) return
+    const lastSlash = activeWorkspacePath.lastIndexOf("/")
+    if (lastSlash === -1) {
+      setActiveWorkspacePath(null)
+    } else {
+      setActiveWorkspacePath(activeWorkspacePath.slice(0, lastSlash))
+    }
+  }, [activeWorkspacePath])
 
-  const currentWorkspaceLabel = useMemo(() => {
-    if (!activeWorkspacePath) return "Principal"
-    return (
-      TOOL_WORKSPACES.find((workspace) => workspace.key === activeWorkspacePath)
-        ?.label ?? "Workspace"
-    )
+  /** Breadcrumb segments for the current path. */
+  const breadcrumbs = useMemo(() => {
+    if (!activeWorkspacePath) return []
+    const segments = activeWorkspacePath.split("/")
+    return segments.map((segment, index) => ({
+      label: prettifyFolderName(segment),
+      path: segments.slice(0, index + 1).join("/"),
+    }))
   }, [activeWorkspacePath])
 
   const previewFile = useMemo(
@@ -772,22 +797,27 @@ export default function ProjectPage() {
 
   useEffect(() => {
     if (activeWorkspacePath) {
+      // When inside a folder, keep only folder keys that are subfolders of current path
       setSelectedFolderKeys((prev) =>
-        prev.filter((key) => key === activeWorkspacePath)
+        prev.filter((key) => key.startsWith(`${activeWorkspacePath}/`))
       )
       return
     }
 
-    const availableFolderKeys = new Set<ToolWorkspaceKey>(
-      TOOL_WORKSPACES.filter(
-        (workspace) => filesByToolWorkspace[workspace.key].length > 0
-      ).map((workspace) => workspace.key)
+    // At root: keep only folder keys that correspond to visible folders
+    const visibleFolderKeys = new Set(
+      visibleWorkspaceItems
+        .filter(
+          (item): item is Extract<WorkspaceCardItem, { type: "folder" }> =>
+            item.type === "folder"
+        )
+        .map((item) => item.key)
     )
 
     setSelectedFolderKeys((prev) =>
-      prev.filter((key) => availableFolderKeys.has(key))
+      prev.filter((key) => visibleFolderKeys.has(key))
     )
-  }, [activeWorkspacePath, filesByToolWorkspace])
+  }, [activeWorkspacePath, visibleWorkspaceItems])
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -840,7 +870,7 @@ export default function ProjectPage() {
   }
 
   function toggleFolderSelection(
-    folderKey: ToolWorkspaceKey,
+    folderKey: string,
     event: React.MouseEvent<HTMLElement>
   ) {
     event.stopPropagation()
@@ -1018,37 +1048,15 @@ export default function ProjectPage() {
           const hintedPaths = (options.eventPaths ?? []).filter((path) =>
             incomingPathSet.has(path)
           )
-          const hintedFolders = (options.eventFolders ?? []).map((folder) =>
-            toToolWorkspaceKey(folder)
-          )
 
-          const selectionCandidate =
-            hintedPaths[0] ??
-            incomingFiles.find((file) => {
-              const workspace = getWorkspaceFromPath(file.path)
-              if (!workspace) return false
-              return hintedFolders.includes(workspace)
-            })?.path
-
-          if (selectionCandidate) {
-            setSelectedFilePaths([selectionCandidate])
-            const workspace = getWorkspaceFromPath(selectionCandidate)
-            if (workspace) {
-              setActiveWorkspacePath(workspace)
-            }
+          // Highlight newly added files/folders but do NOT auto-navigate.
+          // Auto-navigating into a folder while the user is browsing somewhere
+          // else is disorienting — just show the highlight on the folder card.
+          for (const p of hintedPaths) {
             setJustAddedKeys((prev) => ({
               ...prev,
-              [selectionCandidate]: Date.now() + 2200,
+              [p]: Date.now() + 2200,
             }))
-          }
-
-          if (!selectionCandidate && (options.eventFolders?.length ?? 0) > 0) {
-            const workspace = toToolWorkspaceKey(
-              options.eventFolders?.[0] ?? ""
-            )
-            if (workspace) {
-              setActiveWorkspacePath(workspace)
-            }
           }
 
           for (const folder of options.eventFolders ?? []) {
@@ -1484,31 +1492,78 @@ export default function ProjectPage() {
     setChatCollapsed(false)
   }
 
-  function handleSend() {
-    if (!input.trim() || isLoading || !activeChat) return
+  async function handleSend() {
+    if (!input.trim() || isLoading) return
 
     const userText = input.trim()
 
+    // Build file context once (used for both immediate send and deferred send)
+    const filesToSend =
+      selectedFiles.length > 0
+        ? selectedFiles.map((file) => ({
+            path: file.path,
+            name: file.name,
+            kind: file.kind,
+            mimeType: file.mimeType,
+            size: file.size,
+            modifiedAt: file.modifiedAt,
+          }))
+        : undefined
+
+    const buildBody = (chatId: string) => ({
+      agentId: "coordinatorAgent",
+      projectId,
+      chatId,
+      // Legacy single-file fields (backward compat)
+      selectedFilePath: selectedFile?.path,
+      selectedFileName: selectedFile?.name,
+      selectedFileKind: selectedFile?.kind,
+      selectedFileMimeType: selectedFile?.mimeType,
+      selectedFileSize: selectedFile?.size,
+      selectedFileModifiedAt: selectedFile?.modifiedAt,
+      // Multi-file support
+      selectedFiles: filesToSend,
+    })
+
+    // --- New chat: create it and defer the send until useChat re-initializes ---
+    if (!activeChat) {
+      try {
+        const res = await fetch(`/api/projects/${projectId}/chats`, {
+          method: "POST",
+        })
+        if (!res.ok) return
+        const chat = (await res.json()) as ChatRecord
+        setChatList((prev) => [chat, ...prev])
+
+        if (chat.title.startsWith("Chat ")) {
+          void renameChat(chat.id, makeTitleFromMessage(userText))
+        }
+
+        // Store the message to send once activeChat updates and chatTransport
+        // re-memoizes with the correct chatId.
+        pendingSendRef.current = {
+          text: userText,
+          body: buildBody(chat.id),
+        }
+
+        setMessages([])
+        setMessageCache((prev) => ({ ...prev, [chat.id]: [] }))
+        setChatCollapsed(false)
+        setActiveChat(chat) // triggers re-render → chatTransport updates → useEffect fires pending send
+      } catch {
+        return
+      }
+
+      setInput("")
+      return
+    }
+
+    // --- Existing chat: send immediately ---
     if (activeChat.title.startsWith("Chat ")) {
       void renameChat(activeChat.id, makeTitleFromMessage(userText))
     }
 
-    sendMessage(
-      { text: userText },
-      {
-        body: {
-          agentId: "coordinatorAgent",
-          projectId,
-          chatId: activeChat.id,
-          selectedFilePath: selectedFile?.path,
-          selectedFileName: selectedFile?.name,
-          selectedFileKind: selectedFile?.kind,
-          selectedFileMimeType: selectedFile?.mimeType,
-          selectedFileSize: selectedFile?.size,
-          selectedFileModifiedAt: selectedFile?.modifiedAt,
-        },
-      }
-    )
+    sendMessage({ text: userText }, { body: buildBody(activeChat.id) })
 
     setInput("")
   }
@@ -1667,9 +1722,9 @@ export default function ProjectPage() {
         const latestPath = uploadedPaths[uploadedPaths.length - 1]
         if (latestPath) {
           setSelectedFilePaths([latestPath])
-          const workspace = getWorkspaceFromPath(latestPath)
-          if (workspace) {
-            setActiveWorkspacePath(workspace)
+          const rootFolder = getRootFolderFromPath(latestPath)
+          if (rootFolder) {
+            setActiveWorkspacePath(rootFolder)
           }
         }
 
@@ -1972,11 +2027,41 @@ export default function ProjectPage() {
             <p className="text-[10px] font-semibold tracking-[0.24em] text-[#728088]">
               WORKSPACE BENTO
             </p>
-            <h2 className="mt-1 text-sm font-semibold text-[#dbe8ed] sm:text-base">
-              {activeWorkspacePath
-                ? `${currentWorkspaceLabel} (${visibleWorkspaceItems.length})`
-                : `Archivos y carpetas del proyecto (${visibleWorkspaceItems.length})`}
-            </h2>
+            {activeWorkspacePath ? (
+              <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold sm:text-base">
+                <button
+                  type="button"
+                  onClick={() => setActiveWorkspacePath(null)}
+                  className="text-[#7ab8b0] transition-colors hover:text-[#01aa99]"
+                >
+                  Principal
+                </button>
+                {breadcrumbs.map((crumb) => (
+                  <span key={crumb.path} className="flex items-center gap-1.5">
+                    <ChevronRight className="size-3.5 text-[#4a5f66]" />
+                    {crumb.path === activeWorkspacePath ? (
+                      <span className="text-[#dbe8ed]">{crumb.label}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setActiveWorkspacePath(crumb.path)}
+                        className="text-[#7ab8b0] transition-colors hover:text-[#01aa99]"
+                      >
+                        {crumb.label}
+                      </button>
+                    )}
+                  </span>
+                ))}
+                <span className="ml-1 text-xs font-normal text-[#728088]">
+                  ({visibleWorkspaceItems.length})
+                </span>
+              </div>
+            ) : (
+              <h2 className="mt-1 text-sm font-semibold text-[#dbe8ed] sm:text-base">
+                Archivos y carpetas del proyecto ({visibleWorkspaceItems.length}
+                )
+              </h2>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -1984,11 +2069,11 @@ export default function ProjectPage() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => setActiveWorkspacePath(null)}
+                onClick={navigateUp}
                 className="h-9 rounded-lg border border-[#1aa99d]/60 bg-gradient-to-b from-[#1fc6b6] to-[#09988b] px-3.5 text-[10px] font-semibold tracking-[0.16em] text-[#031918] shadow-[0_0_20px_rgba(0,169,152,0.25)] hover:from-[#2ad3c2] hover:to-[#0da99b]"
               >
                 <ArrowLeft className="size-3.5" />
-                VOLVER AL WORKSPACE
+                VOLVER
               </Button>
             )}
 
@@ -2655,13 +2740,19 @@ export default function ProjectPage() {
               </div>
 
               <div className="border-t border-white/10 bg-[#11161a]/85 p-2.5">
-                {selectedFile && (
+                {selectedFiles.length > 0 && (
                   <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[#01aa99]/35 bg-[#102c30]/58 px-2.5 py-1.5 text-xs text-[#d2f5f1]">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="rounded-md border border-[#01aa99]/35 bg-[#01aa99]/15 px-1.5 py-0.5 text-[10px] font-semibold">
-                        {getFileTypeLabel(selectedFile.kind)}
+                        {selectedFiles.length === 1
+                          ? getFileTypeLabel(selectedFiles[0].kind)
+                          : `${selectedFiles.length} archivos`}
                       </span>
-                      <span className="truncate">{selectedFile.name}</span>
+                      <span className="truncate">
+                        {selectedFiles.length === 1
+                          ? selectedFiles[0].name
+                          : selectedFiles.map((f) => f.name).join(", ")}
+                      </span>
                     </div>
                     <button
                       type="button"
@@ -2693,9 +2784,9 @@ export default function ProjectPage() {
                   <Button
                     type="button"
                     size="icon"
-                    disabled={isLoading || !input.trim() || !activeChat}
+                    disabled={isLoading || !input.trim()}
                     onClick={handleSend}
-                    className="size-11 rounded-xl border border-[#1aa99d]/65 bg-gradient-to-b from-[#1fc6b6] to-[#09988b] text-[#031918] shadow-[0_0_22px_rgba(0,169,152,0.24)] hover:from-[#2ad3c2] hover:to-[#0da99b]"
+                    className="size-11 rounded-xl border border-[#1aa99d]/65 bg-gradient-to-b from-[#1fc6b6] to-[#09988b] text-[#031918] shadow-[0_0_22px_rgba(0,169,152,0.24)] hover:from-[#2ad3c2] hover:to-[#0da99b] disabled:opacity-40 disabled:shadow-none disabled:grayscale"
                   >
                     <Send className="size-4" />
                   </Button>

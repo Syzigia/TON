@@ -4,9 +4,7 @@ import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import pLimit from "p-limit"
-import { sanitizePath } from "../../../workspace"
-import { getFilesystem, getProjectContext } from "../../../workspace/context"
-import { emitWorkspaceEventByPrefix } from "../../../workspace/events"
+import { getFilesystem } from "../../../workspace/context"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -63,7 +61,6 @@ Examples:
   }),
   execute: async ({ files, quality }, context: ToolExecutionContext) => {
     const fs = getFilesystem(context)
-    const projectContext = getProjectContext(context)
     const results: Array<{
       original: string
       webp: string
@@ -85,7 +82,7 @@ Examples:
         }
 
         try {
-          const relFile = sanitizePath(rawFile)
+          const relFile = rawFile
 
           const exists = await fs.exists(relFile)
           if (!exists) {
@@ -137,19 +134,6 @@ Examples:
     )
 
     await Promise.all(promises)
-
-    if (results.length > 0 && projectContext?.s3Prefix) {
-      const outputPaths = results.map((item) => item.webp)
-      await emitWorkspaceEventByPrefix({
-        s3Prefix: projectContext.s3Prefix,
-        eventType: "files_added",
-        payload: {
-          source: "convert-to-webp",
-          paths: outputPaths,
-          folders: ["webp"],
-        },
-      }).catch(() => undefined)
-    }
 
     return {
       success: results.length > 0,

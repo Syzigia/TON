@@ -4,7 +4,6 @@ import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import pLimit from "p-limit"
-import { sanitizePath } from "../../../workspace"
 import { getFilesystem } from "../../../workspace/context"
 
 const CONCURRENCY = 5
@@ -92,7 +91,7 @@ Examples:
         }
 
         try {
-          const relInput = sanitizePath(inputPath)
+          const relInput = inputPath
 
           const exists = await fs.exists(relInput)
           if (!exists) {

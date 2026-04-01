@@ -2,9 +2,8 @@ import { createTool } from "@mastra/core/tools"
 import sharp from "sharp"
 import z from "zod"
 import pLimit from "p-limit"
-import { getFilesystem, getProjectContext } from "../../../workspace/context"
+import { getFilesystem } from "../../../workspace/context"
 import type { errorResult } from "./types"
-import { emitWorkspaceEventByPrefix } from "../../../workspace/events"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -97,7 +96,6 @@ export const changeGammaTool = createTool({
   }),
   execute: async ({ files, gamma }, context) => {
     const fs = getFilesystem(context)
-    const projectContext = getProjectContext(context)
     const results: Array<{
       file: string
       value: gammaValue
@@ -148,19 +146,6 @@ export const changeGammaTool = createTool({
     )
 
     await Promise.all(promises)
-
-    if (results.length > 0 && projectContext?.s3Prefix) {
-      const outputPaths = results.map((item) => item.outputPath)
-      await emitWorkspaceEventByPrefix({
-        s3Prefix: projectContext.s3Prefix,
-        eventType: "files_added",
-        payload: {
-          source: "change-gamma",
-          paths: outputPaths,
-          folders: ["gamma_correction"],
-        },
-      }).catch(() => undefined)
-    }
 
     return {
       success: results.length > 0,

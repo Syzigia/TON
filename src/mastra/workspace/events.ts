@@ -7,9 +7,15 @@ type EventPayload = {
   [key: string]: unknown
 }
 
+export type WorkspaceEventType =
+  | "files_added"
+  | "files_moved"
+  | "folder_created"
+  | "files_updated"
+
 export async function emitWorkspaceEventByPrefix(params: {
   s3Prefix: string
-  eventType: "files_added" | "files_moved" | "folder_created" | "files_updated"
+  eventType: WorkspaceEventType
   payload?: EventPayload
 }) {
   if (!params.s3Prefix) {
@@ -26,4 +32,99 @@ export async function emitWorkspaceEventByPrefix(params: {
     eventType: params.eventType,
     payload: params.payload,
   })
+}
+
+// ─── Automatic write tracking ─────────────────────────────────────────────────
+// Accumulates file writes per s3Prefix and emits a single batched event after a
+// short debounce window, so rapid writes (e.g. batch processing 50 images)
+// collapse into one SSE notification instead of 50.
+
+const DEBOUNCE_MS = 400
+
+type PendingBatch = {
+  paths: Set<string>
+  timer: ReturnType<typeof setTimeout> | null
+}
+
+const pendingWrites = new Map<string, PendingBatch>()
+const pendingDeletes = new Map<string, PendingBatch>()
+
+function deriveFolders(paths: string[]): string[] {
+  const folders = new Set<string>()
+  for (const p of paths) {
+    const idx = p.indexOf("/")
+    if (idx > 0) folders.add(p.slice(0, idx))
+  }
+  return [...folders]
+}
+
+function flushBatch(
+  map: Map<string, PendingBatch>,
+  s3Prefix: string,
+  eventType: WorkspaceEventType,
+  source: string
+) {
+  const batch = map.get(s3Prefix)
+  if (!batch || batch.paths.size === 0) {
+    map.delete(s3Prefix)
+    return
+  }
+
+  const paths = [...batch.paths]
+  batch.paths.clear()
+  batch.timer = null
+  map.delete(s3Prefix)
+
+  emitWorkspaceEventByPrefix({
+    s3Prefix,
+    eventType,
+    payload: { paths, folders: deriveFolders(paths), source },
+  }).catch(() => {
+    /* fire-and-forget */
+  })
+}
+
+function scheduleFlush(
+  map: Map<string, PendingBatch>,
+  s3Prefix: string,
+  eventType: WorkspaceEventType,
+  source: string
+) {
+  const batch = map.get(s3Prefix)!
+  if (batch.timer) clearTimeout(batch.timer)
+  batch.timer = setTimeout(
+    () => flushBatch(map, s3Prefix, eventType, source),
+    DEBOUNCE_MS
+  )
+}
+
+/**
+ * Track a file write. Events are batched per s3Prefix and emitted after a
+ * short debounce so rapid writes produce a single SSE notification.
+ */
+export function trackFileWrite(s3Prefix: string, filePath: string) {
+  if (!s3Prefix || !filePath) return
+
+  let batch = pendingWrites.get(s3Prefix)
+  if (!batch) {
+    batch = { paths: new Set(), timer: null }
+    pendingWrites.set(s3Prefix, batch)
+  }
+  batch.paths.add(filePath)
+  scheduleFlush(pendingWrites, s3Prefix, "files_added", "auto-track")
+}
+
+/**
+ * Track a file deletion. Same debounce behavior as writes.
+ */
+export function trackFileDelete(s3Prefix: string, filePath: string) {
+  if (!s3Prefix || !filePath) return
+
+  let batch = pendingDeletes.get(s3Prefix)
+  if (!batch) {
+    batch = { paths: new Set(), timer: null }
+    pendingDeletes.set(s3Prefix, batch)
+  }
+  batch.paths.add(filePath)
+  scheduleFlush(pendingDeletes, s3Prefix, "files_updated", "auto-track")
 }

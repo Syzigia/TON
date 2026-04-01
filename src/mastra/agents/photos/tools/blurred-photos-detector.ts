@@ -2,9 +2,8 @@ import { createTool } from "@mastra/core/tools"
 import sharp from "sharp"
 import z from "zod"
 import pLimit from "p-limit"
-import { getFilesystem, getProjectContext } from "../../../workspace/context"
+import { getFilesystem } from "../../../workspace/context"
 import type { errorResult } from "./types"
-import { emitWorkspaceEventByPrefix } from "../../../workspace/events"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000 // 4 min safety margin
@@ -101,7 +100,6 @@ export const blurredPhotosDetectorTool = createTool({
   }),
   execute: async ({ files, threshold }, context) => {
     const fs = getFilesystem(context)
-    const projectContext = getProjectContext(context)
     const results: Array<{
       file: string
       blurScore: number
@@ -159,18 +157,6 @@ export const blurredPhotosDetectorTool = createTool({
     )
 
     await Promise.all(promises)
-
-    if (movedPaths.length > 0 && projectContext?.s3Prefix) {
-      await emitWorkspaceEventByPrefix({
-        s3Prefix: projectContext.s3Prefix,
-        eventType: "files_moved",
-        payload: {
-          source: "blurred-photos-detector",
-          paths: movedPaths,
-          folders: ["blurry_photos"],
-        },
-      }).catch(() => undefined)
-    }
 
     return {
       results: {

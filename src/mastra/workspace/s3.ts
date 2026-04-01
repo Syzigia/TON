@@ -10,6 +10,7 @@ import type {
   CopyOptions,
   FileContent,
 } from "@mastra/core/workspace"
+import { trackFileWrite, trackFileDelete } from "./events"
 
 type ResolvedS3Config = {
   bucket: string
@@ -66,12 +67,17 @@ export function createS3Client() {
 }
 
 /**
- * S3Filesystem wrapper that normalizes "." and "./" paths to ""
- * so they resolve to the prefix root instead of a literal "." key.
+ * S3Filesystem wrapper that:
+ * 1. Normalizes "." and "./" paths to "" so they resolve to the prefix root
+ * 2. Automatically emits debounced workspace events on file mutations
+ *    (write, delete, move, copy) so the frontend updates in near-real-time.
  */
 class PatchedS3Filesystem extends S3Filesystem {
+  private readonly s3Prefix: string | undefined
+
   constructor(options: S3FilesystemOptions) {
     super(options)
+    this.s3Prefix = options.prefix
   }
 
   private normalizePath(p: string): string {
@@ -84,32 +90,44 @@ class PatchedS3Filesystem extends S3Filesystem {
     return super.readFile(this.normalizePath(path), options)
   }
 
-  override writeFile(
+  override async writeFile(
     path: string,
     content: FileContent,
     options?: WriteOptions
   ) {
-    return super.writeFile(this.normalizePath(path), content, options)
+    const normalized = this.normalizePath(path)
+    const result = await super.writeFile(normalized, content, options)
+    if (this.s3Prefix) trackFileWrite(this.s3Prefix, normalized)
+    return result
   }
 
-  override deleteFile(path: string, options?: RemoveOptions) {
-    return super.deleteFile(this.normalizePath(path), options)
+  override async deleteFile(path: string, options?: RemoveOptions) {
+    const normalized = this.normalizePath(path)
+    const result = await super.deleteFile(normalized, options)
+    if (this.s3Prefix) trackFileDelete(this.s3Prefix, normalized)
+    return result
   }
 
-  override copyFile(src: string, dest: string, options?: CopyOptions) {
-    return super.copyFile(
+  override async copyFile(src: string, dest: string, options?: CopyOptions) {
+    const normalizedDest = this.normalizePath(dest)
+    const result = await super.copyFile(
       this.normalizePath(src),
-      this.normalizePath(dest),
+      normalizedDest,
       options
     )
+    if (this.s3Prefix) trackFileWrite(this.s3Prefix, normalizedDest)
+    return result
   }
 
-  override moveFile(src: string, dest: string, options?: CopyOptions) {
-    return super.moveFile(
-      this.normalizePath(src),
-      this.normalizePath(dest),
-      options
-    )
+  override async moveFile(src: string, dest: string, options?: CopyOptions) {
+    const normalizedSrc = this.normalizePath(src)
+    const normalizedDest = this.normalizePath(dest)
+    const result = await super.moveFile(normalizedSrc, normalizedDest, options)
+    if (this.s3Prefix) {
+      trackFileDelete(this.s3Prefix, normalizedSrc)
+      trackFileWrite(this.s3Prefix, normalizedDest)
+    }
+    return result
   }
 
   override readdir(path: string, options?: ListOptions): Promise<FileEntry[]> {

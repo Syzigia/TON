@@ -3,7 +3,6 @@ import { z } from "zod"
 import * as path from "path"
 import * as fs from "fs"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import { sanitizePath } from "../../../workspace"
 import {
   getFilesystem,
   createTempWorkspace,
@@ -73,7 +72,7 @@ Examples:
 
     console.log("[pdf-to-images] Starting:", { inputPath, format, dpi, pages })
 
-    const relInput = sanitizePath(inputPath)
+    const relInput = inputPath
     const exists = await filesystem.exists(relInput)
 
     if (!exists) {

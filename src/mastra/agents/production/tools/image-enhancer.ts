@@ -4,7 +4,6 @@ import * as path from "path"
 import * as fs from "fs"
 import Replicate from "replicate"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import { sanitizePath } from "../../../workspace"
 import {
   getFilesystem,
   createTempWorkspace,
@@ -110,7 +109,7 @@ Examples:
     const errors: Array<{ file: string; error: string }> = []
 
     for (const file of files) {
-      const relFile = sanitizePath(file)
+      const relFile = file
       const exists = await filesystem.exists(relFile)
 
       if (!exists) {
