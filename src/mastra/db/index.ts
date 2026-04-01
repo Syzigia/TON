@@ -1,7 +1,7 @@
 import { createClient } from "@libsql/client"
 import { drizzle } from "drizzle-orm/libsql"
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm"
-import { chatToolApprovals, chats, projects } from "./schema"
+import { and, desc, eq, gt, inArray, lt, sql } from "drizzle-orm"
+import { chatToolApprovals, chats, projects, workspaceEvents } from "./schema"
 
 const databaseUrl = process.env.DATABASE_URL
 const databaseToken = process.env.DATABASE_TOKEN
@@ -50,6 +50,14 @@ export async function getProject(projectId: string) {
     .select()
     .from(projects)
     .where(eq(projects.id, projectId))
+  return project ?? null
+}
+
+export async function getProjectByS3Prefix(s3Prefix: string) {
+  const [project] = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.s3Prefix, s3Prefix))
   return project ?? null
 }
 
@@ -443,4 +451,80 @@ export async function abortPendingApprovalsForChat(chatId: string) {
     .returning({ id: chatToolApprovals.id })
 
   return rows.length
+}
+
+// --- Workspace Events ---
+
+export type WorkspaceEventType =
+  | "files_added"
+  | "files_moved"
+  | "folder_created"
+  | "files_updated"
+
+function safeSerializeWorkspacePayload(input: unknown): string | null {
+  if (input === undefined) return null
+  try {
+    return JSON.stringify(input)
+  } catch {
+    return "{}"
+  }
+}
+
+export async function createWorkspaceEvent(params: {
+  projectId: string
+  eventType: WorkspaceEventType
+  payload?: unknown
+}) {
+  const [row] = await db
+    .insert(workspaceEvents)
+    .values({
+      projectId: params.projectId,
+      eventType: params.eventType,
+      payload: safeSerializeWorkspacePayload(params.payload),
+    })
+    .returning()
+
+  if (!row) return null
+
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    eventType: row.eventType,
+    payload: row.payload,
+    createdAt: row.createdAt,
+  }
+}
+
+export async function getWorkspaceEventsSince(
+  projectId: string,
+  sinceId: number
+) {
+  return db
+    .select({
+      id: workspaceEvents.id,
+      projectId: workspaceEvents.projectId,
+      eventType: workspaceEvents.eventType,
+      payload: workspaceEvents.payload,
+      createdAt: workspaceEvents.createdAt,
+    })
+    .from(workspaceEvents)
+    .where(
+      and(
+        eq(workspaceEvents.projectId, projectId),
+        gt(workspaceEvents.id, sinceId)
+      )
+    )
+    .orderBy(workspaceEvents.id)
+    .limit(100)
+}
+
+export async function getLatestWorkspaceEventId(projectId: string) {
+  const [row] = await db
+    .select({ id: workspaceEvents.id })
+    .from(workspaceEvents)
+    .where(eq(workspaceEvents.projectId, projectId))
+    .orderBy(desc(workspaceEvents.id))
+    .limit(1)
+
+  return row?.id ?? 0
 }

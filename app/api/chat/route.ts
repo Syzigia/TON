@@ -22,6 +22,20 @@ type StreamLike = Parameters<typeof toAISdkStream>[0] & {
   suspendPayload: Promise<unknown>
 }
 
+type ChatRequestBody = {
+  messages?: unknown
+  agentId?: unknown
+  chatId?: unknown
+  projectId?: unknown
+  requireApproval?: unknown
+  selectedFilePath?: unknown
+  selectedFileName?: unknown
+  selectedFileKind?: unknown
+  selectedFileMimeType?: unknown
+  selectedFileSize?: unknown
+  selectedFileModifiedAt?: unknown
+}
+
 export const maxDuration = 300
 const APPROVAL_TTL_MINUTES = 30
 
@@ -77,10 +91,165 @@ function parseSuspendPayload(payload: unknown): {
   }
 }
 
+function enrichMessagesWithSelectedFile(
+  messages: unknown,
+  selectedFile: {
+    path?: string
+    name?: string
+    kind?: string
+    mimeType?: string
+    size?: number
+    modifiedAt?: string
+  }
+) {
+  if (!Array.isArray(messages)) {
+    return messages
+  }
+
+  const selectedPath = selectedFile.path?.trim()
+  if (!selectedPath) {
+    return messages
+  }
+
+  const selectedName =
+    selectedFile.name?.trim() || selectedPath.split("/").pop() || selectedPath
+  const selectedKind = selectedFile.kind?.trim() || "archivo"
+  const selectedMimeType = selectedFile.mimeType?.trim()
+  const selectedSize =
+    typeof selectedFile.size === "number" && Number.isFinite(selectedFile.size)
+      ? selectedFile.size
+      : undefined
+  const selectedModifiedAt = selectedFile.modifiedAt?.trim()
+
+  const contextLines = [
+    "Contexto del archivo seleccionado:",
+    `- Ruta: ${selectedPath}`,
+    `- Nombre: ${selectedName}`,
+    `- Tipo: ${selectedKind}`,
+  ]
+
+  if (selectedMimeType) {
+    contextLines.push(`- MIME: ${selectedMimeType}`)
+  }
+  if (typeof selectedSize === "number") {
+    contextLines.push(`- Tamaño (bytes): ${selectedSize}`)
+  }
+  if (selectedModifiedAt) {
+    contextLines.push(`- Última modificación: ${selectedModifiedAt}`)
+  }
+
+  contextLines.push(
+    "Trabaja esta respuesta tomando este archivo como objetivo principal.",
+    "Usa esta ruta exacta al llamar tools y no inventes rutas nuevas."
+  )
+
+  const contextBlock = `\n\n${contextLines.join("\n")}`
+  const cloned = [...messages]
+
+  for (let index = cloned.length - 1; index >= 0; index -= 1) {
+    const message = cloned[index]
+    if (!message || typeof message !== "object") {
+      continue
+    }
+
+    const role = (message as { role?: unknown }).role
+    if (role !== "user") {
+      continue
+    }
+
+    const messageWithParts = message as {
+      parts?: Array<{ type?: string; text?: string; [key: string]: unknown }>
+      content?: string
+      [key: string]: unknown
+    }
+
+    if (Array.isArray(messageWithParts.parts)) {
+      const parts = [...messageWithParts.parts]
+
+      for (let partIndex = parts.length - 1; partIndex >= 0; partIndex -= 1) {
+        const part = parts[partIndex]
+        if (part?.type !== "text" || typeof part.text !== "string") {
+          continue
+        }
+
+        parts[partIndex] = {
+          ...part,
+          text: `${part.text}${contextBlock}`,
+        }
+
+        cloned[index] = {
+          ...messageWithParts,
+          parts,
+        }
+
+        return cloned
+      }
+
+      parts.push({
+        type: "text",
+        text: contextBlock.trim(),
+      })
+
+      cloned[index] = {
+        ...messageWithParts,
+        parts,
+      }
+
+      return cloned
+    }
+
+    if (typeof messageWithParts.content === "string") {
+      cloned[index] = {
+        ...messageWithParts,
+        content: `${messageWithParts.content}${contextBlock}`,
+      }
+      return cloned
+    }
+
+    cloned[index] = {
+      ...messageWithParts,
+      parts: [{ type: "text", text: contextBlock.trim() }],
+    }
+    return cloned
+  }
+
+  return messages
+}
+
 export async function POST(req: Request) {
   const userId = await getUserId()
-  const body = await req.json()
-  const { messages, agentId, chatId, projectId, requireApproval } = body
+  const body = (await req.json()) as ChatRequestBody
+  const messages = body.messages
+  const agentId = typeof body.agentId === "string" ? body.agentId : undefined
+  const chatId = typeof body.chatId === "string" ? body.chatId : undefined
+  const projectId =
+    typeof body.projectId === "string" ? body.projectId : undefined
+  const requireApproval = body.requireApproval
+
+  const selectedFilePath =
+    typeof body.selectedFilePath === "string"
+      ? body.selectedFilePath
+      : undefined
+  const selectedFileName =
+    typeof body.selectedFileName === "string"
+      ? body.selectedFileName
+      : undefined
+  const selectedFileKind =
+    typeof body.selectedFileKind === "string"
+      ? body.selectedFileKind
+      : undefined
+  const selectedFileMimeType =
+    typeof body.selectedFileMimeType === "string"
+      ? body.selectedFileMimeType
+      : undefined
+  const selectedFileSize =
+    typeof body.selectedFileSize === "number"
+      ? body.selectedFileSize
+      : undefined
+  const selectedFileModifiedAt =
+    typeof body.selectedFileModifiedAt === "string"
+      ? body.selectedFileModifiedAt
+      : undefined
 
   if (!agentId) {
     return NextResponse.json({ error: "agentId is required" }, { status: 400 })
@@ -128,6 +297,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Chat not found" }, { status: 404 })
   }
 
+  if (!Array.isArray(messages)) {
+    return NextResponse.json(
+      { error: "messages is required and must be an array" },
+      { status: 400 }
+    )
+  }
+
   options.memory = {
     thread: chat.threadId,
     resource: userId,
@@ -155,9 +331,18 @@ export async function POST(req: Request) {
     requireApproval === true || basePolicy.action === "ask"
 
   // --- Stream with abort signal, optional tool approval, and observability ---
+  const enrichedMessages = enrichMessagesWithSelectedFile(messages, {
+    path: selectedFilePath,
+    name: selectedFileName,
+    kind: selectedFileKind,
+    mimeType: selectedFileMimeType,
+    size: selectedFileSize,
+    modifiedAt: selectedFileModifiedAt,
+  })
+
   const streamResult = await executeWithPolicy<unknown>({
     run: () =>
-      agent.stream(messages, {
+      agent.stream(enrichedMessages, {
         ...options,
         runId,
         abortSignal: controller.signal,
@@ -216,9 +401,12 @@ export async function POST(req: Request) {
 
   const sdkStream = toAISdkStream(stream, { from: "agent" })
   const reader = sdkStream.getReader()
+  const originalMessages = messages as Parameters<
+    typeof createUIMessageStream
+  >[0]["originalMessages"]
 
   const uiMessageStream = createUIMessageStream({
-    originalMessages: messages,
+    originalMessages,
     execute: async ({ writer }) => {
       try {
         while (true) {

@@ -42,3 +42,6 @@ output.txt
 temp/
 .env*.local
 .opencode/
+
+# clerk configuration (can include secrets)
+/.clerk/

@@ -43,6 +43,25 @@ export const chats = sqliteTable(
   (table) => [index("idx_chats_project_id").on(table.projectId)]
 )
 
+export const workspaceEvents = sqliteTable(
+  "workspace_events",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    eventType: text("event_type").notNull(),
+    payload: text("payload"),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => [
+    index("idx_workspace_events_project_id").on(table.projectId),
+    index("idx_workspace_events_project_id_id").on(table.projectId, table.id),
+  ]
+)
+
 export const chatToolApprovals = sqliteTable(
   "chat_tool_approvals",
   {
