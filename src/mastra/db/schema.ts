@@ -1,5 +1,5 @@
-import { sqliteTable, text, index } from "drizzle-orm/sqlite-core";
-import { sql } from "drizzle-orm";
+import { sqliteTable, text, index, integer } from "drizzle-orm/sqlite-core"
+import { sql } from "drizzle-orm"
 
 export const projects = sqliteTable(
   "projects",
@@ -15,8 +15,8 @@ export const projects = sqliteTable(
       .notNull()
       .default(sql`(datetime('now'))`),
   },
-  (table) => [index("idx_projects_user_id").on(table.userId)],
-);
+  (table) => [index("idx_projects_user_id").on(table.userId)]
+)
 
 export const chats = sqliteTable(
   "chats",
@@ -34,5 +34,24 @@ export const chats = sqliteTable(
       .notNull()
       .default(sql`(datetime('now'))`),
   },
-  (table) => [index("idx_chats_project_id").on(table.projectId)],
-);
+  (table) => [index("idx_chats_project_id").on(table.projectId)]
+)
+
+export const workspaceEvents = sqliteTable(
+  "workspace_events",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    eventType: text("event_type").notNull(),
+    payload: text("payload"),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => [
+    index("idx_workspace_events_project_id").on(table.projectId),
+    index("idx_workspace_events_project_id_id").on(table.projectId, table.id),
+  ]
+)

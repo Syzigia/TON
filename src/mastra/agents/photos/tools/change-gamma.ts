@@ -1,49 +1,53 @@
-import { Tool } from "@mastra/core/tools";
-import sharp from "sharp";
-import z from "zod";
-import pLimit from "p-limit";
-import { getFilesystem } from "../../../workspace/context";
-import type { errorResult } from "./types";
+import { Tool } from "@mastra/core/tools"
+import sharp from "sharp"
+import z from "zod"
+import pLimit from "p-limit"
+import { getFilesystem, getProjectContext } from "../../../workspace/context"
+import type { errorResult } from "./types"
+import { emitWorkspaceEventByPrefix } from "../../../workspace/events"
 
-const CONCURRENCY = 5;
-const BATCH_TIMEOUT_MS = 240_000;
+const CONCURRENCY = 5
+const BATCH_TIMEOUT_MS = 240_000
 
 enum gammaValue {
-    APPLE = "apple",
-    SRGB = "srgb",
-    BROADCAST = "broadcast"
+  APPLE = "apple",
+  SRGB = "srgb",
+  BROADCAST = "broadcast",
 }
 
 const gammaMap: Record<gammaValue, number> = {
-    [gammaValue.APPLE]: 1.8,
-    [gammaValue.SRGB]: 2.2,
-    [gammaValue.BROADCAST]: 2.4
-};
-
-type gammaChangeResult = {
-    file: string;
-    value: gammaValue;
-    outputPath: string;
+  [gammaValue.APPLE]: 1.8,
+  [gammaValue.SRGB]: 2.2,
+  [gammaValue.BROADCAST]: 2.4,
 }
 
-async function changeGamma(imageBuffer: Buffer, gamma: gammaValue): Promise<Buffer | errorResult> {
-    try {
-        const outputBuffer = await sharp(imageBuffer)
-            .gamma(gammaMap[gamma])
-            .toBuffer();
+type gammaChangeResult = {
+  file: string
+  value: gammaValue
+  outputPath: string
+}
 
-        return outputBuffer;
-    } catch (error) {
-        return {
-            file: "buffer",
-            error
-        }
+async function changeGamma(
+  imageBuffer: Buffer,
+  gamma: gammaValue
+): Promise<Buffer | errorResult> {
+  try {
+    const outputBuffer = await sharp(imageBuffer)
+      .gamma(gammaMap[gamma])
+      .toBuffer()
+
+    return outputBuffer
+  } catch (error) {
+    return {
+      file: "buffer",
+      error,
     }
+  }
 }
 
 export const changeGammaTool = new Tool({
-    id: "change-gamma",
-    description: `Adjusts the gamma value of one or more images.
+  id: "change-gamma",
+  description: `Adjusts the gamma value of one or more images.
 
     Applies gamma correction to images using a specific gamma curve. The gamma value determines how the image brightness is adjusted.
     Processed images are saved to the "gamma_correction" folder by default.
@@ -65,84 +69,110 @@ export const changeGammaTool = new Tool({
         "gamma": "apple"
     }
     `,
-    inputSchema: z.object({
-        files: z.array(z.string()).describe("Array of paths to the input image files"),
-        gamma: z.enum([gammaValue.APPLE, gammaValue.SRGB, gammaValue.BROADCAST]).describe("Gamma curve to apply (apple: 1.8, srgb: 2.2, broadcast: 2.4)")
-    }),
-    outputSchema: z.object({
-        result: z.object({
-            success: z.boolean(),
-            processed: z.number(),
-            failed: z.number(),
-            skipped: z.number(),
-            remaining: z.array(z.string()),
-            results: z.array(
-                z.object({
-                    file: z.string(),
-                    value: z.enum([gammaValue.APPLE, gammaValue.SRGB, gammaValue.BROADCAST]),
-                    outputPath: z.string()
-                })
-            ),
-            errors: z.array(
-                z.object({
-                    file: z.string(),
-                    error: z.string()
-                })
-            )
+  inputSchema: z.object({
+    files: z
+      .array(z.string())
+      .describe("Array of paths to the input image files"),
+    gamma: z
+      .enum([gammaValue.APPLE, gammaValue.SRGB, gammaValue.BROADCAST])
+      .describe("Gamma curve to apply (apple: 1.8, srgb: 2.2, broadcast: 2.4)"),
+  }),
+  outputSchema: z.object({
+    result: z.object({
+      success: z.boolean(),
+      processed: z.number(),
+      failed: z.number(),
+      skipped: z.number(),
+      remaining: z.array(z.string()),
+      results: z.array(
+        z.object({
+          file: z.string(),
+          value: z.enum([
+            gammaValue.APPLE,
+            gammaValue.SRGB,
+            gammaValue.BROADCAST,
+          ]),
+          outputPath: z.string(),
         })
+      ),
+      errors: z.array(
+        z.object({
+          file: z.string(),
+          error: z.string(),
+        })
+      ),
     }),
-    execute: async ({ files, gamma }, context) => {
-        const fs = getFilesystem(context);
-        const results: Array<{ file: string; value: gammaValue; outputPath: string }> = [];
-        const errors: Array<{ file: string; error: string }> = [];
-        const skipped: string[] = [];
+  }),
+  execute: async ({ files, gamma }, context) => {
+    const fs = getFilesystem(context)
+    const projectContext = getProjectContext(context)
+    const results: Array<{
+      file: string
+      value: gammaValue
+      outputPath: string
+    }> = []
+    const errors: Array<{ file: string; error: string }> = []
+    const skipped: string[] = []
 
-        const limit = pLimit(CONCURRENCY);
-        const start = Date.now();
+    const limit = pLimit(CONCURRENCY)
+    const start = Date.now()
 
-        const promises = files.map(file =>
-            limit(async () => {
-                if (Date.now() - start > BATCH_TIMEOUT_MS) {
-                    skipped.push(file);
-                    return;
-                }
+    const promises = files.map((file) =>
+      limit(async () => {
+        if (Date.now() - start > BATCH_TIMEOUT_MS) {
+          skipped.push(file)
+          return
+        }
 
-                try {
-                    const exists = await fs.exists(file);
-                    if (!exists) {
-                        errors.push({ file, error: "File not found in S3" });
-                        return;
-                    }
+        try {
+          const exists = await fs.exists(file)
+          if (!exists) {
+            errors.push({ file, error: "File not found in S3" })
+            return
+          }
 
-                    const buffer = await fs.readFile(file) as Buffer;
-                    const result = await changeGamma(buffer, gamma);
+          const buffer = (await fs.readFile(file)) as Buffer
+          const result = await changeGamma(buffer, gamma)
 
-                    if (Buffer.isBuffer(result)) {
-                        const fileName = file.split("/").pop() || file;
-                        const outputPath = `gamma_correction/${fileName}`;
-                        await fs.writeFile(outputPath, result);
-                        results.push({ file, value: gamma, outputPath });
-                    } else {
-                        errors.push({ file, error: String(result.error) });
-                    }
-                } catch (err: any) {
-                    errors.push({ file, error: err.message });
-                }
-            })
-        );
+          if (Buffer.isBuffer(result)) {
+            const fileName = file.split("/").pop() || file
+            const outputPath = `gamma_correction/${fileName}`
+            await fs.writeFile(outputPath, result)
+            results.push({ file, value: gamma, outputPath })
+          } else {
+            errors.push({ file, error: String(result.error) })
+          }
+        } catch (err: any) {
+          errors.push({ file, error: err.message })
+        }
+      })
+    )
 
-        await Promise.all(promises);
+    await Promise.all(promises)
 
-        return {
-            result: {
-                success: results.length > 0,
-                processed: results.length,
-                failed: errors.length,
-                skipped: skipped.length,
-                remaining: skipped,
-                results,
-                errors
-            }
-        };
+    if (results.length > 0 && projectContext?.s3Prefix) {
+      const outputPaths = results.map((item) => item.outputPath)
+      await emitWorkspaceEventByPrefix({
+        s3Prefix: projectContext.s3Prefix,
+        eventType: "files_added",
+        payload: {
+          source: "change-gamma",
+          paths: outputPaths,
+          folders: ["gamma_correction"],
+        },
+      }).catch(() => undefined)
     }
-});
+
+    return {
+      result: {
+        success: results.length > 0,
+        processed: results.length,
+        failed: errors.length,
+        skipped: skipped.length,
+        remaining: skipped,
+        results,
+        errors,
+      },
+    }
+  },
+})

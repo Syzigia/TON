@@ -1,17 +1,18 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
-import * as fs from "fs"
 import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import { sanitizePath } from "../../../workspace"
 import {
   getFilesystem,
+  getProjectContext,
   createTempWorkspace,
   ensureLocalFile,
   uploadToS3,
   cleanupTempWorkspace,
 } from "../../../workspace/context"
+import { emitWorkspaceEventByPrefix } from "../../../workspace/events"
 
 export const convertToWebpTool = createTool({
   id: "convert-to-webp",
@@ -38,6 +39,8 @@ Examples:
   }),
   execute: async ({ files, quality }, context: ToolExecutionContext) => {
     const filesystem = getFilesystem(context)
+    const projectContext = getProjectContext(context)
+    const OUTPUT_DIR = "webp_conversion"
     const results: Array<{
       original: string
       webp: string
@@ -70,7 +73,13 @@ Examples:
           continue
         }
 
-        const webpRel = relFile.replace(/\.[^.]+$/, ".webp")
+        const stem = relFile.replace(/\.[^.]+$/, "")
+        const normalizedStem = stem
+          .replace(/[\\/]/g, "__")
+          .replace(/\s+/g, "_")
+          .replace(/[^a-zA-Z0-9_.-]/g, "")
+        const safeStem = normalizedStem || path.basename(stem)
+        const webpRel = `${OUTPUT_DIR}/${safeStem}.webp`
 
         // Download from S3
         const { localPath: srcPath } = await ensureLocalFile(
@@ -108,6 +117,19 @@ Examples:
       } finally {
         cleanupTempWorkspace(tempDir)
       }
+    }
+
+    if (results.length > 0 && projectContext?.s3Prefix) {
+      const outputPaths = results.map((item) => item.webp)
+      await emitWorkspaceEventByPrefix({
+        s3Prefix: projectContext.s3Prefix,
+        eventType: "files_added",
+        payload: {
+          source: "convert-to-webp",
+          paths: outputPaths,
+          folders: [OUTPUT_DIR],
+        },
+      }).catch(() => undefined)
     }
 
     return {

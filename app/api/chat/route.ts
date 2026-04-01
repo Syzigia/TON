@@ -33,6 +33,9 @@ type ChatRequestBody = {
   selectedFilePath?: unknown
   selectedFileName?: unknown
   selectedFileKind?: unknown
+  selectedFileMimeType?: unknown
+  selectedFileSize?: unknown
+  selectedFileModifiedAt?: unknown
 }
 
 function enrichMessagesWithSelectedFile(
@@ -41,6 +44,9 @@ function enrichMessagesWithSelectedFile(
     path?: string
     name?: string
     kind?: string
+    mimeType?: string
+    size?: number
+    modifiedAt?: string
   }
 ) {
   if (!Array.isArray(messages)) {
@@ -55,8 +61,36 @@ function enrichMessagesWithSelectedFile(
   const selectedName =
     selectedFile.name?.trim() || selectedPath.split("/").pop()
   const selectedKind = selectedFile.kind?.trim() || "archivo"
+  const selectedMimeType = selectedFile.mimeType?.trim()
+  const selectedSize =
+    typeof selectedFile.size === "number" && Number.isFinite(selectedFile.size)
+      ? selectedFile.size
+      : undefined
+  const selectedModifiedAt = selectedFile.modifiedAt?.trim()
 
-  const contextBlock = `\n\nContexto del archivo seleccionado:\n- Ruta: ${selectedPath}\n- Nombre: ${selectedName}\n- Tipo: ${selectedKind}\nTrabaja esta respuesta tomando este archivo como objetivo principal.`
+  const contextLines = [
+    "Contexto del archivo seleccionado:",
+    `- Ruta: ${selectedPath}`,
+    `- Nombre: ${selectedName}`,
+    `- Tipo: ${selectedKind}`,
+  ]
+
+  if (selectedMimeType) {
+    contextLines.push(`- MIME: ${selectedMimeType}`)
+  }
+  if (typeof selectedSize === "number") {
+    contextLines.push(`- Tamaño (bytes): ${selectedSize}`)
+  }
+  if (selectedModifiedAt) {
+    contextLines.push(`- Última modificación: ${selectedModifiedAt}`)
+  }
+
+  contextLines.push(
+    "Trabaja esta respuesta tomando este archivo como objetivo principal.",
+    "Usa esta ruta exacta al llamar tools y no inventes rutas nuevas."
+  )
+
+  const contextBlock = `\n\n${contextLines.join("\n")}`
 
   const cloned = [...messages]
 
@@ -146,6 +180,18 @@ export async function POST(req: Request) {
     typeof body.selectedFileKind === "string"
       ? body.selectedFileKind
       : undefined
+  const selectedFileMimeType =
+    typeof body.selectedFileMimeType === "string"
+      ? body.selectedFileMimeType
+      : undefined
+  const selectedFileSize =
+    typeof body.selectedFileSize === "number"
+      ? body.selectedFileSize
+      : undefined
+  const selectedFileModifiedAt =
+    typeof body.selectedFileModifiedAt === "string"
+      ? body.selectedFileModifiedAt
+      : undefined
 
   if (typeof agentId !== "string" || !agentId) {
     return NextResponse.json({ error: "agentId is required" }, { status: 400 })
@@ -215,6 +261,9 @@ export async function POST(req: Request) {
     path: selectedFilePath,
     name: selectedFileName,
     kind: selectedFileKind,
+    mimeType: selectedFileMimeType,
+    size: selectedFileSize,
+    modifiedAt: selectedFileModifiedAt,
   })
 
   const stream = await agent.stream(enrichedMessages, options)

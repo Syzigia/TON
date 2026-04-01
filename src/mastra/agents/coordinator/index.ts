@@ -16,7 +16,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 
 ### production-agent
 - Explore workspace files (list, search)
-- Convert images to WebP
+- Convert images to WebP (outputs in webp_conversion folder)
 
 ### photos-agent
 - Detect blurry or out-of-focus photos

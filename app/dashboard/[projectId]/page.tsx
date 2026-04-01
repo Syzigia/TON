@@ -8,6 +8,7 @@ import { AnimatePresence, motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Textarea } from "@/components/ui/textarea"
+import { FilePreviewModal } from "@/components/workspace/file-preview-modal"
 import {
   Dialog,
   DialogContent,
@@ -25,11 +26,11 @@ import {
   FileImage,
   FileText,
   FileVideo,
+  Folder,
   Loader2,
   Maximize2,
   MessageSquare,
   Minimize2,
-  Music,
   Pause,
   Play,
   Plus,
@@ -113,12 +114,59 @@ type ChatMessagesResponse = {
   messages?: StoredMessage[]
 }
 
+type ToolWorkspaceKey = "blurry_photos" | "gamma_correction" | "webp_conversion"
+
+type WorkspaceCardItem =
+  | {
+      type: "folder"
+      key: ToolWorkspaceKey
+      label: string
+      count: number
+    }
+  | {
+      type: "file"
+      file: ProjectFileWithUrls
+    }
+
+const TOOL_WORKSPACES: Array<{ key: ToolWorkspaceKey; label: string }> = [
+  { key: "blurry_photos", label: "Blurry Photos" },
+  { key: "gamma_correction", label: "Gamma Correction" },
+  { key: "webp_conversion", label: "WebP Conversion" },
+]
+
 type LoadedChatMessages = {
   ok: boolean
   messages: UIMessage[]
 }
 
+type WorkspaceRealtimeEvent = {
+  id: number
+  eventType: "files_added" | "files_moved" | "folder_created" | "files_updated"
+  payload?: {
+    paths?: string[]
+    folders?: string[]
+    source?: string
+    [key: string]: unknown
+  }
+  createdAt?: string
+}
+
+type LoadProjectFilesOptions = {
+  autoSelectNew?: boolean
+  eventPaths?: string[]
+  eventFolders?: string[]
+  eventType?: WorkspaceRealtimeEvent["eventType"]
+  background?: boolean
+}
+
 const URL_EXPIRY_GUARD_MS = 25_000
+
+function stripSelectedFileContext(text: string): string {
+  const marker = "Contexto del archivo seleccionado:"
+  const index = text.indexOf(marker)
+  if (index < 0) return text
+  return text.slice(0, index).trimEnd()
+}
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 B"
@@ -192,6 +240,66 @@ function getFileTypeLabel(kind: ProjectFileKind): string {
   }
 }
 
+const IMAGE_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".bmp",
+  ".tif",
+  ".tiff",
+  ".avif",
+  ".heic",
+])
+
+const VIDEO_EXTENSIONS = new Set([
+  ".mp4",
+  ".mov",
+  ".m4v",
+  ".webm",
+  ".avi",
+  ".mkv",
+  ".flv",
+  ".wmv",
+])
+
+const AUDIO_EXTENSIONS = new Set([
+  ".mp3",
+  ".wav",
+  ".m4a",
+  ".aac",
+  ".ogg",
+  ".flac",
+  ".opus",
+  ".aiff",
+  ".wma",
+])
+
+function inferProjectFileKind(
+  fileName: string,
+  mimeType: string
+): ProjectFileKind {
+  const extIndex = fileName.lastIndexOf(".")
+  const ext = extIndex >= 0 ? fileName.slice(extIndex).toLowerCase() : ""
+  const mime = mimeType.toLowerCase()
+
+  if (ext === ".pdf" || mime === "application/pdf") {
+    return "pdf"
+  }
+  if (IMAGE_EXTENSIONS.has(ext) || mime.startsWith("image/")) {
+    return "image"
+  }
+  if (VIDEO_EXTENSIONS.has(ext) || mime.startsWith("video/")) {
+    return "video"
+  }
+  if (AUDIO_EXTENSIONS.has(ext) || mime.startsWith("audio/")) {
+    return "audio"
+  }
+
+  return "other"
+}
+
 function getDeterministicBentoSpan(file: ProjectFileRecord): string {
   if (file.kind === "audio") {
     return "row-span-1 col-span-2"
@@ -230,6 +338,19 @@ function isToolPart(part: UIMessage["parts"][number]): boolean {
 
 function formatToolName(name: string): string {
   return name.replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase())
+}
+
+function toToolWorkspaceKey(folder: string): ToolWorkspaceKey | null {
+  if (folder === "blurry_photos") return "blurry_photos"
+  if (folder === "gamma_correction") return "gamma_correction"
+  if (folder === "webp_conversion") return "webp_conversion"
+  return null
+}
+
+function getWorkspaceFromPath(path: string): ToolWorkspaceKey | null {
+  const normalized = path.trim().replace(/\\/g, "/")
+  const root = normalized.split("/")[0] ?? ""
+  return toToolWorkspaceKey(root)
 }
 
 function uploadFileWithProgress({
@@ -279,6 +400,39 @@ function uploadFileWithProgress({
   })
 }
 
+function mergeProjectFiles(
+  current: ProjectFileWithUrls[],
+  incoming: ProjectFileWithUrls[]
+) {
+  const map = new Map(current.map((file) => [file.path, file]))
+
+  for (const next of incoming) {
+    const previous = map.get(next.path)
+    map.set(next.path, previous ? { ...previous, ...next } : next)
+  }
+
+  return Array.from(map.values()).sort((left, right) => {
+    const order: Record<ProjectFileKind, number> = {
+      video: 0,
+      image: 1,
+      pdf: 2,
+      audio: 3,
+      other: 4,
+    }
+
+    const orderDiff = order[left.kind] - order[right.kind]
+    if (orderDiff !== 0) return orderDiff
+
+    const leftTime = left.modifiedAt ? new Date(left.modifiedAt).getTime() : 0
+    const rightTime = right.modifiedAt
+      ? new Date(right.modifiedAt).getTime()
+      : 0
+    if (leftTime !== rightTime) return rightTime - leftTime
+
+    return left.name.localeCompare(right.name)
+  })
+}
+
 export default function ProjectPage() {
   const { projectId } = useParams<{ projectId: string }>()
   const router = useRouter()
@@ -296,9 +450,16 @@ export default function ProjectPage() {
 
   const [projectFiles, setProjectFiles] = useState<ProjectFileWithUrls[]>([])
   const [filesLoading, setFilesLoading] = useState(true)
-  const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null)
+  const [selectedFilePaths, setSelectedFilePaths] = useState<string[]>([])
+  const [selectedFolderKeys, setSelectedFolderKeys] = useState<
+    ToolWorkspaceKey[]
+  >([])
+  const [activeWorkspacePath, setActiveWorkspacePath] =
+    useState<ToolWorkspaceKey | null>(null)
+  const [justAddedKeys, setJustAddedKeys] = useState<Record<string, number>>({})
 
   const [uploading, setUploading] = useState(false)
+  const [deletingFiles, setDeletingFiles] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
   const [uploadedBytes, setUploadedBytes] = useState(0)
   const [totalUploadBytes, setTotalUploadBytes] = useState(0)
@@ -335,6 +496,7 @@ export default function ProjectPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const loadMessagesRequestRef = useRef(0)
   const messageCacheRef = useRef<Record<string, UIMessage[]>>({})
+  const refreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({})
   const cardVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({})
@@ -342,6 +504,7 @@ export default function ProjectPage() {
 
   const filesByPathRef = useRef<Map<string, ProjectFileWithUrls>>(new Map())
   const inFlightUrlPathsRef = useRef<Set<string>>(new Set())
+  const eventSourceRef = useRef<EventSource | null>(null)
 
   const chatTransport = useMemo(
     () =>
@@ -369,11 +532,99 @@ export default function ProjectPage() {
     return map
   }, [projectFiles])
 
+  const selectedPrimaryPath = useMemo(
+    () => selectedFilePaths[selectedFilePaths.length - 1] ?? null,
+    [selectedFilePaths]
+  )
+
   const selectedFile = useMemo(
     () =>
-      selectedFilePath ? (filesByPath.get(selectedFilePath) ?? null) : null,
-    [selectedFilePath, filesByPath]
+      selectedPrimaryPath
+        ? (filesByPath.get(selectedPrimaryPath) ?? null)
+        : null,
+    [selectedPrimaryPath, filesByPath]
   )
+
+  const selectedWorkspaceCount =
+    selectedFilePaths.length + selectedFolderKeys.length
+
+  const selectedWorkspaceLabel = useMemo(() => {
+    if (selectedWorkspaceCount === 0) return ""
+
+    if (selectedWorkspaceCount === 1 && selectedFilePaths.length === 1) {
+      return selectedFile?.name ?? "1 archivo seleccionado"
+    }
+
+    if (selectedWorkspaceCount === 1 && selectedFolderKeys.length === 1) {
+      const key = selectedFolderKeys[0]
+      const label = TOOL_WORKSPACES.find(
+        (workspace) => workspace.key === key
+      )?.label
+      return label ? `${label} (carpeta)` : "1 carpeta seleccionada"
+    }
+
+    return `${selectedWorkspaceCount} elementos seleccionados`
+  }, [
+    selectedWorkspaceCount,
+    selectedFilePaths.length,
+    selectedFolderKeys,
+    selectedFile,
+  ])
+
+  const filesByToolWorkspace = useMemo(() => {
+    const grouped: Record<ToolWorkspaceKey, ProjectFileWithUrls[]> = {
+      blurry_photos: [],
+      gamma_correction: [],
+      webp_conversion: [],
+    }
+
+    for (const file of projectFiles) {
+      for (const workspace of TOOL_WORKSPACES) {
+        if (file.path.startsWith(`${workspace.key}/`)) {
+          grouped[workspace.key].push(file)
+        }
+      }
+    }
+
+    return grouped
+  }, [projectFiles])
+
+  const visibleWorkspaceItems = useMemo<WorkspaceCardItem[]>(() => {
+    if (activeWorkspacePath) {
+      return filesByToolWorkspace[activeWorkspacePath].map((file) => ({
+        type: "file",
+        file,
+      }))
+    }
+
+    const folders: WorkspaceCardItem[] = TOOL_WORKSPACES.filter(
+      (workspace) => filesByToolWorkspace[workspace.key].length > 0
+    ).map((workspace) => ({
+      type: "folder",
+      key: workspace.key,
+      label: workspace.label,
+      count: filesByToolWorkspace[workspace.key].length,
+    }))
+
+    const regularFiles: WorkspaceCardItem[] = projectFiles
+      .filter(
+        (file) =>
+          !TOOL_WORKSPACES.some((workspace) =>
+            file.path.startsWith(`${workspace.key}/`)
+          )
+      )
+      .map((file) => ({ type: "file", file }))
+
+    return [...folders, ...regularFiles]
+  }, [activeWorkspacePath, filesByToolWorkspace, projectFiles])
+
+  const currentWorkspaceLabel = useMemo(() => {
+    if (!activeWorkspacePath) return "Principal"
+    return (
+      TOOL_WORKSPACES.find((workspace) => workspace.key === activeWorkspacePath)
+        ?.label ?? "Workspace"
+    )
+  }, [activeWorkspacePath])
 
   const previewFile = useMemo(
     () => (previewPath ? (filesByPath.get(previewPath) ?? null) : null),
@@ -399,7 +650,10 @@ export default function ProjectPage() {
     if (!container) return
 
     const handleWheel = (e: WheelEvent) => {
-      if (e.deltaY !== 0 && !e.shiftKey) {
+      const hasVerticalOverflow =
+        container.scrollHeight > container.clientHeight + 1
+
+      if (!hasVerticalOverflow && e.deltaY !== 0 && !e.shiftKey) {
         e.preventDefault()
         container.scrollLeft += e.deltaY
       }
@@ -416,11 +670,153 @@ export default function ProjectPage() {
   }, [messageCache])
 
   useEffect(() => {
-    if (!selectedFilePath) return
-    if (!filesByPath.has(selectedFilePath)) {
-      setSelectedFilePath(null)
+    setSelectedFilePaths((prev) => prev.filter((path) => filesByPath.has(path)))
+  }, [filesByPath])
+
+  useEffect(() => {
+    if (!selectedFilePaths.length) return
+    if (!activeWorkspacePath) return
+    setSelectedFilePaths((prev) =>
+      prev.filter((path) => path.startsWith(`${activeWorkspacePath}/`))
+    )
+  }, [selectedFilePaths.length, activeWorkspacePath])
+
+  useEffect(() => {
+    if (activeWorkspacePath) {
+      setSelectedFolderKeys((prev) =>
+        prev.filter((key) => key === activeWorkspacePath)
+      )
+      return
     }
-  }, [selectedFilePath, filesByPath])
+
+    const availableFolderKeys = new Set<ToolWorkspaceKey>(
+      TOOL_WORKSPACES.filter(
+        (workspace) => filesByToolWorkspace[workspace.key].length > 0
+      ).map((workspace) => workspace.key)
+    )
+
+    setSelectedFolderKeys((prev) =>
+      prev.filter((key) => availableFolderKeys.has(key))
+    )
+  }, [activeWorkspacePath, filesByToolWorkspace])
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const now = Date.now()
+      setJustAddedKeys((prev) => {
+        let changed = false
+        const next: Record<string, number> = {}
+        for (const [key, expiresAt] of Object.entries(prev)) {
+          if (expiresAt > now) {
+            next[key] = expiresAt
+          } else {
+            changed = true
+          }
+        }
+        return changed ? next : prev
+      })
+    }, 1200)
+
+    return () => clearInterval(interval)
+  }, [])
+
+  function toggleFileSelection(
+    filePath: string,
+    event: React.MouseEvent<HTMLElement>
+  ) {
+    const isMulti = event.shiftKey || event.metaKey || event.ctrlKey
+    if (isMulti) {
+      event.preventDefault()
+    }
+
+    setSelectedFilePaths((prev) => {
+      if (!isMulti) {
+        return [filePath]
+      }
+
+      if (prev.includes(filePath)) {
+        return prev.filter((path) => path !== filePath)
+      }
+
+      return [...prev, filePath]
+    })
+  }
+
+  function clearSelectionIfWorkspaceBackground(
+    event: React.MouseEvent<HTMLElement>
+  ) {
+    if (event.target !== event.currentTarget) return
+    setSelectedFilePaths([])
+    setSelectedFolderKeys([])
+  }
+
+  function toggleFolderSelection(
+    folderKey: ToolWorkspaceKey,
+    event: React.MouseEvent<HTMLElement>
+  ) {
+    event.stopPropagation()
+    const isMulti = event.shiftKey || event.metaKey || event.ctrlKey
+
+    if (!isMulti) {
+      setSelectedFolderKeys([folderKey])
+      setSelectedFilePaths([])
+      return
+    }
+
+    setSelectedFolderKeys((prev) => {
+      if (prev.includes(folderKey)) {
+        return prev.filter((key) => key !== folderKey)
+      }
+      return [...prev, folderKey]
+    })
+  }
+
+  async function deleteSelectedFiles() {
+    if (
+      (!selectedFilePaths.length && !selectedFolderKeys.length) ||
+      deletingFiles
+    ) {
+      return
+    }
+
+    const folderPaths = selectedFolderKeys.flatMap((folderKey) =>
+      projectFiles
+        .filter((file) => file.path.startsWith(`${folderKey}/`))
+        .map((file) => file.path)
+    )
+
+    const targetPaths = Array.from(
+      new Set([...selectedFilePaths, ...folderPaths])
+    )
+    if (!targetPaths.length) return
+
+    setDeletingFiles(true)
+    try {
+      const res = await fetch(`/api/projects/${projectId}/files`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paths: targetPaths }),
+      })
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        const message =
+          typeof data?.error === "string" ? data.error : "No se pudo eliminar"
+        alert(message)
+        return
+      }
+
+      setSelectedFilePaths([])
+      setSelectedFolderKeys([])
+      void loadProjectFiles({
+        autoSelectNew: false,
+        eventType: "files_updated",
+        background: true,
+      })
+    } finally {
+      setDeletingFiles(false)
+    }
+  }
 
   const ensureFileUrls = useCallback(
     async (candidatePaths: string[]) => {
@@ -495,43 +891,118 @@ export default function ProjectPage() {
     [projectId]
   )
 
-  const loadProjectFiles = useCallback(async () => {
-    setFilesLoading(true)
-
-    try {
-      const res = await fetch(`/api/projects/${projectId}/files`)
-      if (!res.ok) {
-        setProjectFiles([])
-        return
+  const loadProjectFiles = useCallback(
+    async (options?: LoadProjectFilesOptions) => {
+      if (!options?.background) {
+        setFilesLoading(true)
       }
 
-      const data = (await res.json()) as ProjectFilesResponse
-      const incomingFiles = Array.isArray(data.files) ? data.files : []
+      try {
+        const res = await fetch(`/api/projects/${projectId}/files`)
+        if (!res.ok) {
+          setProjectFiles([])
+          return
+        }
 
-      setProjectFiles((prev) => {
-        const previousMap = new Map(prev.map((file) => [file.path, file]))
+        const data = (await res.json()) as ProjectFilesResponse
+        const incomingFiles = Array.isArray(data.files) ? data.files : []
 
-        return incomingFiles.map((file) => {
-          const previous = previousMap.get(file.path)
+        setProjectFiles((prev) => {
+          const previousMap = new Map(prev.map((file) => [file.path, file]))
 
-          return {
-            ...file,
-            inlineUrl: previous?.inlineUrl ?? null,
-            downloadUrl: previous?.downloadUrl ?? null,
-            urlExpiresAt: previous?.urlExpiresAt ?? null,
-          }
+          return incomingFiles.map((file) => {
+            const previous = previousMap.get(file.path)
+
+            return {
+              ...file,
+              inlineUrl: previous?.inlineUrl ?? null,
+              downloadUrl: previous?.downloadUrl ?? null,
+              urlExpiresAt: previous?.urlExpiresAt ?? null,
+            }
+          })
         })
-      })
 
-      const previewablePaths = incomingFiles
-        .filter((file) => file.kind !== "other")
-        .map((file) => file.path)
+        if (options?.autoSelectNew && options.eventType !== "files_updated") {
+          const incomingPathSet = new Set(
+            incomingFiles.map((file) => file.path)
+          )
+          const hintedPaths = (options.eventPaths ?? []).filter((path) =>
+            incomingPathSet.has(path)
+          )
+          const hintedFolders = (options.eventFolders ?? []).map((folder) =>
+            toToolWorkspaceKey(folder)
+          )
 
-      void ensureFileUrls(previewablePaths)
-    } finally {
-      setFilesLoading(false)
-    }
-  }, [projectId, ensureFileUrls])
+          const selectionCandidate =
+            hintedPaths[0] ??
+            incomingFiles.find((file) => {
+              const workspace = getWorkspaceFromPath(file.path)
+              if (!workspace) return false
+              return hintedFolders.includes(workspace)
+            })?.path
+
+          if (selectionCandidate) {
+            setSelectedFilePaths([selectionCandidate])
+            const workspace = getWorkspaceFromPath(selectionCandidate)
+            if (workspace) {
+              setActiveWorkspacePath(workspace)
+            }
+            setJustAddedKeys((prev) => ({
+              ...prev,
+              [selectionCandidate]: Date.now() + 2200,
+            }))
+          }
+
+          if (!selectionCandidate && (options.eventFolders?.length ?? 0) > 0) {
+            const workspace = toToolWorkspaceKey(
+              options.eventFolders?.[0] ?? ""
+            )
+            if (workspace) {
+              setActiveWorkspacePath(workspace)
+            }
+          }
+
+          for (const folder of options.eventFolders ?? []) {
+            setJustAddedKeys((prev) => ({
+              ...prev,
+              [`folder-${folder}`]: Date.now() + 2200,
+            }))
+          }
+        }
+
+        if (
+          options?.eventType === "files_added" &&
+          options.eventPaths?.length
+        ) {
+          const imagePaths = new Set(
+            incomingFiles
+              .filter((file) => file.kind === "image")
+              .map((file) => file.path)
+          )
+
+          for (const path of options.eventPaths) {
+            if (imagePaths.has(path)) {
+              setJustAddedKeys((prev) => ({
+                ...prev,
+                [path]: Date.now() + 2600,
+              }))
+            }
+          }
+        }
+
+        const previewablePaths = incomingFiles
+          .filter((file) => file.kind !== "other")
+          .map((file) => file.path)
+
+        void ensureFileUrls(previewablePaths)
+      } finally {
+        if (!options?.background) {
+          setFilesLoading(false)
+        }
+      }
+    },
+    [projectId, ensureFileUrls]
+  )
 
   const loadChatMessages = useCallback(
     async (chat: ChatRecord): Promise<LoadedChatMessages> => {
@@ -563,15 +1034,35 @@ export default function ProjectPage() {
               .map((part) => part.text)
               .join("\n") || ""
 
-          const text =
+          const rawText =
             textFromRootParts || textFromParts || textFromLegacyContent
+          const text =
+            message.role === "user"
+              ? stripSelectedFileContext(rawText)
+              : rawText
+
+          const normalizedParts = Array.isArray(message.parts)
+            ? message.parts.map((part) => {
+                if (
+                  message.role === "user" &&
+                  part.type === "text" &&
+                  typeof part.text === "string"
+                ) {
+                  return {
+                    ...part,
+                    text: stripSelectedFileContext(part.text),
+                  }
+                }
+                return part
+              })
+            : []
 
           return {
             id: message.id,
             role: message.role,
             parts:
-              Array.isArray(message.parts) && message.parts.length > 0
-                ? message.parts
+              normalizedParts.length > 0
+                ? normalizedParts
                 : text
                   ? [{ type: "text", text }]
                   : [],
@@ -649,6 +1140,78 @@ export default function ProjectPage() {
   useEffect(() => {
     void loadProjectFiles()
   }, [loadProjectFiles])
+
+  useEffect(() => {
+    if (!projectId) return
+
+    const source = new EventSource(`/api/projects/${projectId}/events`)
+    eventSourceRef.current = source
+
+    const onWorkspaceEvent = (event: MessageEvent) => {
+      let parsed: WorkspaceRealtimeEvent | null = null
+      try {
+        parsed = JSON.parse(event.data) as WorkspaceRealtimeEvent
+      } catch {
+        parsed = null
+      }
+
+      if (!parsed) return
+
+      const payload = parsed.payload ?? {}
+      const eventPaths = Array.isArray(payload.paths)
+        ? payload.paths.filter(
+            (path): path is string => typeof path === "string"
+          )
+        : []
+      const eventFolders = Array.isArray(payload.folders)
+        ? payload.folders.filter(
+            (folder): folder is string => typeof folder === "string"
+          )
+        : []
+
+      if (refreshDebounceRef.current) {
+        clearTimeout(refreshDebounceRef.current)
+      }
+
+      const shouldIncrementalRefresh = parsed.eventType === "files_added"
+
+      if (shouldIncrementalRefresh) {
+        const now = Date.now()
+        for (const path of eventPaths) {
+          setJustAddedKeys((prev) => ({
+            ...prev,
+            [path]: now + 2600,
+          }))
+        }
+      }
+
+      refreshDebounceRef.current = setTimeout(() => {
+        void loadProjectFiles({
+          autoSelectNew: parsed?.eventType !== "files_updated",
+          eventPaths,
+          eventFolders,
+          eventType: parsed?.eventType,
+          background: true,
+        })
+      }, 250)
+    }
+
+    source.addEventListener("workspace_event", onWorkspaceEvent)
+
+    source.onerror = () => {
+      // EventSource retries automatically.
+    }
+
+    return () => {
+      source.removeEventListener("workspace_event", onWorkspaceEvent)
+      source.close()
+      eventSourceRef.current = null
+      if (refreshDebounceRef.current) {
+        clearTimeout(refreshDebounceRef.current)
+        refreshDebounceRef.current = null
+      }
+    }
+  }, [projectId, loadProjectFiles])
 
   useEffect(() => {
     if (!chatsLoaded) return
@@ -842,6 +1405,9 @@ export default function ProjectPage() {
           selectedFilePath: selectedFile?.path,
           selectedFileName: selectedFile?.name,
           selectedFileKind: selectedFile?.kind,
+          selectedFileMimeType: selectedFile?.mimeType,
+          selectedFileSize: selectedFile?.size,
+          selectedFileModifiedAt: selectedFile?.modifiedAt,
         },
       }
     )
@@ -862,8 +1428,6 @@ export default function ProjectPage() {
     setCompletedUploads(0)
     setTotalUploads(selectedFiles.length)
     setUploading(true)
-
-    let shouldRefreshFiles = false
 
     try {
       const presignRes = await fetch(
@@ -908,6 +1472,7 @@ export default function ProjectPage() {
       let uploadedCount = 0
       const errors: string[] = []
       const loadedPerFile = new Array(selectedFiles.length).fill(0)
+      const uploadedRecords: ProjectFileWithUrls[] = []
 
       const updateGlobalProgress = () => {
         const totalLoaded = loadedPerFile.reduce((sum, value) => sum + value, 0)
@@ -971,11 +1536,57 @@ export default function ProjectPage() {
           setCompletedUploads((value) => value + 1)
           loadedPerFile[index] = file.size
           updateGlobalProgress()
+
+          uploadedRecords.push({
+            path: upload.path,
+            name: upload.path.split("/").pop() || upload.path,
+            size: file.size,
+            mimeType:
+              upload.contentType || file.type || "application/octet-stream",
+            kind: inferProjectFileKind(
+              upload.path,
+              upload.contentType || file.type || "application/octet-stream"
+            ),
+            modifiedAt: new Date().toISOString(),
+            inlineUrl: null,
+            downloadUrl: null,
+            urlExpiresAt: null,
+          })
         })
       )
 
       if (uploadedCount > 0) {
-        shouldRefreshFiles = true
+        const uploadedPaths = uploads
+          .filter(
+            (_, index) =>
+              loadedPerFile[index] >= (selectedFiles[index]?.size ?? 0)
+          )
+          .map((upload) => upload.path)
+
+        setProjectFiles((prev) => mergeProjectFiles(prev, uploadedRecords))
+        void ensureFileUrls(uploadedPaths)
+
+        const latestPath = uploadedPaths[uploadedPaths.length - 1]
+        if (latestPath) {
+          setSelectedFilePaths([latestPath])
+          const workspace = getWorkspaceFromPath(latestPath)
+          if (workspace) {
+            setActiveWorkspacePath(workspace)
+          }
+        }
+
+        for (const uploadedPath of uploadedPaths) {
+          setJustAddedKeys((prev) => ({
+            ...prev,
+            [uploadedPath]: Date.now() + 2600,
+          }))
+        }
+
+        void fetch(`/api/projects/${projectId}/upload/complete`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ paths: uploadedPaths }),
+        }).catch(() => undefined)
       }
 
       if (errors.length > 0) {
@@ -984,19 +1595,13 @@ export default function ProjectPage() {
             .slice(0, 5)
             .join("\n")}`
         )
-        return
       }
-
-      alert(`Uploaded ${uploadedCount} file(s) successfully.`)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       alert(`Upload failed.\n${message}`)
     } finally {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ""
-      if (shouldRefreshFiles) {
-        void loadProjectFiles()
-      }
     }
   }
 
@@ -1125,7 +1730,7 @@ export default function ProjectPage() {
   }
 
   return (
-    <div className="relative flex h-[calc(100vh-6rem)] w-full flex-col">
+    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden">
       <input
         ref={fileInputRef}
         type="file"
@@ -1164,7 +1769,9 @@ export default function ProjectPage() {
             <Button
               type="button"
               size="sm"
-              onClick={loadProjectFiles}
+              onClick={() => {
+                void loadProjectFiles()
+              }}
               className="h-9 rounded-lg border border-white/12 bg-black/20 px-3 text-[10px] font-semibold tracking-[0.16em] text-[#c5d2d8] hover:bg-black/35"
             >
               <RefreshCw
@@ -1182,6 +1789,23 @@ export default function ProjectPage() {
               <Upload className="size-3.5" />
               {uploading ? "SUBIENDO" : "SUBIR ARCHIVOS"}
             </Button>
+
+            {selectedWorkspaceCount > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={deletingFiles}
+                onClick={() => {
+                  void deleteSelectedFiles()
+                }}
+                className="h-9 rounded-lg border border-[#b34b58]/65 bg-gradient-to-b from-[#f46b7d] to-[#c64559] px-3.5 text-[10px] font-semibold tracking-[0.16em] text-[#22090d] shadow-[0_0_20px_rgba(220,80,100,0.24)] hover:from-[#ff7c8d] hover:to-[#db576a]"
+              >
+                <Trash2
+                  className={cn("size-3.5", deletingFiles && "animate-pulse")}
+                />
+                {deletingFiles ? "ELIMINANDO" : "ELIMINAR SELECCION"}
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -1208,41 +1832,60 @@ export default function ProjectPage() {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[10px] font-semibold tracking-[0.24em] text-[#728088]">
               WORKSPACE BENTO
             </p>
             <h2 className="mt-1 text-sm font-semibold text-[#dbe8ed] sm:text-base">
-              Archivos del proyecto ({projectFiles.length})
+              {activeWorkspacePath
+                ? `${currentWorkspaceLabel} (${visibleWorkspaceItems.length})`
+                : `Archivos y carpetas del proyecto (${visibleWorkspaceItems.length})`}
             </h2>
           </div>
 
-          {selectedFile ? (
-            <button
-              type="button"
-              onClick={() => setSelectedFilePath(null)}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#01aa99]/45 bg-[#123237]/65 px-3 py-1.5 text-xs text-[#daf8f3]"
-            >
-              <span className="max-w-[12rem] truncate">
-                {selectedFile.name}
+          <div className="flex items-center gap-2">
+            {activeWorkspacePath && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setActiveWorkspacePath(null)}
+                className="h-9 rounded-lg border border-[#1aa99d]/60 bg-gradient-to-b from-[#1fc6b6] to-[#09988b] px-3.5 text-[10px] font-semibold tracking-[0.16em] text-[#031918] shadow-[0_0_20px_rgba(0,169,152,0.25)] hover:from-[#2ad3c2] hover:to-[#0da99b]"
+              >
+                <ArrowLeft className="size-3.5" />
+                VOLVER AL WORKSPACE
+              </Button>
+            )}
+
+            {selectedWorkspaceCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedFilePaths([])
+                  setSelectedFolderKeys([])
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#01aa99]/45 bg-[#123237]/65 px-3 py-1.5 text-xs text-[#daf8f3]"
+              >
+                <span className="max-w-[12rem] truncate">
+                  {selectedWorkspaceLabel}
+                </span>
+                <X className="size-3.5" />
+              </button>
+            ) : (
+              <span className="rounded-xl border border-white/12 bg-black/22 px-3 py-1.5 text-xs text-[#9aacb2]">
+                Selecciona un archivo para usarlo con el chat
               </span>
-              <X className="size-3.5" />
-            </button>
-          ) : (
-            <span className="rounded-xl border border-white/12 bg-black/22 px-3 py-1.5 text-xs text-[#9aacb2]">
-              Selecciona un archivo para usarlo con el chat
-            </span>
-          )}
+            )}
+          </div>
         </div>
 
         <section
           ref={scrollContainerRef}
-          className="relative min-h-0 w-full flex-1 overflow-x-auto overflow-y-hidden pb-4"
+          className="relative min-h-0 w-full flex-1 overflow-x-auto overflow-y-auto pb-4"
         >
           {filesLoading ? (
-            <div className="grid h-full auto-cols-[140px] [grid-auto-flow:column_dense] grid-rows-[repeat(6,minmax(100px,1fr))] gap-4 p-4 pr-[1rem] sm:auto-cols-[160px] xl:auto-cols-[200px] xl:grid-rows-[repeat(6,minmax(120px,1fr))] xl:pr-[30rem]">
+            <div className="grid h-full auto-cols-[140px] [grid-auto-flow:column_dense] grid-rows-[repeat(6,minmax(100px,1fr))] gap-1 pr-[1rem] sm:auto-cols-[160px] sm:gap-1.5 xl:auto-cols-[200px] xl:grid-rows-[repeat(6,minmax(120px,1fr))] xl:pr-[30rem]">
               {Array.from({ length: 8 }).map((_, index) => (
                 <div
                   key={`skeleton-${index}`}
@@ -1250,155 +1893,157 @@ export default function ProjectPage() {
                 />
               ))}
             </div>
-          ) : projectFiles.length === 0 ? (
+          ) : visibleWorkspaceItems.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-white/15 bg-black/20 p-8 text-sm text-[#8a999f]">
-              No hay archivos en este proyecto. Sube PDF, imagenes, videos o
-              audios para poblar el bento.
+              {activeWorkspacePath
+                ? "Esta carpeta no tiene archivos todavia."
+                : "No hay archivos en este proyecto. Sube PDF, imagenes, videos o audios para poblar el bento."}
             </div>
           ) : (
-            <div className="grid h-full auto-cols-[140px] [grid-auto-flow:column_dense] grid-rows-[repeat(6,minmax(100px,1fr))] gap-4 p-4 pr-[1rem] sm:auto-cols-[160px] xl:auto-cols-[200px] xl:grid-rows-[repeat(6,minmax(120px,1fr))] xl:pr-[30rem]">
-              <AnimatePresence initial={false} mode="popLayout">
-                {projectFiles.map((file) => {
-                  const isSelected = selectedFilePath === file.path
-                  const FileTypeIcon = getFileTypeIcon(file.kind)
-                  const fileDuration = mediaDurations[file.path]
-                  const fileImageMeta = imageMetadata[file.path]
-
-                  return (
-                    <motion.article
-                      key={file.path}
-                      layout
-                      initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -10, scale: 0.96 }}
-                      transition={{
-                        duration: 0.24,
-                        ease: [0.22, 1, 0.36, 1],
-                        layout: {
-                          type: "spring",
-                          stiffness: 360,
-                          damping: 30,
-                        },
-                      }}
-                      onClick={() => setSelectedFilePath(file.path)}
-                      className={cn(
-                        "group relative cursor-pointer overflow-hidden rounded-xl border bg-[#1b2025] shadow-[0_4px_20px_rgba(0,0,0,0.4)]",
-                        getDeterministicBentoSpan(file),
-                        isSelected
-                          ? "border-[#01aa99]/65 ring-1 ring-[#01aa99]/30"
-                          : "border-white/10"
-                      )}
-                    >
-                      <div className="absolute top-2 left-2 z-20 inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-black/40 px-2 py-1 text-[10px] text-[#d3dee3]">
-                        <FileTypeIcon className="size-3" />
-                        {getFileTypeLabel(file.kind)}
-                      </div>
-
-                      {file.kind === "video" ? (
-                        <>
-                          <div className="absolute inset-0 bg-black/30" />
-                          {file.inlineUrl ? (
-                            <video
-                              ref={(element) => {
-                                cardVideoRefs.current[file.path] = element
-                              }}
-                              src={file.inlineUrl}
-                              className="h-full w-full object-cover"
-                              playsInline
-                              preload="metadata"
-                              onLoadedMetadata={(event) =>
-                                registerDuration(
-                                  file.path,
-                                  event.currentTarget.duration
-                                )
-                              }
-                              onPlay={() => setPlayingCardVideoPath(file.path)}
-                              onPause={() =>
-                                setPlayingCardVideoPath((prev) =>
-                                  prev === file.path ? null : prev
-                                )
-                              }
-                            />
-                          ) : (
-                            <div className="flex h-full items-center justify-center text-[#6f8088]">
-                              Preview no disponible
-                            </div>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeWorkspacePath ?? "root-workspace"}
+                initial={{ opacity: 0, x: 24, scale: 0.985 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                exit={{ opacity: 0, x: -24, scale: 0.985 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="grid h-full auto-cols-[140px] [grid-auto-flow:column_dense] grid-rows-[repeat(6,minmax(100px,1fr))] gap-1 pr-[1rem] sm:auto-cols-[160px] sm:gap-1.5 xl:auto-cols-[200px] xl:grid-rows-[repeat(6,minmax(120px,1fr))] xl:pr-[30rem]"
+                onClick={clearSelectionIfWorkspaceBackground}
+              >
+                <AnimatePresence initial={false} mode="popLayout">
+                  {visibleWorkspaceItems.map((item) => {
+                    if (item.type === "folder") {
+                      const isFolderSelected = selectedFolderKeys.includes(
+                        item.key
+                      )
+                      const isFolderJustAdded =
+                        typeof justAddedKeys[`folder-${item.key}`] === "number"
+                      return (
+                        <motion.article
+                          key={`folder-${item.key}`}
+                          layout
+                          initial={{ opacity: 0, y: 12, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -10, scale: 0.96 }}
+                          transition={{
+                            duration: 0.24,
+                            ease: [0.22, 1, 0.36, 1],
+                            layout: {
+                              type: "spring",
+                              stiffness: 360,
+                              damping: 30,
+                            },
+                          }}
+                          onClick={(event) => {
+                            toggleFolderSelection(item.key, event)
+                          }}
+                          onDoubleClick={(event) => {
+                            event.stopPropagation()
+                            setActiveWorkspacePath(item.key)
+                          }}
+                          data-workspace-card="true"
+                          className={cn(
+                            "group col-span-3 row-span-3 cursor-pointer overflow-hidden rounded-2xl border border-white/12 bg-[#1e2529] shadow-[0_18px_36px_rgba(0,0,0,0.34)] transition-shadow duration-200 hover:shadow-[0_22px_42px_rgba(0,0,0,0.4)]",
+                            isFolderSelected &&
+                              "border-[#01aa99]/65 ring-1 ring-[#01aa99]/30",
+                            isFolderJustAdded &&
+                              "shadow-[0_0_30px_rgba(1,170,153,0.38)] ring-2 ring-[#01aa99]/60"
                           )}
-
-                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent p-3">
-                            <p className="truncate text-sm font-semibold text-[#edf6f8]">
-                              {file.name}
-                            </p>
-                            <div className="mt-1 flex items-center justify-between text-xs text-[#b7c7cc]">
-                              <span>{formatBytes(file.size)}</span>
-                              <span>{formatDuration(fileDuration)}</span>
+                        >
+                          <div className="relative flex h-[60%] items-center justify-center bg-[#2a3034]">
+                            <div className="relative h-[5.1rem] w-[7.3rem]">
+                              <div className="absolute top-0 left-2 h-6 w-[4rem] rounded-t-[0.8rem] rounded-br-[0.7rem] bg-[#01887a]" />
+                              <div className="absolute top-[0.3rem] left-[1rem] h-2 w-[3.2rem] rounded-full bg-[#01887a]" />
+                              <div className="absolute inset-x-0 top-3 h-[3.9rem] rounded-[0.9rem] bg-[#01887a]" />
+                              <div className="absolute inset-x-0 top-[0.9rem] h-[4.2rem] rounded-[0.9rem] border border-[#028e80] bg-[#01aa99]" />
+                              <div className="absolute inset-0 grid place-items-center text-[#07332f]">
+                                <Folder className="size-5" />
+                              </div>
                             </div>
                           </div>
-
-                          <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                void toggleCardVideoPlayback(file)
-                              }}
-                              className="rounded-md border border-white/20 bg-black/40 text-[#d8e8ed] hover:bg-black/60"
-                            >
-                              {playingCardVideoPath === file.path ? (
-                                <Pause className="size-3.5" />
-                              ) : (
-                                <Play className="size-3.5" />
-                              )}
-                            </Button>
-
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                void openVideoFullscreen(file)
-                              }}
-                              className="rounded-md border border-white/20 bg-black/40 text-[#d8e8ed] hover:bg-black/60"
-                            >
-                              <Maximize2 className="size-3.5" />
-                            </Button>
-
-                            {file.downloadUrl && (
-                              <a
-                                href={file.downloadUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  className="rounded-md border border-white/20 bg-black/40 text-[#d8e8ed] hover:bg-black/60"
-                                >
-                                  <Download className="size-3.5" />
-                                </Button>
-                              </a>
-                            )}
+                          <div className="flex h-[40%] flex-col justify-center border-t border-white/6 bg-[#1a2125] px-4">
+                            <p className="truncate text-sm font-semibold text-[#dce7eb] sm:text-base">
+                              {item.label}
+                            </p>
+                            <p className="mt-1 text-xs text-[#839198]">
+                              {item.count} archivos
+                            </p>
                           </div>
-                        </>
-                      ) : file.kind === "image" ? (
-                        <div className="flex h-full flex-col">
-                          <div className="relative min-h-0 flex-1 overflow-hidden bg-[#111417]">
+                        </motion.article>
+                      )
+                    }
+
+                    const file = item.file
+                    const isSelected = selectedFilePaths.includes(file.path)
+                    const isJustAdded =
+                      typeof justAddedKeys[file.path] === "number"
+                    const FileTypeIcon = getFileTypeIcon(file.kind)
+                    const fileDuration = mediaDurations[file.path]
+                    const fileImageMeta = imageMetadata[file.path]
+
+                    return (
+                      <motion.article
+                        key={file.path}
+                        layout
+                        initial={{ opacity: 0, y: 12, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -10, scale: 0.96 }}
+                        transition={{
+                          duration: 0.24,
+                          ease: [0.22, 1, 0.36, 1],
+                          layout: {
+                            type: "spring",
+                            stiffness: 360,
+                            damping: 30,
+                          },
+                        }}
+                        onClick={(event) =>
+                          toggleFileSelection(file.path, event)
+                        }
+                        onDoubleClick={(event) => {
+                          event.stopPropagation()
+                          void openFilePreview(file)
+                        }}
+                        data-workspace-card="true"
+                        className={cn(
+                          "group relative cursor-pointer overflow-hidden rounded-xl border bg-[#1b2025] shadow-[0_4px_20px_rgba(0,0,0,0.4)]",
+                          getDeterministicBentoSpan(file),
+                          isSelected
+                            ? "border-[#01aa99]/65 ring-1 ring-[#01aa99]/30"
+                            : "border-white/10",
+                          isJustAdded &&
+                            "shadow-[0_0_30px_rgba(1,170,153,0.38)] ring-2 ring-[#01aa99]/60"
+                        )}
+                      >
+                        <div className="absolute top-2 left-2 z-20 inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-black/40 px-2 py-1 text-[10px] text-[#d3dee3]">
+                          <FileTypeIcon className="size-3" />
+                          {getFileTypeLabel(file.kind)}
+                        </div>
+
+                        {file.kind === "video" ? (
+                          <>
+                            <div className="absolute inset-0 bg-black/30" />
                             {file.inlineUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
+                              <video
+                                ref={(element) => {
+                                  cardVideoRefs.current[file.path] = element
+                                }}
                                 src={file.inlineUrl}
-                                alt={file.name}
                                 className="h-full w-full object-cover"
-                                onLoad={(event) =>
-                                  registerImageMetadata(
+                                playsInline
+                                preload="metadata"
+                                onLoadedMetadata={(event) =>
+                                  registerDuration(
                                     file.path,
-                                    event.currentTarget.naturalWidth,
-                                    event.currentTarget.naturalHeight
+                                    event.currentTarget.duration
+                                  )
+                                }
+                                onPlay={() =>
+                                  setPlayingCardVideoPath(file.path)
+                                }
+                                onPause={() =>
+                                  setPlayingCardVideoPath((prev) =>
+                                    prev === file.path ? null : prev
                                   )
                                 }
                               />
@@ -1407,17 +2052,169 @@ export default function ProjectPage() {
                                 Preview no disponible
                               </div>
                             )}
-                          </div>
 
-                          <div className="space-y-2 border-t border-white/10 bg-[#171d21] p-3">
-                            <div className="flex items-start justify-between gap-2">
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent p-3">
+                              <p className="truncate text-sm font-semibold text-[#edf6f8]">
+                                {file.name}
+                              </p>
+                              <div className="mt-1 flex items-center justify-between text-xs text-[#b7c7cc]">
+                                <span>{formatBytes(file.size)}</span>
+                                <span>{formatDuration(fileDuration)}</span>
+                              </div>
+                            </div>
+
+                            <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  void toggleCardVideoPlayback(file)
+                                }}
+                                className="rounded-md border border-white/20 bg-black/40 text-[#d8e8ed] hover:bg-black/60"
+                              >
+                                {playingCardVideoPath === file.path ? (
+                                  <Pause className="size-3.5" />
+                                ) : (
+                                  <Play className="size-3.5" />
+                                )}
+                              </Button>
+
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  void openVideoFullscreen(file)
+                                }}
+                                className="rounded-md border border-white/20 bg-black/40 text-[#d8e8ed] hover:bg-black/60"
+                              >
+                                <Maximize2 className="size-3.5" />
+                              </Button>
+
+                              {file.downloadUrl && (
+                                <a
+                                  href={file.downloadUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    className="rounded-md border border-white/20 bg-black/40 text-[#d8e8ed] hover:bg-black/60"
+                                  >
+                                    <Download className="size-3.5" />
+                                  </Button>
+                                </a>
+                              )}
+                            </div>
+                          </>
+                        ) : file.kind === "image" ? (
+                          <div className="flex h-full flex-col">
+                            <div className="relative min-h-0 flex-1 overflow-hidden bg-[#111417]">
+                              {file.inlineUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={file.inlineUrl}
+                                  alt={file.name}
+                                  className="h-full w-full object-cover"
+                                  onLoad={(event) =>
+                                    registerImageMetadata(
+                                      file.path,
+                                      event.currentTarget.naturalWidth,
+                                      event.currentTarget.naturalHeight
+                                    )
+                                  }
+                                />
+                              ) : (
+                                <div className="flex h-full items-center justify-center text-[#6f8088]">
+                                  Preview no disponible
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="space-y-2 border-t border-white/10 bg-[#171d21] p-3">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-semibold text-[#e6f0f3]">
+                                    {file.name}
+                                  </p>
+                                  <p className="text-xs text-[#8ca0a8]">
+                                    {formatBytes(file.size)} ·{" "}
+                                    {formatFileDate(file.modifiedAt)}
+                                  </p>
+                                </div>
+
+                                <div className="flex items-center gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      void openFilePreview(file)
+                                    }}
+                                    className="rounded-md border border-white/15 bg-black/25 text-[#c4d3d8] hover:bg-black/40"
+                                  >
+                                    <Expand className="size-3.5" />
+                                  </Button>
+
+                                  {file.downloadUrl && (
+                                    <a
+                                      href={file.downloadUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      onClick={(event) =>
+                                        event.stopPropagation()
+                                      }
+                                    >
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        className="rounded-md border border-white/15 bg-black/25 text-[#c4d3d8] hover:bg-black/40"
+                                      >
+                                        <Download className="size-3.5" />
+                                      </Button>
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="rounded-lg border border-white/8 bg-black/18 px-2.5 py-1.5 text-[11px] text-[#9bb0b8]">
+                                {fileImageMeta
+                                  ? `${fileImageMeta.width} x ${fileImageMeta.height} px`
+                                  : "Cargando metadatos..."}
+                              </div>
+                            </div>
+                          </div>
+                        ) : file.kind === "pdf" ? (
+                          <div className="flex h-full flex-col">
+                            <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0f1317]">
+                              {file.inlineUrl ? (
+                                <iframe
+                                  src={`${file.inlineUrl}#toolbar=0&navpanes=0&scrollbar=0`}
+                                  title={file.name}
+                                  className="h-full w-full"
+                                />
+                              ) : (
+                                <div className="flex h-full items-center justify-center text-[#6f8088]">
+                                  Preview no disponible
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-[#171d21] p-3">
                               <div className="min-w-0">
                                 <p className="truncate text-sm font-semibold text-[#e6f0f3]">
                                   {file.name}
                                 </p>
                                 <p className="text-xs text-[#8ca0a8]">
-                                  {formatBytes(file.size)} ·{" "}
-                                  {formatFileDate(file.modifiedAt)}
+                                  {formatBytes(file.size)}
                                 </p>
                               </div>
 
@@ -1454,204 +2251,150 @@ export default function ProjectPage() {
                                 )}
                               </div>
                             </div>
-
-                            <div className="rounded-lg border border-white/8 bg-black/18 px-2.5 py-1.5 text-[11px] text-[#9bb0b8]">
-                              {fileImageMeta
-                                ? `${fileImageMeta.width} x ${fileImageMeta.height} px`
-                                : "Cargando metadatos..."}
-                            </div>
                           </div>
-                        </div>
-                      ) : file.kind === "pdf" ? (
-                        <div className="flex h-full flex-col">
-                          <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0f1317]">
-                            {file.inlineUrl ? (
-                              <iframe
-                                src={`${file.inlineUrl}#toolbar=0&navpanes=0&scrollbar=0`}
-                                title={file.name}
-                                className="h-full w-full"
-                              />
-                            ) : (
-                              <div className="flex h-full items-center justify-center text-[#6f8088]">
-                                Preview no disponible
-                              </div>
-                            )}
-                          </div>
+                        ) : file.kind === "audio" ? (
+                          <div className="flex h-full flex-col justify-center p-3">
+                            <audio
+                              ref={(element) => {
+                                if (element) {
+                                  audioRefs.current[file.path] = element
+                                  return
+                                }
+                                delete audioRefs.current[file.path]
+                              }}
+                              src={file.inlineUrl ?? undefined}
+                              preload="metadata"
+                              onLoadedMetadata={(event) =>
+                                registerDuration(
+                                  file.path,
+                                  event.currentTarget.duration
+                                )
+                              }
+                              onTimeUpdate={(event) => {
+                                const currentTarget =
+                                  event.currentTarget as HTMLAudioElement | null
+                                const currentTime =
+                                  currentTarget?.currentTime ??
+                                  audioRefs.current[file.path]?.currentTime ??
+                                  0
+                                setAudioProgress((prev) => ({
+                                  ...prev,
+                                  [file.path]: currentTime,
+                                }))
+                              }}
+                              onPlay={() => setPlayingAudioPath(file.path)}
+                              onPause={() =>
+                                setPlayingAudioPath((prev) =>
+                                  prev === file.path ? null : prev
+                                )
+                              }
+                              onEnded={() =>
+                                setPlayingAudioPath((prev) =>
+                                  prev === file.path ? null : prev
+                                )
+                              }
+                            />
 
-                          <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-[#171d21] p-3">
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-[#e6f0f3]">
-                                {file.name}
-                              </p>
-                              <p className="text-xs text-[#8ca0a8]">
-                                {formatBytes(file.size)}
-                              </p>
-                            </div>
-
-                            <div className="flex items-center gap-1">
+                            <div className="mt-4 flex items-center gap-3">
                               <Button
                                 type="button"
                                 variant="ghost"
-                                size="icon-xs"
+                                size="icon-sm"
                                 onClick={(event) => {
                                   event.stopPropagation()
-                                  void openFilePreview(file)
+                                  void toggleAudioPlayback(file)
                                 }}
-                                className="rounded-md border border-white/15 bg-black/25 text-[#c4d3d8] hover:bg-black/40"
+                                className="shrink-0 rounded-full border border-white/15 bg-[#01aa99]/15 text-[#01aa99] hover:bg-[#01aa99]/30 hover:text-white"
                               >
-                                <Expand className="size-3.5" />
+                                {playingAudioPath === file.path ? (
+                                  <Pause className="size-4" />
+                                ) : (
+                                  <Play className="size-4" />
+                                )}
                               </Button>
 
-                              {file.downloadUrl && (
-                                <a
-                                  href={file.downloadUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  onClick={(event) => event.stopPropagation()}
-                                >
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    className="rounded-md border border-white/15 bg-black/25 text-[#c4d3d8] hover:bg-black/40"
-                                  >
-                                    <Download className="size-3.5" />
-                                  </Button>
-                                </a>
-                              )}
+                              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="truncate text-sm font-semibold text-[#e6f0f3]">
+                                    {file.name}
+                                  </p>
+                                  {file.downloadUrl && (
+                                    <a
+                                      href={file.downloadUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      onClick={(event) =>
+                                        event.stopPropagation()
+                                      }
+                                    >
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        className="shrink-0 rounded-md text-[#8ca0a8] hover:bg-black/25 hover:text-[#c4d3d8]"
+                                      >
+                                        <Download className="size-3.5" />
+                                      </Button>
+                                    </a>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2 text-xs font-medium text-[#8ca0a8]">
+                                  <span className="w-10 tabular-nums">
+                                    {formatDuration(
+                                      audioProgress[file.path] || 0
+                                    )}
+                                  </span>
+                                  <input
+                                    type="range"
+                                    min={0}
+                                    max={fileDuration || 100}
+                                    value={audioProgress[file.path] || 0}
+                                    step="any"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) => {
+                                      e.stopPropagation()
+                                      handleAudioSeek(
+                                        file.path,
+                                        Number(e.target.value)
+                                      )
+                                    }}
+                                    className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-black/30 accent-[#01aa99]"
+                                  />
+                                  <span className="w-10 text-right tabular-nums">
+                                    {formatDuration(fileDuration)}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ) : file.kind === "audio" ? (
-                        <div className="flex h-full flex-col justify-center p-3">
-                          <audio
-                            ref={(element) => {
-                              audioRefs.current[file.path] = element
-                            }}
-                            src={file.inlineUrl ?? undefined}
-                            preload="metadata"
-                            onLoadedMetadata={(event) =>
-                              registerDuration(
-                                file.path,
-                                event.currentTarget.duration
-                              )
-                            }
-                            onTimeUpdate={(event) =>
-                              setAudioProgress((prev) => ({
-                                ...prev,
-                                [file.path]: event.currentTarget.currentTime,
-                              }))
-                            }
-                            onPlay={() => setPlayingAudioPath(file.path)}
-                            onPause={() =>
-                              setPlayingAudioPath((prev) =>
-                                prev === file.path ? null : prev
-                              )
-                            }
-                            onEnded={() =>
-                              setPlayingAudioPath((prev) =>
-                                prev === file.path ? null : prev
-                              )
-                            }
-                          />
-
-                          <div className="mt-4 flex items-center gap-3">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                void toggleAudioPlayback(file)
-                              }}
-                              className="shrink-0 rounded-full border border-white/15 bg-[#01aa99]/15 text-[#01aa99] hover:bg-[#01aa99]/30 hover:text-white"
-                            >
-                              {playingAudioPath === file.path ? (
-                                <Pause className="size-4" />
-                              ) : (
-                                <Play className="size-4" />
-                              )}
-                            </Button>
-
-                            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                              <div className="flex items-center justify-between gap-2">
+                        ) : (
+                          <div className="flex h-full flex-col justify-between p-3">
+                            <div className="flex items-start gap-2">
+                              <div className="grid size-10 place-items-center rounded-xl border border-white/15 bg-black/20 text-[#9bb0b8]">
+                                <File className="size-5" />
+                              </div>
+                              <div className="min-w-0">
                                 <p className="truncate text-sm font-semibold text-[#e6f0f3]">
                                   {file.name}
                                 </p>
-                                {file.downloadUrl && (
-                                  <a
-                                    href={file.downloadUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    onClick={(event) => event.stopPropagation()}
-                                  >
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon-xs"
-                                      className="shrink-0 rounded-md text-[#8ca0a8] hover:bg-black/25 hover:text-[#c4d3d8]"
-                                    >
-                                      <Download className="size-3.5" />
-                                    </Button>
-                                  </a>
-                                )}
-                              </div>
-
-                              <div className="flex items-center gap-2 text-xs font-medium text-[#8ca0a8]">
-                                <span className="w-10 tabular-nums">
-                                  {formatDuration(
-                                    audioProgress[file.path] || 0
-                                  )}
-                                </span>
-                                <input
-                                  type="range"
-                                  min={0}
-                                  max={fileDuration || 100}
-                                  value={audioProgress[file.path] || 0}
-                                  step="any"
-                                  onClick={(e) => e.stopPropagation()}
-                                  onChange={(e) => {
-                                    e.stopPropagation()
-                                    handleAudioSeek(
-                                      file.path,
-                                      Number(e.target.value)
-                                    )
-                                  }}
-                                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-black/30 accent-[#01aa99]"
-                                />
-                                <span className="w-10 text-right tabular-nums">
-                                  {formatDuration(fileDuration)}
-                                </span>
+                                <p className="text-xs text-[#8ca0a8]">
+                                  {formatBytes(file.size)}
+                                </p>
                               </div>
                             </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex h-full flex-col justify-between p-3">
-                          <div className="flex items-start gap-2">
-                            <div className="grid size-10 place-items-center rounded-xl border border-white/15 bg-black/20 text-[#9bb0b8]">
-                              <File className="size-5" />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-[#e6f0f3]">
-                                {file.name}
-                              </p>
-                              <p className="text-xs text-[#8ca0a8]">
-                                {formatBytes(file.size)}
-                              </p>
-                            </div>
-                          </div>
 
-                          <div className="text-xs text-[#81949b]">
-                            {formatFileDate(file.modifiedAt)}
+                            <div className="text-xs text-[#81949b]">
+                              {formatFileDate(file.modifiedAt)}
+                            </div>
                           </div>
-                        </div>
-                      )}
-                    </motion.article>
-                  )
-                })}
-              </AnimatePresence>
-            </div>
+                        )}
+                      </motion.article>
+                    )
+                  })}
+                </AnimatePresence>
+              </motion.div>
+            </AnimatePresence>
           )}
         </section>
       </div>
@@ -1784,7 +2527,10 @@ export default function ProjectPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setSelectedFilePath(null)}
+                      onClick={() => {
+                        setSelectedFilePaths([])
+                        setSelectedFolderKeys([])
+                      }}
                       className="text-[#9fd6d0] hover:text-[#d7f9f4]"
                     >
                       <X className="size-3.5" />
@@ -1822,69 +2568,13 @@ export default function ProjectPage() {
         </div>
       </motion.section>
 
-      <Dialog
+      <FilePreviewModal
         open={Boolean(previewPath)}
+        file={previewFile}
         onOpenChange={(open) => {
           if (!open) setPreviewPath(null)
         }}
-      >
-        <DialogContent className="max-w-[min(96vw,1200px)] rounded-2xl border-white/12 bg-[#11161a] p-3 sm:p-4">
-          <DialogHeader className="sr-only">
-            <DialogTitle>{previewFile?.name ?? "Vista previa"}</DialogTitle>
-          </DialogHeader>
-
-          <div className="h-[80svh] overflow-hidden rounded-xl border border-white/10 bg-[#0d1114]">
-            {previewFile?.kind === "image" && previewFile.inlineUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={previewFile.inlineUrl}
-                alt={previewFile.name}
-                className="h-full w-full object-contain"
-              />
-            ) : previewFile?.kind === "pdf" && previewFile.inlineUrl ? (
-              <iframe
-                src={previewFile.inlineUrl}
-                title={previewFile.name}
-                className="h-full w-full"
-              />
-            ) : (
-              <div className="flex h-full items-center justify-center text-sm text-[#8ea0a8]">
-                No hay vista previa disponible.
-              </div>
-            )}
-          </div>
-
-          {previewFile && (
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-[#dce9ee]">
-                  {previewFile.name}
-                </p>
-                <p className="text-xs text-[#8da0a8]">
-                  {formatBytes(previewFile.size)} ·{" "}
-                  {formatFileDate(previewFile.modifiedAt)}
-                </p>
-              </div>
-
-              {previewFile.downloadUrl && (
-                <a
-                  href={previewFile.downloadUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Button
-                    type="button"
-                    className="rounded-lg border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
-                  >
-                    <Download className="size-4" />
-                    Descargar
-                  </Button>
-                </a>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      />
 
       <Dialog
         open={Boolean(videoFullscreenPath)}

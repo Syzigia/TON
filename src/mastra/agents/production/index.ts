@@ -27,7 +27,7 @@ Workflow for converting images:
 1. First use list_files to get the exact paths of the images
 2. Then call convert-to-webp ONCE passing ALL paths in the "files" array
 3. NEVER call convert-to-webp multiple times in a loop — always batch everything in one call
-4. Originals are never deleted, only .webp copies are created
+4. Originals are never deleted, only .webp copies are created in webp_conversion folder
 
 When the user asks to convert:
 - "all images" → list first, then pass all to the array
