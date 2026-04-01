@@ -25,6 +25,12 @@ import {
 } from "./workflows/trending-research/agent"
 import { trandingResearchReportWorkflow } from "./workflows/trending-research-report/workflow"
 import { writerAgent } from "./workflows/trending-research-report/agent"
+import {
+  CloudExporter,
+  DefaultExporter,
+  Observability,
+  SensitiveDataFilter,
+} from "@mastra/observability"
 
 const directOverrides = normalizedAzureDirectBaseUrl
   ? {
@@ -38,6 +44,26 @@ const directOverrides = normalizedAzureDirectBaseUrl
       },
     }
   : undefined
+
+const observability = new Observability({
+  configs: {
+    default: {
+      serviceName: "test-mastra",
+      exporters: [
+        new DefaultExporter(),
+        ...(process.env.MASTRA_OBSERVABILITY_TOKEN
+          ? [
+              new CloudExporter({
+                accessToken: process.env.MASTRA_OBSERVABILITY_TOKEN,
+              }),
+            ]
+          : []),
+      ],
+      spanOutputProcessors: [new SensitiveDataFilter()],
+      requestContextKeys: ["userId", "s3Prefix"],
+    },
+  },
+})
 
 export const mastra = new Mastra({
   agents: {
@@ -63,4 +89,5 @@ export const mastra = new Mastra({
     }),
   },
   storage: sharedStore,
+  observability,
 })

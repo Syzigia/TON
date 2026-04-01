@@ -19,6 +19,7 @@ function resolveApiBase(context?: ToolExecutionContext): string | null {
 
 export const highlightsTool = createTool({
   id: "extract-highlights",
+  requireApproval: true,
   description: `Extract the best highlight clips from a video or audio file using AI.
 
 The tool transcribes the file, then uses an LLM to identify the most engaging moments

@@ -19,6 +19,7 @@ function resolveApiBase(context?: ToolExecutionContext): string | null {
 
 export const normalizeTool = createTool({
   id: "normalize-audio",
+  requireApproval: false,
   description: `Normalize the audio loudness of audio or video files to broadcast standard (-16 LUFS).
 
 Useful for making audio levels consistent across files, removing clipping, and preparing

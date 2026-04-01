@@ -20,6 +20,7 @@ const COMPRESSION_LEVELS = ["low", "medium", "high"] as const
 
 export const pdfCompressorTool = createTool({
   id: "pdf-compressor",
+  requireApproval: false,
   description: `Compress a PDF file to reduce its size.
 
 Compression levels:

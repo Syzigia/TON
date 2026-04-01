@@ -19,6 +19,7 @@ const OUTPUT_FORMATS = ["png", "jpg"] as const
 
 export const pdfToImagesTool = createTool({
   id: "pdf-to-images",
+  requireApproval: false,
   description: `Convert PDF pages to images.
 
 Each page of the PDF becomes an individual image. The PDFs are processed in a secure sandbox environment.

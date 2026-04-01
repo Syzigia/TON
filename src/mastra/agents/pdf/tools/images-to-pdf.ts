@@ -18,6 +18,7 @@ const docker = new VercelSandbox()
 
 export const imagesToPdfTool = createTool({
   id: "images-to-pdf",
+  requireApproval: false,
   description: `Combine multiple images into a single PDF.
 
 Each image becomes a page in the PDF. The images are processed in a secure sandbox environment.

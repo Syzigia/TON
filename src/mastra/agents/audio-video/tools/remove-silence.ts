@@ -19,6 +19,7 @@ function resolveApiBase(context?: ToolExecutionContext): string | null {
 
 export const removeSilenceTool = createTool({
   id: "remove-silence",
+  requireApproval: false,
   description: `Remove silent sections from audio or video files.
 
 Useful for cleaning up recordings, interviews, and podcasts to reduce dead air.

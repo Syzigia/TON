@@ -18,6 +18,7 @@ const docker = new VercelSandbox()
 
 export const pdfSplitterTool = createTool({
   id: "pdf-splitter",
+  requireApproval: false,
   description: `Extract specific pages from a PDF file.
 
 You can specify pages as:

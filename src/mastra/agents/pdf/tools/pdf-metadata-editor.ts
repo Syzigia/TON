@@ -18,6 +18,7 @@ const docker = new VercelSandbox()
 
 export const pdfMetadataEditorTool = createTool({
   id: "pdf-metadata-editor",
+  requireApproval: true,
   description: `Edit metadata of a PDF file.
 
 Editable metadata fields:

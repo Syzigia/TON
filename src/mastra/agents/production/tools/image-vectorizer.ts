@@ -8,6 +8,7 @@ const MODES = ["default", "graphic"] as const
 
 export const imageVectorizerTool = createTool({
   id: "image-vectorizer",
+  requireApproval: false,
   description: `Convert a raster image (JPG/PNG) to SVG vector format.
 
 Output:
@@ -113,7 +114,11 @@ Examples:
     const apiResults: any[] = data.results ?? []
     const results = apiResults
       .filter((r) => !r.error)
-      .map((r) => ({ original: r.input, outputPath: r.output, mode: r.mode ?? mode }))
+      .map((r) => ({
+        original: r.input,
+        outputPath: r.output,
+        mode: r.mode ?? mode,
+      }))
     const errors = apiResults
       .filter((r) => r.error)
       .map((r) => ({ file: r.input, error: r.error }))

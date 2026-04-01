@@ -3,6 +3,7 @@ import { LibSQLStore } from "@mastra/libsql"
 
 import { getUserId } from "@/lib/auth"
 import { getChat, getProject } from "@/src/mastra/db"
+import { sharedStore } from "@/src/mastra/memory"
 
 const databaseUrl = process.env.DATABASE_URL
 const databaseToken = process.env.DATABASE_TOKEN
@@ -32,11 +33,13 @@ export async function GET(
   }
 
   try {
-    const store = new LibSQLStore({
-      id: "chat-history-store",
-      url: databaseUrl!,
-      authToken: databaseToken,
-    })
+    const store =
+      sharedStore ??
+      new LibSQLStore({
+        id: "chat-history-store",
+        url: databaseUrl!,
+        authToken: databaseToken,
+      })
 
     const memoryStore = await store.getStore("memory")
     if (!memoryStore) {

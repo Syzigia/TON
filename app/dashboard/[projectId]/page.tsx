@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
+import { ApprovalPanel } from "@/components/chat/approval-panel"
 import {
   ArrowLeft,
   MessageSquare,
@@ -19,6 +20,7 @@ import {
   User,
   Loader2,
   Wrench,
+  ShieldAlert,
 } from "lucide-react"
 
 type ChatRecord = {
@@ -61,6 +63,23 @@ type LoadedChatMessages = {
 
 type ChatMessagesResponse = {
   messages?: StoredMessage[]
+}
+
+type PendingApproval = {
+  id: string
+  chatId: string
+  runId: string
+  toolCallId: string
+  toolName: string
+  riskLevel: string
+  policyAction: string
+  status: string
+  createdAt: string
+  expiresAt: string
+}
+
+type ApprovalsResponse = {
+  pending?: PendingApproval[]
 }
 
 function formatBytes(bytes: number): string {
@@ -150,6 +169,12 @@ export default function ProjectPage() {
   const [messageCache, setMessageCache] = useState<Record<string, UIMessage[]>>(
     {}
   )
+  const [requireApproval, setRequireApproval] = useState(false)
+  const [approvalDialogOpen, setApprovalDialogOpen] = useState(false)
+  const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>(
+    []
+  )
+  const [approvalsLoading, setApprovalsLoading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const loadMessagesRequestRef = useRef(0)
@@ -162,15 +187,79 @@ export default function ProjectPage() {
           agentId: "coordinatorAgent",
           projectId,
           chatId: activeChat?.id,
+          requireApproval,
         },
       }),
-    [projectId, activeChat?.id]
+    [projectId, activeChat?.id, requireApproval]
   )
 
   const { messages, sendMessage, status, setMessages } = useChat({
     id: activeChat?.id ?? `project-${projectId}`,
     transport: chatTransport,
+    onToolCall: async ({ toolCall }) => {
+      const toolName = toolCall.toolName
+      const toolCallId = toolCall.toolCallId
+
+      if (!toolName || !toolCallId || !activeChat?.id) {
+        return
+      }
+
+      await refreshApprovals(activeChat.id)
+    },
   })
+
+  async function refreshApprovals(chatId: string) {
+    setApprovalsLoading(true)
+    try {
+      const res = await fetch(`/api/chat/approvals?chatId=${chatId}`)
+      if (!res.ok) {
+        setPendingApprovals([])
+        return
+      }
+      const data = (await res.json()) as ApprovalsResponse
+      setPendingApprovals(Array.isArray(data.pending) ? data.pending : [])
+    } finally {
+      setApprovalsLoading(false)
+    }
+  }
+
+  async function handleApprovalDecision(
+    approval: PendingApproval,
+    decision: "approve" | "decline"
+  ) {
+    const response = await fetch("/api/chat/approve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chatId: approval.chatId,
+        runId: approval.runId,
+        toolCallId: approval.toolCallId,
+        decision,
+      }),
+    })
+
+    if (!response.ok) {
+      const details = await response.text().catch(() => "")
+      alert(`Failed to ${decision} tool call. ${details}`)
+      await refreshApprovals(approval.chatId)
+      return
+    }
+
+    await response.text().catch(() => "")
+
+    if (activeChat) {
+      const loaded = await loadChatMessages(activeChat)
+      if (loaded.ok) {
+        setMessages(loaded.messages)
+        setMessageCache((prev) => ({
+          ...prev,
+          [activeChat.id]: loaded.messages,
+        }))
+      }
+    }
+
+    await refreshApprovals(approval.chatId)
+  }
 
   async function loadChatMessages(
     chat: ChatRecord
@@ -327,6 +416,14 @@ export default function ProjectPage() {
     })
   }, [activeChat?.id, messages])
 
+  useEffect(() => {
+    if (!activeChat) {
+      setPendingApprovals([])
+      return
+    }
+    void refreshApprovals(activeChat.id)
+  }, [activeChat?.id])
+
   async function renameChat(chatId: string, title: string) {
     const nextTitle = title.trim()
     if (!nextTitle) return
@@ -402,6 +499,7 @@ export default function ProjectPage() {
           agentId: "coordinatorAgent",
           projectId,
           chatId: activeChat.id,
+          requireApproval,
         },
       }
     )
@@ -568,6 +666,27 @@ export default function ProjectPage() {
           </h1>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant={requireApproval ? "default" : "outline"}
+            size="sm"
+            onClick={() => setRequireApproval((value) => !value)}
+          >
+            <ShieldAlert className="size-3.5" />
+            {requireApproval ? "Approvals on" : "Approvals off"}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (activeChat) {
+                void refreshApprovals(activeChat.id)
+              }
+              setApprovalDialogOpen(true)
+            }}
+            className="shrink-0"
+          >
+            Pending approvals ({pendingApprovals.length})
+          </Button>
           <input
             ref={fileInputRef}
             type="file"
@@ -587,6 +706,18 @@ export default function ProjectPage() {
           </Button>
         </div>
       </div>
+
+      <ApprovalPanel
+        open={approvalDialogOpen}
+        loading={approvalsLoading}
+        approvals={pendingApprovals}
+        onOpenChange={setApprovalDialogOpen}
+        onRefresh={async () => {
+          if (!activeChat) return
+          await refreshApprovals(activeChat.id)
+        }}
+        onDecision={handleApprovalDecision}
+      />
 
       {uploading && (
         <div className="rounded-md border bg-muted/40 px-3 py-2">
@@ -717,7 +848,7 @@ export default function ProjectPage() {
 }
 
 function MessageBubble({ message }: { message: UIMessage }) {
-  const toolParts = message.parts.filter((p) => isToolPart(p))
+  const toolParts = message.parts.filter((p) => isToolMessagePart(p))
   const textParts = message.parts.filter((p) => p.type === "text")
 
   return (
@@ -768,7 +899,7 @@ function MessageBubble({ message }: { message: UIMessage }) {
   )
 }
 
-function isToolPart(part: UIMessage["parts"][number]): boolean {
+function isToolMessagePart(part: UIMessage["parts"][number]): boolean {
   return part.type.startsWith("tool-") || part.type === "dynamic-tool"
 }
 

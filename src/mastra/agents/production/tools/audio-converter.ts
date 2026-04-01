@@ -9,6 +9,7 @@ const BITRATES = ["128k", "192k", "256k", "320k"] as const
 
 export const audioConverterTool = createTool({
   id: "audio-converter",
+  requireApproval: false,
   description: `Convert an audio (or video) file to a different audio format.
 
 Supported output formats: mp3, wav, flac, m4a, aac, ogg
@@ -46,14 +47,23 @@ Examples:
   ) => {
     const projectCtx = getProjectContext(context)
     if (!projectCtx) {
-      return { success: false, inputPath, outputPath: "", message: "No project context" }
+      return {
+        success: false,
+        inputPath,
+        outputPath: "",
+        message: "No project context",
+      }
     }
 
     // s3Prefix is "users/{userId}/{projectId}" but the API route is /:userId/:projectId
     const { s3Prefix } = projectCtx
     const apiBase = s3Prefix.replace(/^users\//, "")
 
-    console.log("[audio-converter] Calling API:", { inputPath, outputFormat, bitrate })
+    console.log("[audio-converter] Calling API:", {
+      inputPath,
+      outputFormat,
+      bitrate,
+    })
 
     let res: Response
     try {
@@ -67,22 +77,42 @@ Examples:
         }),
       })
     } catch (err: any) {
-      return { success: false, inputPath, outputPath: "", message: `Network error: ${err.message}` }
+      return {
+        success: false,
+        inputPath,
+        outputPath: "",
+        message: `Network error: ${err.message}`,
+      }
     }
 
     const data = await res.json()
 
     if (!res.ok) {
-      return { success: false, inputPath, outputPath: "", message: data.error ?? `API error ${res.status}` }
+      return {
+        success: false,
+        inputPath,
+        outputPath: "",
+        message: data.error ?? `API error ${res.status}`,
+      }
     }
 
     const result = data.results?.[0]
     if (!result) {
-      return { success: false, inputPath, outputPath: "", message: "Empty response from API" }
+      return {
+        success: false,
+        inputPath,
+        outputPath: "",
+        message: "Empty response from API",
+      }
     }
 
     if (result.error) {
-      return { success: false, inputPath, outputPath: "", message: result.error }
+      return {
+        success: false,
+        inputPath,
+        outputPath: "",
+        message: result.error,
+      }
     }
 
     return {

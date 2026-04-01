@@ -20,6 +20,7 @@ function resolveApiBase(context?: ToolExecutionContext): string | null {
 
 export const transcribeTool = createTool({
   id: "transcribe",
+  requireApproval: false,
   description: `Transcribe audio or video files to text using Azure Speech AI.
 
 Output:

@@ -21,6 +21,7 @@ const OUTPUT_FORMATS = ["png", "webp", "jpeg"] as const
 
 export const imageEnhancerTool = createTool({
   id: "image-enhancer",
+  requireApproval: true,
   description: `Upscale and enhance images using AI-powered Real-ESRGAN model.
 
 This tool uses the Real-ESRGAN AI model via Replicate to upscale images with high quality. It provides much better results than traditional interpolation methods.

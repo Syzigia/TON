@@ -8,6 +8,7 @@ const MODELS = ["small", "medium", "large"] as const
 
 export const backgroundRemoverTool = createTool({
   id: "background-remover",
+  requireApproval: false,
   description: `Remove the background from an image using AI.
 
 This tool automatically converts the image to PNG to preserve transparency.

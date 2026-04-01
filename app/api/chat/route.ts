@@ -2,11 +2,28 @@ import { createUIMessageStream, createUIMessageStreamResponse } from "ai"
 import { toAISdkStream } from "@mastra/ai-sdk"
 import { getUserId } from "@/lib/auth"
 import { createProjectContext, getMastraInstance } from "@/lib/mastra"
-import { getChat } from "@/src/mastra/db"
+import {
+  createChatToolApproval,
+  expirePendingApprovalsForChat,
+  getChat,
+} from "@/src/mastra/db"
+import {
+  classifyToolRisk,
+  getToolPolicyForAgent,
+  resolvePolicyActionForTool,
+} from "@/src/mastra/agents/tool-policy"
+import { executeWithPolicy } from "@/src/mastra/agents/tool-execution"
 import { NextResponse } from "next/server"
-import { activeStreams, pendingApprovals } from "./state"
+import { activeStreams } from "./state"
+
+type StreamLike = Parameters<typeof toAISdkStream>[0] & {
+  runId: string
+  finishReason: Promise<string | undefined>
+  suspendPayload: Promise<unknown>
+}
 
 export const maxDuration = 300
+const APPROVAL_TTL_MINUTES = 30
 
 const enabledAgents = new Set([
   "coordinatorAgent",
@@ -14,6 +31,51 @@ const enabledAgents = new Set([
   "photosAgent",
   "pdfAgent",
 ])
+
+type StepEvent = {
+  toolCalls?: Array<{ toolName?: string; toolCallId?: string }>
+  usage?: unknown
+}
+
+type FinishEvent = {
+  totalUsage?: unknown
+  steps?: unknown[]
+}
+
+function asStepEvent(event: unknown): StepEvent {
+  if (!event || typeof event !== "object") {
+    return {}
+  }
+  return event as StepEvent
+}
+
+function asFinishEvent(event: unknown): FinishEvent {
+  if (!event || typeof event !== "object") {
+    return {}
+  }
+  return event as FinishEvent
+}
+
+function parseSuspendPayload(payload: unknown): {
+  toolCallId: string
+  toolName: string
+  suspendPayload: Record<string, unknown> | undefined
+} {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return {
+      toolCallId: "",
+      toolName: "unknown",
+      suspendPayload: undefined,
+    }
+  }
+
+  const record = payload as Record<string, unknown>
+  return {
+    toolCallId: typeof record.toolCallId === "string" ? record.toolCallId : "",
+    toolName: typeof record.toolName === "string" ? record.toolName : "unknown",
+    suspendPayload: record,
+  }
+}
 
 export async function POST(req: Request) {
   const userId = await getUserId()
@@ -34,7 +96,7 @@ export async function POST(req: Request) {
     )
   }
 
-  const mastraInstance = (await getMastraInstance()) as any
+  const mastraInstance = await getMastraInstance()
   const agent = mastraInstance.getAgent(agentId)
   if (!agent) {
     return NextResponse.json({ error: "Agent not found" }, { status: 404 })
@@ -84,36 +146,73 @@ export async function POST(req: Request) {
   const controller = new AbortController()
   activeStreams.set(chatId, controller)
 
+  const runId = crypto.randomUUID()
+  const basePolicy = getToolPolicyForAgent({
+    agentId,
+    requireApproval: requireApproval === true,
+  })
+  const shouldRequireApproval =
+    requireApproval === true || basePolicy.action === "ask"
+
   // --- Stream with abort signal, optional tool approval, and observability ---
-  const stream = await agent.stream(messages, {
-    ...options,
-    abortSignal: controller.signal,
-    ...(requireApproval && {
-      requireToolApproval: true,
-      toolCallConcurrency: 1,
-    }),
-    onStepFinish: (event: any) => {
-      const toolNames = event.toolCalls
-        ?.map((tc: any) => tc.toolName)
-        .join(", ")
-      if (toolNames) {
-        console.log(`[${agentId}] step:finish`, {
-          tools: toolNames,
-          usage: event.usage,
-        })
-      }
-    },
-    onFinish: (event: any) => {
-      console.log(`[${agentId}] stream:finish`, {
-        chatId,
-        totalUsage: event.totalUsage,
-        steps: event.steps?.length,
-      })
-    },
-    onAbort: () => {
-      console.log(`[${agentId}] stream:aborted`, { chatId })
+  const streamResult = await executeWithPolicy<unknown>({
+    run: () =>
+      agent.stream(messages, {
+        ...options,
+        runId,
+        abortSignal: controller.signal,
+        ...(shouldRequireApproval && {
+          requireToolApproval: true,
+          toolCallConcurrency: 1,
+        }),
+        onStepFinish: (event: unknown) => {
+          const parsed = asStepEvent(event)
+          const toolNames = parsed.toolCalls
+            ?.map((tc) => tc.toolName)
+            .filter((name): name is string => typeof name === "string")
+            .join(", ")
+          const firstToolCallId = parsed.toolCalls?.[0]?.toolCallId
+          if (toolNames) {
+            console.log(`[${agentId}] step:finish`, {
+              runId,
+              toolCallId: firstToolCallId,
+              tools: toolNames,
+              usage: parsed.usage,
+            })
+          }
+        },
+        onFinish: (event: unknown) => {
+          const parsed = asFinishEvent(event)
+          console.log(`[${agentId}] stream:finish`, {
+            chatId,
+            runId,
+            totalUsage: parsed.totalUsage,
+            steps: parsed.steps?.length,
+          })
+        },
+        onAbort: () => {
+          console.log(`[${agentId}] stream:aborted`, { chatId, runId })
+        },
+      }),
+    options: {
+      timeoutMs: 60_000,
+      retries: 1,
+      concurrencyKey: `agent-stream:${chatId}`,
     },
   })
+
+  if (!streamResult.success || !streamResult.data) {
+    activeStreams.delete(chatId)
+    return NextResponse.json(
+      {
+        error: "Failed to start agent stream",
+        details: streamResult.message,
+      },
+      { status: 500 }
+    )
+  }
+
+  const stream = streamResult.data as StreamLike
 
   const sdkStream = toAISdkStream(stream, { from: "agent" })
   const reader = sdkStream.getReader()
@@ -132,11 +231,38 @@ export async function POST(req: Request) {
         // so the /approve endpoint can resume execution.
         const finishReason = await stream.finishReason
         if (finishReason === "suspended") {
-          pendingApprovals.set(chatId, {
+          const suspendPayloadRaw = await stream.suspendPayload
+          const { toolCallId, toolName, suspendPayload } =
+            parseSuspendPayload(suspendPayloadRaw)
+          const policyAction = resolvePolicyActionForTool({
+            toolName,
+            basePolicy,
+          })
+          const riskLevel = classifyToolRisk(toolName)
+
+          await expirePendingApprovalsForChat(chatId)
+          await createChatToolApproval({
+            chatId,
+            projectId,
+            userId,
             runId: stream.runId,
+            toolCallId,
+            toolName,
             agentId,
-            options,
-            requireApproval: !!requireApproval,
+            riskLevel,
+            policyAction,
+            suspendPayload,
+            requireApproval: shouldRequireApproval,
+            ttlMinutes: APPROVAL_TTL_MINUTES,
+          })
+
+          console.log(`[${agentId}] approval:pending`, {
+            chatId,
+            runId: stream.runId,
+            toolCallId,
+            toolName,
+            riskLevel,
+            policyAction,
           })
         }
       } finally {

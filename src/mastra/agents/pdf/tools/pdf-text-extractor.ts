@@ -17,6 +17,7 @@ const docker = new VercelSandbox()
 
 export const pdfTextExtractorTool = createTool({
   id: "pdf-text-extractor",
+  requireApproval: false,
   description: `Extract text content from a PDF file.
 
 Returns the text content from all pages or specific pages. The PDFs are processed in a secure sandbox environment.

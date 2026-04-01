@@ -18,6 +18,7 @@ const docker = new VercelSandbox()
 
 export const pdfMergerTool = createTool({
   id: "pdf-merger",
+  requireApproval: false,
   description: `Merge multiple PDF files into a single PDF.
 
 The PDFs are processed in a secure sandbox environment.
