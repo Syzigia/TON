@@ -15,6 +15,7 @@ import { pdfTextExtractorTool } from "./tools/pdf-text-extractor"
 export const pdfAgent = new Agent({
   id: "pdf-agent",
   name: "PDF Agent",
+  description: "PDF processing specialist: merge, split, compress, convert to/from images, edit metadata, and extract text from PDFs.",
   instructions: `You are the PDF processing specialist. You handle all PDF manipulation, conversion, and extraction tasks.
 
 All PDF operations run in a secure sandbox environment for safety.

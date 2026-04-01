@@ -18,6 +18,7 @@ import { imageEnhancerTool } from "./tools/image-enhancer"
 export const productionAgent = new Agent({
   id: "production-agent",
   name: "Production Agent",
+  description: "Asset processing specialist: image conversion (WebP, format), background removal, resizing, vectorization, audio conversion, batch operations, preflight checks, watermarking, and AI image enhancement.",
   instructions: `You are the Production specialist for the workspace. You handle all asset processing, conversion, and manipulation tasks.
 
 ## Available Capabilities
@@ -72,6 +73,10 @@ export const productionAgent = new Agent({
 - Output: Saved to "enhanced/" folder with scale factor in filename
 - Example: "copilot.jpg" upscaled 2x becomes "enhanced/copilot_2x.png"
 - Supported scales: 2x, 3x, 4x
+
+### 10. Audio Converter (audio-converter)
+- Convert audio files between formats
+- Useful for preparing audio assets for different platforms
 
 ## Defaults
 - convert-to-webp: quality 85

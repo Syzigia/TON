@@ -26,7 +26,6 @@ export const coordinatorMemory = new Memory({
       template: `# Session Context
 - **Language**: [es/en]
 - **Current Task**: [brief description of what the user is working on right now]
-- **Active Workflow RunIds**: [runId1, runId2, ...]
 - **Pending Approvals**: [workflow step waiting for user confirmation, if any]
 - **User Preferences**: [any explicit preferences the user has stated, e.g. style, format]`,
     },
@@ -45,6 +44,6 @@ export const coordinatorMemory = new Memory({
 export const agentMemory = new Memory({
   storage: sharedStore,
   options: {
-    lastMessages: 20,
+    lastMessages: 10,
   },
 })

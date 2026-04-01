@@ -17,6 +17,7 @@ import { removeSilenceTool } from "./tools/remove-silence"
 export const audioVideoAgent = new Agent({
   id: "audio-video-agent",
   name: "Audio/Video Agent",
+  description: "Audio and video specialist: transcription, highlight extraction, loudness normalization, and silence removal.",
   instructions: `You are the Audio/Video specialist for the workspace.
 
 ## Defaults (use these unless user specifies otherwise)

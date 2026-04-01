@@ -1,4 +1,5 @@
 import { Agent } from "@mastra/core/agent"
+import { ToolCallFilter, TokenLimiterProcessor } from "@mastra/core/processors"
 import { gpt54MiniModelId } from "../../models/azure-openai"
 import { agentMemory } from "../../memory"
 import { blurredPhotosDetectorTool } from "./tools/blurred-photos-detector"
@@ -30,6 +31,7 @@ const photosFallbackModel =
 export const photosAgent = new Agent({
   id: "photos-agent",
   name: "Photos Agent",
+  description: "Photo editing specialist: color grading, filters, LUT, brightness/contrast, sharpen/blur, edge detection, and batch photo adjustments.",
   instructions: `You are a photo editing specialist. Apply photo adjustments using your available tools.
 
 ## Default values — use these when the user gives direction but no specific number:
@@ -85,5 +87,6 @@ export const photosAgent = new Agent({
     detectEdgesTool,
     applyLutTool,
   },
+  inputProcessors: [new ToolCallFilter(), new TokenLimiterProcessor(120_000)],
   memory: agentMemory,
 })
