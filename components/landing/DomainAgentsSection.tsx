@@ -13,6 +13,11 @@ function ProductionAgentVisual() {
 
   useGSAP(
     () => {
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches
+      const q = gsap.utils.selector(containerRef)
+
       // Assembly animation
       const tl = gsap.timeline({
         scrollTrigger: {
@@ -24,7 +29,7 @@ function ProductionAgentVisual() {
 
       // Parts fly in
       tl.fromTo(
-        ".production-part",
+        q(".production-part"),
         {
           x: () => (Math.random() - 0.5) * 200,
           y: () => (Math.random() - 0.5) * 200,
@@ -46,7 +51,7 @@ function ProductionAgentVisual() {
 
       // Assembly glow
       tl.to(
-        ".production-assembly",
+        q(".production-assembly"),
         {
           boxShadow: "0 0 40px rgba(0, 229, 160, 0.4)",
           duration: 0.5,
@@ -54,16 +59,17 @@ function ProductionAgentVisual() {
         "-=0.3"
       )
 
-      // Gear rotation
-      gsap.to(".production-gear", {
+      if (reducedMotion) return
+
+      const gearTween = gsap.to(q(".production-gear"), {
         rotation: 360,
         duration: 8,
         repeat: -1,
         ease: "none",
+        paused: true,
       })
 
-      // Conveyor belt
-      gsap.to(".production-conveyor-item", {
+      const conveyorTween = gsap.to(q(".production-conveyor-item"), {
         x: 200,
         duration: 2,
         stagger: {
@@ -71,6 +77,29 @@ function ProductionAgentVisual() {
           repeat: -1,
         },
         ease: "none",
+        paused: true,
+      })
+
+      ScrollTrigger.create({
+        trigger: containerRef.current,
+        start: "top bottom",
+        end: "bottom top",
+        onEnter: () => {
+          gearTween.play()
+          conveyorTween.play()
+        },
+        onEnterBack: () => {
+          gearTween.play()
+          conveyorTween.play()
+        },
+        onLeave: () => {
+          gearTween.pause()
+          conveyorTween.pause()
+        },
+        onLeaveBack: () => {
+          gearTween.pause()
+          conveyorTween.pause()
+        },
       })
     },
     { scope: containerRef }
@@ -188,9 +217,14 @@ function PhotoAgentVisual() {
 
   useGSAP(
     () => {
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches
+      const q = gsap.utils.selector(containerRef)
+
       // Gallery entrance
       gsap.fromTo(
-        ".photo-gallery-item",
+        q(".photo-gallery-item"),
         {
           y: 60,
           opacity: 0,
@@ -215,7 +249,7 @@ function PhotoAgentVisual() {
       )
 
       // Bad photos fade out
-      gsap.to(".photo-bad", {
+      gsap.to(q(".photo-bad"), {
         opacity: 0.15,
         filter: "grayscale(100%)",
         duration: 1,
@@ -228,7 +262,7 @@ function PhotoAgentVisual() {
       })
 
       // Good photos glow
-      gsap.to(".photo-good", {
+      gsap.to(q(".photo-good"), {
         boxShadow: "0 0 30px rgba(0, 229, 160, 0.5)",
         duration: 0.8,
         delay: 1.2,
@@ -240,7 +274,7 @@ function PhotoAgentVisual() {
       })
 
       // Adjustment wave
-      gsap.to(".photo-adjustment-bar", {
+      gsap.to(q(".photo-adjustment-bar"), {
         width: "100%",
         duration: 1.5,
         stagger: 0.2,
@@ -252,8 +286,10 @@ function PhotoAgentVisual() {
         },
       })
 
+      if (reducedMotion) return
+
       // Floating animation for gallery
-      gsap.to(".photo-gallery-item", {
+      const floatTween = gsap.to(q(".photo-gallery-item"), {
         y: "+=4",
         duration: 2.5,
         stagger: {
@@ -263,6 +299,17 @@ function PhotoAgentVisual() {
           yoyo: true,
         },
         ease: "sine.inOut",
+        paused: true,
+      })
+
+      ScrollTrigger.create({
+        trigger: containerRef.current,
+        start: "top bottom",
+        end: "bottom top",
+        onEnter: () => floatTween.play(),
+        onEnterBack: () => floatTween.play(),
+        onLeave: () => floatTween.pause(),
+        onLeaveBack: () => floatTween.pause(),
       })
     },
     { scope: containerRef }
@@ -354,9 +401,11 @@ export default function DomainAgentsSection() {
 
   useGSAP(
     () => {
+      const q = gsap.utils.selector(sectionRef)
+
       // Header animation
       gsap.fromTo(
-        ".domain-header-title",
+        q(".domain-header-title"),
         { y: 50, opacity: 0 },
         {
           y: 0,
@@ -372,7 +421,7 @@ export default function DomainAgentsSection() {
       )
 
       gsap.fromTo(
-        ".domain-header-subtitle",
+        q(".domain-header-subtitle"),
         { y: 30, opacity: 0 },
         {
           y: 0,
@@ -390,7 +439,7 @@ export default function DomainAgentsSection() {
 
       // Agent cards animation
       gsap.utils
-        .toArray<HTMLElement>(".domain-agent-card")
+        .toArray<HTMLElement>(q(".domain-agent-card"))
         .forEach((card, i) => {
           gsap.fromTo(
             card,

@@ -393,6 +393,7 @@
     border-color 0.35s ease,
     box-shadow 0.35s ease,
     transform 0.35s ease;
+  will-change: transform;
 }
 
 .v5-glass-panel::before {
@@ -1552,6 +1553,21 @@
    ═══════════════════════════════════════════ */
 
 @media (max-width: 768px) {
+  .v5::after {
+    opacity: 0.016;
+    background-size: 320px 320px;
+  }
+
+  .v5-glass-panel {
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+  }
+
+  .v5-orb {
+    filter: blur(56px);
+    opacity: 0.12;
+  }
+
   .v5-header {
     padding: 0.9rem 1.2rem;
   }
@@ -1631,6 +1647,10 @@
 }
 
 @media (max-width: 480px) {
+  .v5::after {
+    display: none;
+  }
+
   .v5-hero-sub {
     font-size: 0.9rem;
     max-width: 300px;
@@ -1651,5 +1671,20 @@
 
   .domain-header-title {
     font-size: 1.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v5-loader-arc,
+  .v5-hero-char,
+  .v5-scroll-line,
+  .v5-marquee-track,
+  .v5-divider-dot,
+  .v5-orb-1,
+  .v5-orb-2,
+  .v5-orb-3,
+  .v5-agent-index::before,
+  .v5-cta-btn::before {
+    animation: none !important;
   }
 }

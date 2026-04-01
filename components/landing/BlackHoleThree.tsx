@@ -34,6 +34,43 @@ interface BlackHoleThreeProps {
   onReady?: () => void
 }
 
+interface QualityProfile {
+  isLowPower: boolean
+  targetFps: number
+  maxPixelRatio: number
+  starCount: number
+  gravCount: number
+  sphereSegments: number
+  torusSegments: number
+  diskSegments: number
+  nebulaSegments: number
+  bloomStrength: number
+  bloomRadius: number
+}
+
+function getQualityProfile(): QualityProfile {
+  const reducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)"
+  ).matches
+  const isMobile = window.innerWidth < 820
+  const hardwareThreads = navigator.hardwareConcurrency ?? 8
+  const isLowPower = reducedMotion || isMobile || hardwareThreads <= 4
+
+  return {
+    isLowPower,
+    targetFps: reducedMotion ? 24 : isLowPower ? 30 : 60,
+    maxPixelRatio: isLowPower ? 1.2 : 1.5,
+    starCount: isLowPower ? 1800 : 3200,
+    gravCount: isLowPower ? 180 : 320,
+    sphereSegments: isLowPower ? 36 : 52,
+    torusSegments: isLowPower ? 88 : 112,
+    diskSegments: isLowPower ? 72 : 112,
+    nebulaSegments: isLowPower ? 36 : 56,
+    bloomStrength: isLowPower ? 0.6 : 0.7,
+    bloomRadius: isLowPower ? 0.28 : 0.35,
+  }
+}
+
 export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mouseRef = useRef({
@@ -216,6 +253,11 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
     const container = containerRef.current
     const width = container.clientWidth
     const height = container.clientHeight
+    const quality = getQualityProfile()
+    const effectivePixelRatio = Math.min(
+      window.devicePixelRatio,
+      quality.maxPixelRatio
+    )
 
     // Scene
     const scene = new THREE.Scene()
@@ -228,14 +270,18 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
       powerPreference: "high-performance",
     })
     renderer.setSize(width, height)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setPixelRatio(effectivePixelRatio)
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.toneMappingExposure = 1.5
     container.appendChild(renderer.domElement)
     rendererRef.current = renderer
 
     // ── Event Horizon ──
-    const blackHoleGeometry = new THREE.SphereGeometry(0.92, 64, 64)
+    const blackHoleGeometry = new THREE.SphereGeometry(
+      0.92,
+      quality.sphereSegments,
+      quality.sphereSegments
+    )
     const blackHoleMaterial = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 } },
       vertexShader: `
@@ -260,7 +306,12 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
     scene.add(blackHole)
 
     // ── Photon Ring Primary ──
-    const photonRingGeometry = new THREE.TorusGeometry(1.15, 0.025, 32, 128)
+    const photonRingGeometry = new THREE.TorusGeometry(
+      1.15,
+      0.025,
+      20,
+      quality.torusSegments
+    )
     const photonRingMaterial = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 } },
       vertexShader: `
@@ -289,7 +340,12 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
     scene.add(photonRing)
 
     // ── Photon Ring Secondary ──
-    const photonRing2Geometry = new THREE.TorusGeometry(1.28, 0.012, 32, 128)
+    const photonRing2Geometry = new THREE.TorusGeometry(
+      1.28,
+      0.012,
+      20,
+      quality.torusSegments
+    )
     const photonRing2Material = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 } },
       vertexShader: `
@@ -318,7 +374,12 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
     scene.add(photonRing2)
 
     // ── Accretion Disk (front) ──
-    const diskGeometry = new THREE.PlaneGeometry(6, 6, 128, 128)
+    const diskGeometry = new THREE.PlaneGeometry(
+      6,
+      6,
+      quality.diskSegments,
+      quality.diskSegments
+    )
     const diskUniforms: AccretionDiskUniforms = {
       uTime: { value: 0 },
       uResolution: { value: new THREE.Vector2(width, height) },
@@ -361,7 +422,7 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
 
     // ── Starfield ──
     const starsGeometry = new THREE.BufferGeometry()
-    const starsCount = 4000
+    const starsCount = quality.starCount
     const starPositions = new Float32Array(starsCount * 3)
     const starSizes = new Float32Array(starsCount)
     const starColors = new Float32Array(starsCount * 3)
@@ -440,7 +501,12 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
     scene.add(stars)
 
     // ── Nebula Clouds ──
-    const nebulaGeometry = new THREE.PlaneGeometry(30, 30, 64, 64)
+    const nebulaGeometry = new THREE.PlaneGeometry(
+      30,
+      30,
+      quality.nebulaSegments,
+      quality.nebulaSegments
+    )
     const nebulaMaterial = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
@@ -528,7 +594,7 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
     }
 
     // ── Gravitational Particle Spiral ──
-    const GRAV_COUNT = 350
+    const GRAV_COUNT = quality.gravCount
     const gravParticles: GravParticle[] = []
     const gravGeo = new THREE.BufferGeometry()
     const gravPositions = new Float32Array(GRAV_COUNT * 3)
@@ -581,7 +647,7 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
 
     const gravMaterial = new THREE.ShaderMaterial({
       uniforms: {
-        uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+        uPixelRatio: { value: effectivePixelRatio },
       },
       vertexShader: `
         attribute float size;
@@ -633,24 +699,44 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
 
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.7,   // strength
-      0.35,  // radius
-      0.8    // threshold
+      quality.bloomStrength,
+      quality.bloomRadius,
+      0.8 // threshold
     )
     composer.addPass(bloomPass)
     composer.addPass(new OutputPass())
 
     // ── Event Listeners ──
+    let resizeRaf = 0
     const handleResize = () => {
-      const newWidth = container.clientWidth
-      const newHeight = container.clientHeight
-      camera.aspect = newWidth / newHeight
-      camera.updateProjectionMatrix()
-      renderer.setSize(newWidth, newHeight)
-      composer.setSize(newWidth, newHeight)
-      diskUniforms.uResolution.value.set(newWidth, newHeight)
+      if (resizeRaf) cancelAnimationFrame(resizeRaf)
+      resizeRaf = requestAnimationFrame(() => {
+        const resizedQuality = getQualityProfile()
+        const resizedPixelRatio = Math.min(
+          window.devicePixelRatio,
+          resizedQuality.maxPixelRatio
+        )
+
+        renderer.setPixelRatio(resizedPixelRatio)
+        gravMaterial.uniforms.uPixelRatio.value = resizedPixelRatio
+        bloomPass.radius = resizedQuality.bloomRadius
+
+        const newWidth = container.clientWidth
+        const newHeight = container.clientHeight
+        camera.aspect = newWidth / newHeight
+        camera.updateProjectionMatrix()
+        renderer.setSize(newWidth, newHeight)
+        composer.setSize(newWidth, newHeight)
+        diskUniforms.uResolution.value.set(newWidth, newHeight)
+      })
     }
     window.addEventListener("resize", handleResize)
+
+    let tabVisible = document.visibilityState === "visible"
+    const handleVisibilityChange = () => {
+      tabVisible = document.visibilityState === "visible"
+    }
+    document.addEventListener("visibilitychange", handleVisibilityChange)
 
     const handleMouseMove = (e: MouseEvent) => {
       const rect = container.getBoundingClientRect()
@@ -674,9 +760,20 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
     // ── Animation Loop ──
     let time = 0
     let firstFrame = true
+    let lastFrameTime = performance.now()
+    const frameDuration = 1000 / quality.targetFps
 
     const animate = () => {
-      time += 0.016
+      frameIdRef.current = requestAnimationFrame(animate)
+
+      if (!tabVisible) return
+
+      const now = performance.now()
+      if (now - lastFrameTime < frameDuration) return
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.05)
+      lastFrameTime = now
+
+      time += dt
 
       // Smooth scroll interpolation
       scrollRef.current.progress +=
@@ -714,15 +811,16 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
 
       // Nebulas counter-rotate against the stars
       for (let i = 0; i < nebulas.length; i++) {
-        const baseOffset = i * (Math.PI * 2) / 3
-        nebulas[i].rotation.z = baseOffset - time * 0.08 * (1 + i * 0.3) * rotMult
+        const baseOffset = (i * (Math.PI * 2)) / 3
+        nebulas[i].rotation.z =
+          baseOffset - time * 0.08 * (1 + i * 0.3) * rotMult
       }
 
       // ── Gravitational Particles Update ──
       for (let i = 0; i < GRAV_COUNT; i++) {
         const p = gravParticles[i]
-        p.angle += p.speed * 0.016 * rotMult
-        p.radius -= 0.0005 * rotMult
+        p.angle += p.speed * dt * rotMult
+        p.radius -= 0.03 * dt * rotMult
 
         // Respawn when consumed
         if (p.radius < 0.85) {
@@ -744,27 +842,57 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
       gravGeo.attributes.size.needsUpdate = true
 
       // Bloom intensity increases slightly as we descend
-      bloomPass.strength = 0.7 + sp * 0.5
+      bloomPass.strength =
+        quality.bloomStrength + sp * (quality.isLowPower ? 0.25 : 0.5)
       composer.render()
 
       if (firstFrame) {
         firstFrame = false
         onReady?.()
       }
-
-      frameIdRef.current = requestAnimationFrame(animate)
     }
     animate()
 
     return () => {
       cancelAnimationFrame(frameIdRef.current)
+      if (resizeRaf) cancelAnimationFrame(resizeRaf)
       window.removeEventListener("resize", handleResize)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
       window.removeEventListener("scroll", handleScroll)
       container.removeEventListener("mousemove", handleMouseMove)
+
+      gravGeo.dispose()
+      starsGeometry.dispose()
+      nebulaGeometry.dispose()
+      diskGeometry.dispose()
+      blackHoleGeometry.dispose()
+      photonRingGeometry.dispose()
+      photonRing2Geometry.dispose()
+
+      gravMaterial.dispose()
+      starsMaterial.dispose()
+      nebulas.forEach((nebula) => {
+        const material = nebula.material
+        if (Array.isArray(material)) {
+          material.forEach((m) => m.dispose())
+        } else {
+          material.dispose()
+        }
+      })
+      nebulaMaterial.dispose()
+      diskMaterial.dispose()
+      backDiskMaterial.dispose()
+      blackHoleMaterial.dispose()
+      photonRingMaterial.dispose()
+      photonRing2Material.dispose()
+
+      composer.dispose()
       renderer.dispose()
-      container.removeChild(renderer.domElement)
+      if (container.contains(renderer.domElement)) {
+        container.removeChild(renderer.domElement)
+      }
     }
-  }, [accretionFragmentShader, accretionVertexShader])
+  }, [accretionFragmentShader, accretionVertexShader, onReady])
 
   return (
     <div

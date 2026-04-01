@@ -57,7 +57,7 @@ function HeroSection({ ready }: { ready: boolean }) {
 
       const tl = gsap.timeline({ delay: 0.3 })
 
-      const chars = document.querySelectorAll(".v5-hero-char")
+      const chars = ref.current?.querySelectorAll(".v5-hero-char") ?? []
       tl.fromTo(
         chars,
         {
@@ -328,6 +328,9 @@ function PhotoVisual() {
     () => {
       const thumbs = thumbRefs.current.filter(Boolean) as HTMLDivElement[]
       if (!thumbs.length) return
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches
 
       gsap.fromTo(
         thumbs,
@@ -358,7 +361,7 @@ function PhotoVisual() {
         }
       )
 
-      thumbs.forEach((thumb, i) => {
+      const floatTweens = thumbs.map((thumb, i) =>
         gsap.to(thumb, {
           y: `+=${Math.sin(i) * 6}`,
           duration: 2.5 + Math.random(),
@@ -366,7 +369,20 @@ function PhotoVisual() {
           yoyo: true,
           ease: "sine.inOut",
           delay: i * 0.08,
+          paused: true,
         })
+      )
+
+      if (reducedMotion) return
+
+      ScrollTrigger.create({
+        trigger: containerRef.current,
+        start: "top bottom",
+        end: "bottom top",
+        onEnter: () => floatTweens.forEach((tween) => tween.play()),
+        onEnterBack: () => floatTweens.forEach((tween) => tween.play()),
+        onLeave: () => floatTweens.forEach((tween) => tween.pause()),
+        onLeaveBack: () => floatTweens.forEach((tween) => tween.pause()),
       })
     },
     { scope: containerRef }
@@ -407,6 +423,9 @@ function FinanceVisual() {
     () => {
       const barEls = barRefs.current.filter(Boolean) as HTMLDivElement[]
       if (!barEls.length) return
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches
 
       gsap.fromTo(
         barEls,
@@ -427,14 +446,27 @@ function FinanceVisual() {
 
       const maxBar = barEls[4]
       if (maxBar) {
-        gsap.to(maxBar, {
+        const pulseTween = gsap.to(maxBar, {
           boxShadow: "0 0 20px rgba(255, 107, 53, 0.4)",
           duration: 1.2,
           repeat: -1,
           yoyo: true,
           ease: "sine.inOut",
           delay: 2,
+          paused: true,
         })
+
+        if (!reducedMotion) {
+          ScrollTrigger.create({
+            trigger: containerRef.current,
+            start: "top bottom",
+            end: "bottom top",
+            onEnter: () => pulseTween.play(),
+            onEnterBack: () => pulseTween.play(),
+            onLeave: () => pulseTween.pause(),
+            onLeaveBack: () => pulseTween.pause(),
+          })
+        }
       }
     },
     { scope: containerRef }
@@ -495,6 +527,9 @@ function GrowthVisual() {
       const nodeEls = nodeRefs.current.filter(Boolean)
       const lineEls = lineRefs.current.filter(Boolean)
       if (!nodeEls.length) return
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches
 
       const tl = gsap.timeline({
         scrollTrigger: {
@@ -522,7 +557,7 @@ function GrowthVisual() {
         "-=0.3"
       )
 
-      nodeEls.forEach((node, i) => {
+      const nodeTweens = nodeEls.map((node, i) =>
         gsap.to(node, {
           attr: { r: 7 },
           duration: 1.5,
@@ -530,7 +565,20 @@ function GrowthVisual() {
           yoyo: true,
           ease: "sine.inOut",
           delay: i * 0.2,
+          paused: true,
         })
+      )
+
+      if (reducedMotion) return
+
+      ScrollTrigger.create({
+        trigger: svgRef.current,
+        start: "top bottom",
+        end: "bottom top",
+        onEnter: () => nodeTweens.forEach((tween) => tween.play()),
+        onEnterBack: () => nodeTweens.forEach((tween) => tween.play()),
+        onLeave: () => nodeTweens.forEach((tween) => tween.pause()),
+        onLeaveBack: () => nodeTweens.forEach((tween) => tween.pause()),
       })
     },
     { scope: svgRef }
