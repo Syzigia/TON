@@ -132,7 +132,11 @@ export const changeGammaTool = createTool({
 
           if (Buffer.isBuffer(result)) {
             const fileName = file.split("/").pop() || file
-            const outputPath = `gamma_correction/${fileName}`
+            const ext = fileName.includes(".")
+              ? `.${fileName.split(".").pop()}`
+              : ""
+            const baseName = fileName.replace(ext, "")
+            const outputPath = `gamma_correction/${baseName}_gamma_${gamma}${ext}`
             await fs.writeFile(outputPath, result)
             results.push({ file, value: gamma, outputPath })
           } else {

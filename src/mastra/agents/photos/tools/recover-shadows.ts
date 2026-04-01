@@ -139,7 +139,11 @@ Examples:
 
           if (Buffer.isBuffer(result)) {
             const fileName = file.split("/").pop() || file
-            const outputPath = `shadow_recovery/${fileName}`
+            const ext = fileName.includes(".")
+              ? `.${fileName.split(".").pop()}`
+              : ""
+            const baseName = fileName.replace(ext, "")
+            const outputPath = `shadow_recovery/${baseName}_shadows_${value}${ext}`
             await fs.writeFile(outputPath, result)
             results.push({
               file,

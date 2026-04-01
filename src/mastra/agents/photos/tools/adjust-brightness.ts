@@ -116,7 +116,12 @@ export const changeBrightnessTool = createTool({
 
           if (Buffer.isBuffer(result)) {
             const fileName = file.split("/").pop() || file
-            const outputPath = `brightness_adjustment/${fileName}`
+            const ext = fileName.includes(".")
+              ? `.${fileName.split(".").pop()}`
+              : ""
+            const baseName = fileName.replace(ext, "")
+            const delta = increase ? `plus${percentage}` : `minus${percentage}`
+            const outputPath = `brightness_adjustment/${baseName}_brightness_${delta}${ext}`
             await fs.writeFile(outputPath, result)
             results.push({
               file,

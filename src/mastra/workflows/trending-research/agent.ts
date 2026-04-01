@@ -1,5 +1,5 @@
 import { Agent } from "@mastra/core/agent"
-import { gpt5MiniModelId } from "../../models/azure-openai"
+import { gpt54MiniModelId } from "../../models/azure-openai"
 import Exa from "exa-js"
 import { createTool } from "@mastra/core/tools"
 import z from "zod"
@@ -57,7 +57,7 @@ How to present findings:
 
 Write in a conversational, inspiring tone. Help designers see possibilities, not just facts.`,
   tools: { webSearchTool },
-  model: gpt5MiniModelId,
+  model: gpt54MiniModelId,
   defaultGenerateOptionsLegacy: { maxSteps: 2 },
 })
 
@@ -83,7 +83,7 @@ How to present findings:
 
 Write like you're sharing exciting finds with a designer friend. Make them want to open Figma right away.`,
   tools: { webSearchTool },
-  model: gpt5MiniModelId,
+  model: gpt54MiniModelId,
   defaultGenerateOptionsLegacy: { maxSteps: 2 },
 })
 
@@ -109,7 +109,7 @@ How to present findings:
 
 Write with authority about the industry while remaining inspiring. Help designers understand the playing field.`,
   tools: { webSearchTool },
-  model: gpt5MiniModelId,
+  model: gpt54MiniModelId,
   defaultGenerateOptionsLegacy: { maxSteps: 2 },
 })
 
@@ -135,7 +135,7 @@ How to present findings:
 
 Write with creative energy and strategic thinking. Push designers to consider angles they haven't thought of yet.`,
   tools: { webSearchTool },
-  model: gpt5MiniModelId,
+  model: gpt54MiniModelId,
   defaultGenerateOptionsLegacy: { maxSteps: 2 },
 })
 

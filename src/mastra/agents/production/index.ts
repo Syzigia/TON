@@ -1,7 +1,7 @@
 import { Agent } from "@mastra/core/agent"
 import { ToolCallFilter, TokenLimiterProcessor } from "@mastra/core/processors"
 import { agentMemory } from "../../memory"
-import { gpt5NanoModelId } from "../../models/azure-openai"
+import { gpt54NanoModelId } from "../../models/azure-openai"
 import { getWorkspace } from "../../workspace/context"
 
 import { convertToWebpTool } from "./tools/convertToWeb"
@@ -100,7 +100,7 @@ When the user asks to process:
 - "all images" → list first, then pass all to the array
 - "all PNGs" → list, filter .png files, pass to the array
 - a specific file → pass it directly in the array`,
-  model: gpt5NanoModelId,
+  model: gpt54NanoModelId,
   workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: {
     convertToWebpTool,

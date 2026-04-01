@@ -1,6 +1,8 @@
 import { Memory } from "@mastra/memory"
 import { LibSQLStore } from "@mastra/libsql"
-import { gpt5NanoModelId } from "../models/azure-openai"
+
+const observationalMemoryModel =
+  process.env.OBSERVATIONAL_MEMORY_MODEL?.trim() || "openai/gpt-4o-mini"
 
 const databaseUrl = process.env.DATABASE_URL
 const databaseToken = process.env.DATABASE_TOKEN
@@ -29,7 +31,7 @@ export const coordinatorMemory = new Memory({
 - **User Preferences**: [any explicit preferences the user has stated, e.g. style, format]`,
     },
     observationalMemory: {
-      model: gpt5NanoModelId,
+      model: observationalMemoryModel,
       observation: {
         messageTokens: 30_000,
       },

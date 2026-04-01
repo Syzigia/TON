@@ -10,6 +10,7 @@ import {
   azureGatewayDeployments,
   azureResourceName,
   gpt53ChatDeployment,
+  gpt54NanoDeployment,
   normalizedAzureDirectBaseUrl,
 } from "./models/azure-openai"
 import { photosAgent } from "./agents/photos"
@@ -28,6 +29,10 @@ import { writerAgent } from "./workflows/trending-research-report/agent"
 const directOverrides = normalizedAzureDirectBaseUrl
   ? {
       [gpt53ChatDeployment]: {
+        baseURL: normalizedAzureDirectBaseUrl,
+        apiKey: azureDirectApiKey,
+      },
+      [gpt54NanoDeployment]: {
         baseURL: normalizedAzureDirectBaseUrl,
         apiKey: azureDirectApiKey,
       },

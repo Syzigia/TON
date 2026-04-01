@@ -117,7 +117,13 @@ export const changeContrastTool = createTool({
 
           if (Buffer.isBuffer(result)) {
             const fileName = file.split("/").pop() || file
-            const outputPath = `contrast_adjustment/${fileName}`
+            const ext = fileName.includes(".")
+              ? `.${fileName.split(".").pop()}`
+              : ""
+            const baseName = fileName.replace(ext, "")
+            const sign = value >= 0 ? "plus" : "minus"
+            const amount = Math.abs(value)
+            const outputPath = `contrast_adjustment/${baseName}_contrast_${sign}${amount}${ext}`
             await fs.writeFile(outputPath, result)
             results.push({
               file,

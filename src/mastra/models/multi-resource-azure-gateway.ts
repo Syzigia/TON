@@ -1,37 +1,37 @@
-import { MastraModelGateway, type ProviderConfig } from "@mastra/core/llm";
-import { createAzure } from "@ai-sdk/azure";
+import { MastraModelGateway, type ProviderConfig } from "@mastra/core/llm"
+import { createAzure } from "@ai-sdk/azure"
 
 interface AzureResourceOverride {
   /** Use when the deployment lives in a different Azure resource (builds URL from resource name). */
-  resourceName?: string;
+  resourceName?: string
   /** Use when you need a fully custom base URL (takes precedence over resourceName). */
-  baseURL?: string;
+  baseURL?: string
   /** API key specific to this resource / deployment. */
-  apiKey: string;
+  apiKey: string
 }
 
 export interface MultiResourceAzureGatewayConfig {
   /** Default Azure resource name (used for deployments without an override). */
-  defaultResourceName: string;
+  defaultResourceName: string
   /** Default API key. */
-  defaultApiKey: string;
+  defaultApiKey: string
   /** API version sent as query param on every request. */
-  apiVersion?: string;
+  apiVersion?: string
   /** Full list of deployment names exposed to Studio. */
-  deployments: string[];
+  deployments: string[]
   /** Per-deployment overrides that point to a different Azure resource / key. */
-  overrides?: Record<string, AzureResourceOverride>;
+  overrides?: Record<string, AzureResourceOverride>
 }
 
 export class MultiResourceAzureGateway extends MastraModelGateway {
-  readonly id = "azure-openai" as const;
-  readonly name = "Azure OpenAI";
+  readonly id = "azure-openai" as const
+  readonly name = "Azure OpenAI"
 
-  private cfg: MultiResourceAzureGatewayConfig;
+  private cfg: MultiResourceAzureGatewayConfig
 
   constructor(config: MultiResourceAzureGatewayConfig) {
-    super();
-    this.cfg = config;
+    super()
+    this.cfg = config
   }
 
   async fetchProviders(): Promise<Record<string, ProviderConfig>> {
@@ -43,17 +43,19 @@ export class MultiResourceAzureGateway extends MastraModelGateway {
         apiKeyHeader: "api-key",
         gateway: this.id,
       },
-    };
+    }
   }
 
   buildUrl(): undefined {
-    return undefined;
+    return undefined
   }
 
   async getApiKey(modelId: string): Promise<string> {
-    // modelId arrives as the full router id, e.g. "azure-openai/gpt-5.3-chat"
-    const deployment = modelId.replace(/^azure-openai\//, "");
-    return this.cfg.overrides?.[deployment]?.apiKey ?? this.cfg.defaultApiKey;
+    // For azure-openai, Mastra parses to model-only IDs (deployment name)
+    // and may pass either "deployment" or "azure-openai/deployment".
+    const parts = modelId.split("/")
+    const deployment = parts[parts.length - 1]
+    return this.cfg.overrides?.[deployment]?.apiKey ?? this.cfg.defaultApiKey
   }
 
   resolveLanguageModel({
@@ -61,13 +63,16 @@ export class MultiResourceAzureGateway extends MastraModelGateway {
     apiKey,
     headers,
   }: {
-    modelId: string;
-    providerId: string;
-    apiKey: string;
-    headers?: Record<string, string>;
+    modelId: string
+    providerId: string
+    apiKey: string
+    headers?: Record<string, string>
   }) {
-    const apiVersion = this.cfg.apiVersion || "2024-04-01-preview";
-    const override = this.cfg.overrides?.[modelId];
+    const apiVersion = this.cfg.apiVersion || "2024-04-01-preview"
+    // For azure-openai, Mastra passes deployment name as modelId.
+    const parts = modelId.split("/")
+    const deployment = parts[parts.length - 1]
+    const override = this.cfg.overrides?.[deployment]
 
     if (override?.baseURL) {
       return createAzure({
@@ -76,7 +81,7 @@ export class MultiResourceAzureGateway extends MastraModelGateway {
         apiVersion,
         useDeploymentBasedUrls: true,
         headers,
-      }).chat(modelId);
+      }).chat(deployment)
     }
 
     return createAzure({
@@ -85,6 +90,6 @@ export class MultiResourceAzureGateway extends MastraModelGateway {
       apiVersion,
       useDeploymentBasedUrls: true,
       headers,
-    }).chat(modelId);
+    }).chat(deployment)
   }
 }

@@ -1,7 +1,7 @@
 import { Agent } from "@mastra/core/agent"
 import { ToolCallFilter, TokenLimiterProcessor } from "@mastra/core/processors"
 import { agentMemory } from "../../memory"
-import { gpt5NanoModelId } from "../../models/azure-openai"
+import { gpt54NanoModelId } from "../../models/azure-openai"
 import { getWorkspace } from "../../workspace/context"
 
 import { pdfMergerTool } from "./tools/pdf-merger"
@@ -69,7 +69,7 @@ All PDF operations run in a secure sandbox environment for safety.
 1. First use list_files to get the exact paths if needed
 2. Then call the appropriate tool with the file paths
 3. Original files are never deleted unless explicitly requested`,
-  model: gpt5NanoModelId,
+  model: gpt54NanoModelId,
   workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: {
     pdfMergerTool,

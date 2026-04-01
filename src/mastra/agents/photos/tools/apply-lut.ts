@@ -14,6 +14,18 @@ type lutResult = {
   outputPath: string
 }
 
+function sanitizeLutName(lutFilePath: string): string {
+  const lutFileName = lutFilePath.split("/").pop() || lutFilePath
+  const lutBaseName = lutFileName.replace(/\.cube$/i, "")
+  const sanitized = lutBaseName
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+
+  return sanitized || "lut"
+}
+
 // LUT Types
 interface CubeLUT {
   title: string
@@ -224,18 +236,18 @@ Technical note: Parses the .cube file and applies trilinear interpolation for 3D
 
 Processed images are saved to the "lut_applied" folder with the original format preserved.
 
-Output naming: Each processed image is saved with "_lut" suffix before the extension.
-- "photo_lut.jpg" (from photo.jpg)
-- "landscape_lut.png" (from landscape.png)
+Output naming: Each processed image is saved with "_lut_<lut-name>" suffix before the extension.
+- "photo_lut_cinematic.jpg" (from photo.jpg + cinematic.cube)
+- "landscape_lut_film-emulation.png" (from landscape.png + film-emulation.cube)
 
 Examples:
 1. Apply cinematic LUT to photos:
 {"files": ["photo1.jpg", "photo2.png"], "lutFile": "cinematic.cube"}
-Output: "lut_applied/photo1_lut.jpg", "lut_applied/photo2_lut.png"
+Output: "lut_applied/photo1_lut_cinematic.jpg", "lut_applied/photo2_lut_cinematic.png"
 
 2. Apply film emulation LUT:
 {"files": ["raw.jpg"], "lutFile": "film-emulation.cube"}
-Output: "lut_applied/raw_lut.jpg"
+Output: "lut_applied/raw_lut_film-emulation.jpg"
 `,
   inputSchema: z.object({
     files: z
@@ -270,6 +282,7 @@ Output: "lut_applied/raw_lut.jpg"
     const results: Array<lutResult> = []
     const errors: Array<errorResult> = []
     const skipped: Array<string> = []
+    const lutName = sanitizeLutName(lutFile)
 
     // Parse LUT once and reuse for all images
     let lut: CubeLUT
@@ -337,7 +350,7 @@ Output: "lut_applied/raw_lut.jpg"
               ? `.${fileName.split(".").pop()}`
               : ""
             const baseName = fileName.replace(ext, "")
-            const outputFileName = `${baseName}_lut${ext}`
+            const outputFileName = `${baseName}_lut_${lutName}${ext}`
             const outputPath = `lut_applied/${outputFileName}`
 
             // Reconstruct image with original format

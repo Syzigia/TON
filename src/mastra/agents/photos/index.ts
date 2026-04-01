@@ -1,5 +1,5 @@
 import { Agent } from "@mastra/core/agent"
-import { gpt5MiniModelId } from "../../models/azure-openai"
+import { gpt54MiniModelId } from "../../models/azure-openai"
 import { agentMemory } from "../../memory"
 import { blurredPhotosDetectorTool } from "./tools/blurred-photos-detector"
 import { changeBrightnessTool } from "./tools/adjust-brightness"
@@ -21,6 +21,11 @@ import { applyBlurTool } from "./tools/apply-blur"
 import { detectEdgesTool } from "./tools/detect-edges"
 import { applyLutTool } from "./tools/apply-lut"
 import { getWorkspace } from "../../workspace/context"
+
+const photosPrimaryModel =
+  process.env.PHOTOS_AGENT_MODEL?.trim() || gpt54MiniModelId
+const photosFallbackModel =
+  process.env.PHOTOS_AGENT_FALLBACK_MODEL?.trim() || gpt54MiniModelId
 
 export const photosAgent = new Agent({
   id: "photos-agent",
@@ -50,8 +55,14 @@ export const photosAgent = new Agent({
 - If a file path fails, search the workspace first before asking the user
 - Process up to 5 files in parallel per tool
 - If a batch returns partial results with remaining files, call the same tool again with only the remaining files
-- Present a final combined summary after all batches complete`,
-  model: gpt5MiniModelId,
+- Present a final combined summary after all batches complete
+- If user asks to find/list/discover files as part of an edit request, do discovery and then execute tools in the same run (do not stop at listing)
+- For LUT requests without explicit paths: discover .cube files and target images first, then call apply-lut with concrete file arrays
+- Never claim LUT processing is unavailable when apply-lut exists; execute apply-lut once paths are resolved`,
+  model: [
+    { model: photosPrimaryModel, maxRetries: 1 },
+    { model: photosFallbackModel, maxRetries: 1 },
+  ],
   workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: {
     blurredPhotosDetectorTool,

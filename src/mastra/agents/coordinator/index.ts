@@ -7,11 +7,14 @@ import {
 } from "@mastra/core/processors"
 import { coordinatorMemory } from "../../memory"
 import { productionAgent } from "../production"
-import { gpt53ChatModelId, gpt5NanoModelId } from "../../models/azure-openai"
+import { gpt53ChatModelId } from "../../models/azure-openai"
 import { photosAgent } from "../photos"
 import { pdfAgent } from "../pdf"
 import { audioVideoAgent } from "../audio-video"
 import { creativeAgent } from "../creative"
+
+const coordinatorGuardrailModel =
+  process.env.COORDINATOR_GUARDRAIL_MODEL?.trim() || "openai/gpt-4o-mini"
 
 export const coordinatorAgent = new Agent({
   id: "coordinator-agent",
@@ -23,12 +26,12 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 ## When to delegate to each agent:
 
 ### production-agent
-- Explore workspace files (list, search)
 - Convert images to WebP
 - Background removal, format conversion, image resizing, vectorization
 - Audio and video conversion
 - Batch asset resizing, preflight checking, watermarking, image enhancement
 - Any file conversion or asset processing task
+- NOT for LUT/color grading/photo look adjustments
 
 ### audio-video-agent
 - Transcribe speech from audio or video files to text
@@ -41,6 +44,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 - Blur detection, brightness, contrast, temperature, tint, saturation
 - Vignette, grain, grayscale, sepia, negative, threshold filters
 - Shadow/highlight recovery, gamma, sharpen, blur, edge detection, LUT
+- Includes workspace discovery for image/LUT files needed to complete the task
 
 ### pdf-agent
 - Merge, split, compress PDFs
@@ -56,6 +60,11 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 
 ## Important rules
 
+0. **Routing priority**:
+   - If the request includes any photo-editing intent (LUT, color grading, brightness/contrast, filters, shadows/highlights, sharpen/blur, edges), ALWAYS delegate to photos-agent.
+   - Do this even when the user also asks to "find/list files" first.
+   - Do NOT split one photo-editing request between production-agent and photos-agent.
+
 1. **Paths**: Always pass paths EXACTLY as the user writes them.
    - If the user says "wild_project.mp4", pass "wild_project.mp4" — DO NOT add folders or prefixes.
    - NEVER invent absolute paths like /foo, /tmp, etc.
@@ -65,7 +74,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
    - Applies especially to list/search filters such as exclude, extension, and pattern.
 
 3. **Filesystem-first resolution**: If a file path is missing, ambiguous, or a delegated tool reports "file not found", ALWAYS run a workspace discovery pass before concluding failure.
-   - Delegate to production-agent to list/search the workspace and find matching candidates.
+   - Delegate to the SAME specialist agent to list/search the workspace and find matching candidates.
    - Retry delegation with the resolved exact path when possible.
    - Only ask the user to choose when multiple valid candidates remain.
 
@@ -73,7 +82,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 
 When a delegation fails with "file not found" or similar path errors:
 1. NEVER ask the user for the correct path immediately.
-2. ALWAYS delegate to production-agent with: "list the workspace to find [filename]".
+2. ALWAYS delegate to the SAME specialist agent with: "list the workspace to find [filename]".
 3. If found: retry the original task with the resolved path.
 4. If multiple matches: present ONLY the candidates to the user.
 5. If not found: THEN ask the user.
@@ -96,18 +105,18 @@ When a delegation fails with "file not found" or similar path errors:
   },
   inputProcessors: [
     new PromptInjectionDetector({
-      model: gpt5NanoModelId,
+      model: coordinatorGuardrailModel,
       threshold: 0.8,
       strategy: "rewrite",
     }),
     new LanguageDetector({
-      model: gpt5NanoModelId,
+      model: coordinatorGuardrailModel,
       targetLanguages: ["English", "Spanish", "en", "es"],
       strategy: "translate",
       threshold: 0.8,
     }),
     new PIIDetector({
-      model: gpt5NanoModelId,
+      model: coordinatorGuardrailModel,
       threshold: 0.6,
       strategy: "redact",
       redactionMethod: "mask",
@@ -144,7 +153,7 @@ When a delegation fails with "file not found" or similar path errors:
 
         if (!success) {
           return {
-            feedback: `Delegation to ${primitiveId} failed${error ? `: ${error.message}` : ""}. RECOVERY: Delegate to production-agent with instruction "list the workspace to find the correct file path", then retry with the resolved path. Only ask the user if no files are found.`,
+            feedback: `Delegation to ${primitiveId} failed${error ? `: ${error.message}` : ""}. RECOVERY: Delegate again to ${primitiveId} with instruction "list the workspace to find the correct file path", then retry with the resolved path. Only ask the user if no files are found.`,
           }
         }
       },

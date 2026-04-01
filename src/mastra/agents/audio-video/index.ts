@@ -1,8 +1,13 @@
 import { Agent } from "@mastra/core/agent"
 import { ToolCallFilter, TokenLimiterProcessor } from "@mastra/core/processors"
 import { agentMemory } from "../../memory"
-import { gpt5NanoModelId } from "../../models/azure-openai"
+import { gpt54MiniModelId } from "../../models/azure-openai"
 import { getWorkspace } from "../../workspace/context"
+
+const audioVideoPrimaryModel =
+  process.env.AUDIO_VIDEO_AGENT_MODEL?.trim() || gpt54MiniModelId
+const audioVideoFallbackModel =
+  process.env.AUDIO_VIDEO_AGENT_FALLBACK_MODEL?.trim() || gpt54MiniModelId
 
 import { transcribeTool } from "./tools/transcribe"
 import { highlightsTool } from "./tools/highlights"
@@ -37,7 +42,10 @@ export const audioVideoAgent = new Agent({
 - First run workspace discovery (list/search/read) to locate the exact file path.
 - If exactly one clear match exists, continue using that resolved path.
 - If multiple matches exist, report candidates and ask the user to choose.`,
-  model: gpt5NanoModelId,
+  model: [
+    { model: audioVideoPrimaryModel, maxRetries: 1 },
+    { model: audioVideoFallbackModel, maxRetries: 1 },
+  ],
   workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: {
     transcribeTool,

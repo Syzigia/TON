@@ -141,7 +141,11 @@ Examples:
 
           if (Buffer.isBuffer(result)) {
             const fileName = file.split("/").pop() || file
-            const outputPath = `highlight_recovery/${fileName}`
+            const ext = fileName.includes(".")
+              ? `.${fileName.split(".").pop()}`
+              : ""
+            const baseName = fileName.replace(ext, "")
+            const outputPath = `highlight_recovery/${baseName}_highlights_${value}${ext}`
             await fs.writeFile(outputPath, result)
             results.push({
               file,

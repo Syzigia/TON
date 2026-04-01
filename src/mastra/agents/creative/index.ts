@@ -1,5 +1,5 @@
 import { Agent } from "@mastra/core/agent"
-import { gpt53ChatModelId, gpt5MiniModelId } from "../../models/azure-openai"
+import { gpt54MiniModelId } from "../../models/azure-openai"
 import { generateTrendingReportTool } from "./tools/generate-trending-report"
 import { getWorkspace } from "../../workspace/context"
 
@@ -57,7 +57,7 @@ The generated report will include:
 - DO NOT say "I can help you research" - just DO it
 - ALWAYS execute the tool for any research request
 - If the topic is ambiguous, make your best guess and proceed`,
-  model: gpt5MiniModelId,
+  model: gpt54MiniModelId,
   workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: { generateTrendingReportTool },
 })
