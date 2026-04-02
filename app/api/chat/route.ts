@@ -1,7 +1,13 @@
 import { createUIMessageStream, createUIMessageStreamResponse } from "ai"
 import { toAISdkStream } from "@mastra/ai-sdk"
+import type { MessageListInput } from "@mastra/core/agent/message-list"
 import { getUserId } from "@/lib/auth"
-import { createProjectContext, getMastraInstance } from "@/lib/mastra"
+import {
+  createProjectContext,
+  getMastraInstance,
+  isMastraAgentId,
+  type MastraAgentId,
+} from "@/lib/mastra"
 import {
   createChatToolApproval,
   expirePendingApprovalsForChat,
@@ -40,7 +46,7 @@ type ChatRequestBody = {
 export const maxDuration = 300
 const APPROVAL_TTL_MINUTES = 30
 
-const enabledAgents = new Set([
+const enabledAgents = new Set<MastraAgentId>([
   "coordinatorAgent",
   "productionAgent",
   "photosAgent",
@@ -137,7 +143,7 @@ function enrichMessagesWithSelectedFile(
   messages: unknown,
   selectedFile: SelectedFileInfo,
   selectedFiles?: SelectedFileInfo[]
-) {
+): unknown {
   if (!Array.isArray(messages)) {
     return messages
   }
@@ -177,7 +183,7 @@ function enrichMessagesWithSelectedFile(
   }
 
   const contextBlock = `\n\n${contextLines.join("\n")}`
-  const cloned = [...messages]
+  const cloned = [...messages] as Array<Record<string, unknown>>
 
   for (let index = cloned.length - 1; index >= 0; index -= 1) {
     const message = cloned[index]
@@ -213,7 +219,7 @@ function enrichMessagesWithSelectedFile(
         cloned[index] = {
           ...messageWithParts,
           parts,
-        }
+        } as Record<string, unknown>
 
         return cloned
       }
@@ -226,7 +232,7 @@ function enrichMessagesWithSelectedFile(
       cloned[index] = {
         ...messageWithParts,
         parts,
-      }
+      } as Record<string, unknown>
 
       return cloned
     }
@@ -235,14 +241,14 @@ function enrichMessagesWithSelectedFile(
       cloned[index] = {
         ...messageWithParts,
         content: `${messageWithParts.content}${contextBlock}`,
-      }
+      } as Record<string, unknown>
       return cloned
     }
 
     cloned[index] = {
       ...messageWithParts,
       parts: [{ type: "text", text: contextBlock.trim() }],
-    }
+    } as Record<string, unknown>
     return cloned
   }
 
@@ -253,7 +259,7 @@ export async function POST(req: Request) {
   const userId = await getUserId()
   const body = (await req.json()) as ChatRequestBody
   const messages = body.messages
-  const agentId = typeof body.agentId === "string" ? body.agentId : undefined
+  const rawAgentId = typeof body.agentId === "string" ? body.agentId : undefined
   const chatId = typeof body.chatId === "string" ? body.chatId : undefined
   const projectId =
     typeof body.projectId === "string" ? body.projectId : undefined
@@ -290,9 +296,15 @@ export async function POST(req: Request) {
       )
     : []
 
-  if (!agentId) {
+  if (!rawAgentId) {
     return NextResponse.json({ error: "agentId is required" }, { status: 400 })
   }
+
+  if (!isMastraAgentId(rawAgentId)) {
+    return NextResponse.json({ error: "Invalid agentId" }, { status: 400 })
+  }
+
+  const agentId = rawAgentId
 
   if (!enabledAgents.has(agentId)) {
     return NextResponse.json(
@@ -343,6 +355,8 @@ export async function POST(req: Request) {
     )
   }
 
+  const typedMessages = messages as MessageListInput
+
   options.memory = {
     thread: chat.threadId,
     resource: userId,
@@ -371,7 +385,7 @@ export async function POST(req: Request) {
 
   // --- Stream with abort signal, optional tool approval, and observability ---
   const enrichedMessages = enrichMessagesWithSelectedFile(
-    messages,
+    typedMessages,
     {
       path: selectedFilePath,
       name: selectedFileName,
@@ -381,7 +395,7 @@ export async function POST(req: Request) {
       modifiedAt: selectedFileModifiedAt,
     },
     selectedFiles
-  )
+  ) as MessageListInput
 
   const streamResult = await executeWithPolicy<unknown>({
     run: () =>
@@ -444,7 +458,7 @@ export async function POST(req: Request) {
 
   const sdkStream = toAISdkStream(stream, { from: "agent" })
   const reader = sdkStream.getReader()
-  const originalMessages = messages as Parameters<
+  const originalMessages = typedMessages as Parameters<
     typeof createUIMessageStream
   >[0]["originalMessages"]
 

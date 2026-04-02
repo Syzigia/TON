@@ -1,6 +1,25 @@
 import { getProject } from "@/src/mastra/db"
 import { createRequestContext } from "@/src/mastra/workspace/context"
 
+export const validMastraAgentIds = [
+  "productionAgent",
+  "coordinatorAgent",
+  "photosAgent",
+  "pdfAgent",
+  "projectExamplesAgent",
+  "visualInspirationAgent",
+  "industryShowcaseAgent",
+  "creativeDirectionsAgent",
+  "writerAgent",
+  "creativeAgent",
+] as const
+
+export type MastraAgentId = (typeof validMastraAgentIds)[number]
+
+export function isMastraAgentId(value: string): value is MastraAgentId {
+  return validMastraAgentIds.includes(value as MastraAgentId)
+}
+
 /**
  * Creates a RequestContext with the project's S3 prefix resolved from DB.
  * Pass this to agent.stream() / agent.generate() so tools get the right workspace.

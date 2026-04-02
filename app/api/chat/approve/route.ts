@@ -1,7 +1,11 @@
 import { createUIMessageStream, createUIMessageStreamResponse } from "ai"
 import { toAISdkStream } from "@mastra/ai-sdk"
 import { getUserId } from "@/lib/auth"
-import { createProjectContext, getMastraInstance } from "@/lib/mastra"
+import {
+  createProjectContext,
+  getMastraInstance,
+  isMastraAgentId,
+} from "@/lib/mastra"
 import {
   createChatToolApproval,
   expirePendingApprovalsForChat,
@@ -156,7 +160,11 @@ export async function POST(req: Request) {
   }
 
   const mastraInstance = await getMastraInstance()
-  const agent = mastraInstance.getAgent(resolved.agentId)
+  if (!isMastraAgentId(resolved.agentId)) {
+    return NextResponse.json({ error: "Agent not found" }, { status: 404 })
+  }
+  const resolvedAgentId = resolved.agentId
+  const agent = mastraInstance.getAgent(resolvedAgentId)
   if (!agent) {
     return NextResponse.json({ error: "Agent not found" }, { status: 404 })
   }
