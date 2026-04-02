@@ -3,6 +3,10 @@ import { z } from "zod"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import { audioServiceFetch } from "@/lib/audio-service"
 import { getProjectContext } from "../../../workspace/context"
+import {
+  emitWorkspaceEventByPrefix,
+  deriveFolders,
+} from "../../../workspace/events"
 
 const AUDIO_FORMATS = ["mp3", "wav", "flac", "m4a", "aac", "ogg"] as const
 const BITRATES = ["128k", "192k", "256k", "320k"] as const
@@ -115,11 +119,22 @@ Examples:
       }
     }
 
+    const outputPath = result.output as string
+    void emitWorkspaceEventByPrefix({
+      s3Prefix,
+      eventType: "files_added",
+      payload: {
+        paths: [outputPath],
+        folders: deriveFolders([outputPath]),
+        source: "audio-converter",
+      },
+    })
+
     return {
       success: true,
       inputPath,
-      outputPath: result.output,
-      message: `Converted to ${outputFormat}: ${result.output}`,
+      outputPath,
+      message: `Converted to ${outputFormat}: ${outputPath}`,
     }
   },
 })

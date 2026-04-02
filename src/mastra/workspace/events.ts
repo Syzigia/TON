@@ -49,7 +49,7 @@ type PendingBatch = {
 const pendingWrites = new Map<string, PendingBatch>()
 const pendingDeletes = new Map<string, PendingBatch>()
 
-function deriveFolders(paths: string[]): string[] {
+export function deriveFolders(paths: string[]): string[] {
   const folders = new Set<string>()
   for (const p of paths) {
     const idx = p.indexOf("/")
@@ -79,8 +79,8 @@ function flushBatch(
     s3Prefix,
     eventType,
     payload: { paths, folders: deriveFolders(paths), source },
-  }).catch(() => {
-    /* fire-and-forget */
+  }).catch((err) => {
+    console.warn("[workspace-events] Failed to emit event:", err)
   })
 }
 

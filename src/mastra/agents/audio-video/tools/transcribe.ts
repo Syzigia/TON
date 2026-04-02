@@ -4,15 +4,28 @@ import type { ToolExecutionContext } from "@mastra/core/tools"
 import { audioServiceFetch } from "@/lib/audio-service"
 import { getProjectContext } from "../../../workspace/context"
 import { getDefaultPrefix } from "../../../workspace/s3"
+import {
+  emitWorkspaceEventByPrefix,
+  deriveFolders,
+} from "../../../workspace/events"
 
-function resolveApiBase(context?: ToolExecutionContext): string | null {
+function resolveApiBase(context?: ToolExecutionContext): {
+  apiBase: string
+  s3Prefix: string
+} | null {
   const projectCtx = getProjectContext(context)
   if (projectCtx) {
-    return projectCtx.s3Prefix.replace(/^users\//, "")
+    return {
+      apiBase: projectCtx.s3Prefix.replace(/^users\//, ""),
+      s3Prefix: projectCtx.s3Prefix,
+    }
   }
   try {
     const defaultPrefix = getDefaultPrefix()
-    return defaultPrefix.replace(/^users\//, "")
+    return {
+      apiBase: defaultPrefix.replace(/^users\//, ""),
+      s3Prefix: defaultPrefix,
+    }
   } catch {
     return null
   }
@@ -68,8 +81,8 @@ Examples:
     ),
   }),
   execute: async ({ files, locale }, context: ToolExecutionContext) => {
-    const apiBase = resolveApiBase(context)
-    if (!apiBase) {
+    const resolved = resolveApiBase(context)
+    if (!resolved) {
       return {
         success: false,
         processed: 0,
@@ -81,6 +94,8 @@ Examples:
         })),
       }
     }
+
+    const { apiBase, s3Prefix } = resolved
 
     let res: Response
     try {
@@ -130,6 +145,19 @@ Examples:
     const errors = apiResults
       .filter((r) => r.error)
       .map((r) => ({ file: r.input, error: r.error }))
+
+    if (results.length > 0) {
+      const outputPaths = results.map((r) => r.output)
+      void emitWorkspaceEventByPrefix({
+        s3Prefix,
+        eventType: "files_added",
+        payload: {
+          paths: outputPaths,
+          folders: deriveFolders(outputPaths),
+          source: "transcribe",
+        },
+      })
+    }
 
     return {
       success: results.length > 0,
