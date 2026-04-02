@@ -946,7 +946,6 @@ export default function ProjectPage() {
       const now = Date.now()
       const pathsToFetch = uniquePaths.filter((candidate) => {
         const file = filesByPathRef.current.get(candidate)
-        if (file && file.kind === "other") return false
 
         const stale = file
           ? !file.inlineUrl ||
@@ -1109,11 +1108,11 @@ export default function ProjectPage() {
           return changed ? next : prev
         })
 
-        const previewablePaths = incomingFiles
-          .filter((file) => file.kind !== "other" && file.kind !== "image")
+        const filePathsNeedingUrls = incomingFiles
+          .filter((file) => file.kind !== "image")
           .map((file) => file.path)
 
-        void ensureFileUrls(previewablePaths)
+        void ensureFileUrls(filePathsNeedingUrls)
       } finally {
         if (!options?.background) {
           setFilesLoading(false)

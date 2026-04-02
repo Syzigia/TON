@@ -191,19 +191,20 @@ function setCachedImageMeta(cacheKey: string, value: ImageMetaCacheEntry) {
 }
 
 async function getImageMeta(
-  key: string,
+  cacheKey: string,
+  objectKey: string,
   mimeType: string,
   s3Client: ReturnType<typeof createS3Client>,
   bucket: string
 ) {
-  const cached = getCachedImageMeta(key)
+  const cached = getCachedImageMeta(cacheKey)
   if (cached) return cached
 
   try {
     const response = await s3Client.send(
       new GetObjectCommand({
         Bucket: bucket,
-        Key: key,
+        Key: objectKey,
       })
     )
 
@@ -229,7 +230,7 @@ async function getImageMeta(
       expiresAt: Date.now() + 60 * 60_000,
     }
 
-    setCachedImageMeta(key, value)
+    setCachedImageMeta(cacheKey, value)
     return value
   } catch {
     return { width: null, height: null, blurDataUrl: null, expiresAt: 0 }
@@ -280,8 +281,10 @@ async function listFilesRecursive(
     }
 
     if (item.kind === "image") {
+      const objectKey = `${s3Prefix}/${entryPath}`
       const imageMeta = await getImageMeta(
-        `${s3Prefix}/${entryPath}`,
+        `${objectKey}::${stat?.modifiedAt ?? ""}::${stat?.size ?? 0}`,
+        objectKey,
         mimeType,
         s3Client,
         bucket
