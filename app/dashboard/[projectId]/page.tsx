@@ -15,6 +15,7 @@ import { AudioCard } from "@/components/workspace/audio-card"
 import { PdfCard } from "@/components/workspace/pdf-card"
 import { OtherFileCard } from "@/components/workspace/other-file-card"
 import { cn } from "@/lib/utils"
+import { buildProjectImageUrl } from "@/lib/project-image-url"
 import {
   formatBytes,
   getFileTypeIcon,
@@ -1085,7 +1086,7 @@ export default function ProjectPage() {
         }
 
         const previewablePaths = incomingFiles
-          .filter((file) => file.kind !== "other")
+          .filter((file) => file.kind !== "other" && file.kind !== "image")
           .map((file) => file.path)
 
         void ensureFileUrls(previewablePaths)
@@ -1733,7 +1734,9 @@ export default function ProjectPage() {
   }
 
   async function openFilePreview(file: ProjectFileWithUrls) {
-    await ensureFileUrls([file.path])
+    if (file.kind !== "image") {
+      await ensureFileUrls([file.path])
+    }
     setPreviewPath(file.path)
   }
 
@@ -2206,6 +2209,7 @@ export default function ProjectPage() {
                             />
                           ) : file.kind === "image" ? (
                             <ImageCard
+                              projectId={projectId}
                               file={file}
                               imageMetadata={imageMetadata[file.path]}
                               onOpenPreview={openFilePreview}
@@ -2267,6 +2271,7 @@ export default function ProjectPage() {
 
       <FilePreviewModal
         open={Boolean(previewPath)}
+        projectId={projectId}
         file={previewFile}
         onOpenChange={(open) => {
           if (!open) setPreviewPath(null)

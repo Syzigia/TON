@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import Image from "next/image"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -10,11 +9,11 @@ import {
   FileText,
   Film,
   FolderPlus,
-  ImageIcon,
   Music,
   Plus,
   Trash2,
 } from "lucide-react"
+import { buildProjectImageUrl } from "@/lib/project-image-url"
 import {
   gsap,
   hoverLiftEnter,
@@ -30,11 +29,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import type {
-  ProjectFileKind,
-  ProjectFileRecord,
-  ProjectFileUrlRecord,
-} from "@/types/workspace"
+import type { ProjectFileKind } from "@/types/workspace"
 
 type Project = {
   id: string
@@ -47,6 +42,18 @@ type ProjectPreview = {
   url: string
   kind: ProjectFileKind
   name: string
+}
+
+type ProjectPreviewResponse = {
+  previews?: Array<{
+    projectId: string
+    preview: {
+      path: string
+      name: string
+      kind: ProjectFileKind
+      modifiedAt: string | null
+    } | null
+  }>
 }
 
 function formatProjectMeta(createdAt: string) {
@@ -63,22 +70,6 @@ function formatProjectMeta(createdAt: string) {
 /** Zero-pad index for the editorial row number */
 function padIndex(i: number) {
   return String(i + 1).padStart(2, "0")
-}
-
-/** Pick the best previewable file from a file list (prefer image, then video, then first file) */
-function pickPreviewFile(files: ProjectFileRecord[]): ProjectFileRecord | null {
-  if (files.length === 0) return null
-  // Prefer images first
-  const image = files.find((f) => f.kind === "image")
-  if (image) return image
-  // Then videos (we can show a poster-like preview for them too via the inlineUrl)
-  const video = files.find((f) => f.kind === "video")
-  if (video) return video
-  // Then PDFs
-  const pdf = files.find((f) => f.kind === "pdf")
-  if (pdf) return pdf
-  // Fallback: first file of any type
-  return files[0] ?? null
 }
 
 /** Icon for non-image file kinds */
@@ -142,61 +133,46 @@ export default function DashboardPage() {
   const fetchPreviews = useCallback(async (projectList: Project[]) => {
     if (projectList.length === 0) return
 
-    const results = await Promise.allSettled(
-      projectList.map(async (project) => {
-        // 1. List files for this project
-        const listRes = await fetch(`/api/projects/${project.id}/files`)
-        if (!listRes.ok) return { projectId: project.id, preview: null }
+    const res = await fetch("/api/projects/previews")
+    if (!res.ok) return
 
-        const listData = (await listRes.json()) as {
-          files?: ProjectFileRecord[]
-        }
-        const files = listData.files ?? []
-        const pick = pickPreviewFile(files)
-        if (!pick) return { projectId: project.id, preview: null }
-
-        // 2. Only fetch presigned URL for image files (they render as <img>)
-        //    For non-image files we just show a kind icon, no URL needed
-        if (pick.kind === "image") {
-          const urlRes = await fetch(`/api/projects/${project.id}/files`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ paths: [pick.path] }),
-          })
-          if (!urlRes.ok) {
-            return {
-              projectId: project.id,
-              preview: { url: "", kind: pick.kind, name: pick.name },
-            }
-          }
-          const urlData = (await urlRes.json()) as {
-            urls?: ProjectFileUrlRecord[]
-          }
-          const urlRecord = urlData.urls?.[0]
-          return {
-            projectId: project.id,
-            preview: {
-              url: urlRecord?.inlineUrl ?? "",
-              kind: pick.kind,
-              name: pick.name,
-            },
-          }
-        }
-
-        // Non-image: just return kind + name (no URL needed)
-        return {
-          projectId: project.id,
-          preview: { url: "", kind: pick.kind, name: pick.name },
-        }
-      })
-    )
+    const data = (await res.json()) as ProjectPreviewResponse
+    const previewRows = Array.isArray(data.previews) ? data.previews : []
 
     const newPreviews = new Map<string, ProjectPreview | null>()
-    for (const result of results) {
-      if (result.status === "fulfilled" && result.value) {
-        newPreviews.set(result.value.projectId, result.value.preview)
+
+    for (const row of previewRows) {
+      if (!row.preview) {
+        newPreviews.set(row.projectId, null)
+        continue
+      }
+
+      if (row.preview.kind === "image") {
+        newPreviews.set(row.projectId, {
+          url: buildProjectImageUrl(row.projectId, row.preview.path, {
+            width: 560,
+            quality: 66,
+            version: row.preview.modifiedAt,
+          }),
+          kind: row.preview.kind,
+          name: row.preview.name,
+        })
+        continue
+      }
+
+      newPreviews.set(row.projectId, {
+        url: "",
+        kind: row.preview.kind,
+        name: row.preview.name,
+      })
+    }
+
+    for (const project of projectList) {
+      if (!newPreviews.has(project.id)) {
+        newPreviews.set(project.id, null)
       }
     }
+
     setPreviews(newPreviews)
   }, [])
 
@@ -611,13 +587,13 @@ export default function DashboardPage() {
                   <div className="pointer-events-none absolute inset-y-0 right-0 w-[45%]">
                     {/* Gradient overlay: dark on left, transparent on right */}
                     <div className="absolute inset-0 z-[1] bg-gradient-to-r from-[#181d21] via-[#181d21]/85 to-[#181d21]/20" />
-                    <Image
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
                       src={preview.url}
                       alt=""
-                      fill
-                      sizes="(max-width: 1024px) 45vw, 250px"
-                      className="object-cover opacity-60 transition-opacity duration-300 group-hover:opacity-80"
-                      unoptimized
+                      loading="lazy"
+                      decoding="async"
+                      className="h-full w-full object-cover opacity-60 transition-opacity duration-300 group-hover:opacity-80"
                     />
                   </div>
                 )}

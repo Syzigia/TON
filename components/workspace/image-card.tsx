@@ -3,10 +3,12 @@
 import { memo, useCallback } from "react"
 import { FileImage } from "lucide-react"
 import { formatBytes } from "@/lib/format-utils"
+import { buildProjectImageUrl } from "@/lib/project-image-url"
 import { FileActionButtons } from "@/components/workspace/file-action-buttons"
 import type { ProjectFileWithUrls } from "@/types/workspace"
 
 export type ImageCardProps = {
+  projectId: string
   file: ProjectFileWithUrls
   imageMetadata: { width: number; height: number } | undefined
   onOpenPreview: (file: ProjectFileWithUrls) => void
@@ -14,6 +16,7 @@ export type ImageCardProps = {
 }
 
 export const ImageCard = memo(function ImageCard({
+  projectId,
   file,
   imageMetadata,
   onOpenPreview,
@@ -23,61 +26,61 @@ export const ImageCard = memo(function ImageCard({
     onOpenPreview(file)
   }, [file, onOpenPreview])
 
+  const previewSrc = buildProjectImageUrl(projectId, file.path, {
+    width: 900,
+    quality: 74,
+    version: file.modifiedAt,
+  })
+  const downloadHref = buildProjectImageUrl(projectId, file.path, {
+    version: file.modifiedAt,
+    download: true,
+  })
+
   return (
     <div className="flex flex-col">
       {/* Image preview -- natural aspect ratio, capped height */}
       <div className="relative max-h-[420px] w-full overflow-hidden bg-[#111417]">
-        {file.inlineUrl ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={file.inlineUrl}
-              alt={file.name}
-              className="w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-              style={{
-                aspectRatio: imageMetadata
-                  ? `${imageMetadata.width}/${imageMetadata.height}`
-                  : "1/1",
-                maxHeight: "420px",
-              }}
-              onLoad={(event) =>
-                onRegisterImageMetadata(
-                  file.path,
-                  event.currentTarget.naturalWidth,
-                  event.currentTarget.naturalHeight
-                )
-              }
-              onError={(event) => {
-                const img = event.currentTarget
-                img.style.display = "none"
-                const fallback = img.nextElementSibling as HTMLElement | null
-                if (fallback) fallback.style.display = "flex"
-              }}
-            />
-            {/* Error fallback (hidden by default, shown via onError) */}
-            <div
-              className="hidden w-full items-center justify-center py-16"
-              aria-hidden
-            >
-              <FileImage className="size-10 text-[#3a4a52]" />
-            </div>
-          </>
-        ) : (
-          /* Loading skeleton */
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={previewSrc}
+            alt={file.name}
+            loading="lazy"
+            decoding="async"
+            className="w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+            style={{
+              aspectRatio: imageMetadata
+                ? `${imageMetadata.width}/${imageMetadata.height}`
+                : "1/1",
+              maxHeight: "420px",
+            }}
+            onLoad={(event) =>
+              onRegisterImageMetadata(
+                file.path,
+                event.currentTarget.naturalWidth,
+                event.currentTarget.naturalHeight
+              )
+            }
+            onError={(event) => {
+              const img = event.currentTarget
+              img.style.display = "none"
+              const fallback = img.nextElementSibling as HTMLElement | null
+              if (fallback) fallback.style.display = "flex"
+            }}
+          />
+          {/* Error fallback (hidden by default, shown via onError) */}
           <div
-            className="flex max-h-[420px] w-full items-center justify-center"
+            className="hidden w-full items-center justify-center py-16"
+            aria-hidden
             style={{
               aspectRatio: imageMetadata
                 ? `${imageMetadata.width}/${imageMetadata.height}`
                 : "1/1",
             }}
           >
-            <div className="flex flex-col items-center gap-2">
-              <div className="size-10 animate-pulse rounded-lg bg-white/6" />
-              <span className="text-[10px] text-[#4a5a62]">Loading...</span>
-            </div>
+            <FileImage className="size-10 text-[#3a4a52]" />
           </div>
-        )}
+        </>
       </div>
 
       {/* Info bar below the image -- matches video/PDF style */}
@@ -94,10 +97,7 @@ export const ImageCard = memo(function ImageCard({
           </p>
         </div>
 
-        <FileActionButtons
-          onExpand={handleExpand}
-          downloadUrl={file.downloadUrl}
-        />
+        <FileActionButtons onExpand={handleExpand} downloadUrl={downloadHref} />
       </div>
     </div>
   )

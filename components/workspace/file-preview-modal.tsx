@@ -8,10 +8,12 @@ import "yet-another-react-lightbox/styles.css"
 
 import { Button } from "@/components/ui/button"
 import { formatBytes, formatFileDate } from "@/lib/format-utils"
+import { buildProjectImageUrl } from "@/lib/project-image-url"
 
 type PreviewKind = "pdf" | "image" | "video" | "audio" | "other"
 
 type PreviewFile = {
+  path: string
   name: string
   size: number
   modifiedAt: string | null
@@ -22,12 +24,14 @@ type PreviewFile = {
 
 type FilePreviewModalProps = {
   open: boolean
+  projectId: string
   file: PreviewFile | null
   onOpenChange: (open: boolean) => void
 }
 
 export function FilePreviewModal({
   open,
+  projectId,
   file,
   onOpenChange,
 }: FilePreviewModalProps) {
@@ -35,7 +39,17 @@ export function FilePreviewModal({
 
   if (!open || !file) return null
 
-  if (canShowImage && file.inlineUrl) {
+  const imagePreviewSrc = buildProjectImageUrl(projectId, file.path, {
+    width: 1600,
+    quality: 84,
+    version: file.modifiedAt,
+  })
+  const imageDownloadHref = buildProjectImageUrl(projectId, file.path, {
+    version: file.modifiedAt,
+    download: true,
+  })
+
+  if (file.kind === "image") {
     return (
       <Lightbox
         open={open}
@@ -46,7 +60,7 @@ export function FilePreviewModal({
         styles={{
           container: { backgroundColor: "rgba(8, 12, 16, 0.9)" },
         }}
-        slides={[{ src: file.inlineUrl, alt: file.name }]}
+        slides={[{ src: imagePreviewSrc, alt: file.name }]}
         render={{
           buttonPrev: () => null,
           buttonNext: () => null,
@@ -55,8 +69,9 @@ export function FilePreviewModal({
               {/* Image — centered, max size constrained */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={file.inlineUrl!}
+                src={imagePreviewSrc}
                 alt={file.name}
+                decoding="async"
                 className="max-h-[calc(min(88svh,980px)-100px)] max-w-full rounded-xl object-contain"
               />
 
@@ -71,17 +86,15 @@ export function FilePreviewModal({
                   </p>
                 </div>
 
-                {file.downloadUrl && (
-                  <a href={file.downloadUrl} target="_blank" rel="noreferrer">
-                    <Button
-                      type="button"
-                      className="rounded-lg border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
-                    >
-                      <Download className="size-4" />
-                      Download
-                    </Button>
-                  </a>
-                )}
+                <a href={imageDownloadHref} target="_blank" rel="noreferrer">
+                  <Button
+                    type="button"
+                    className="rounded-lg border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
+                  >
+                    <Download className="size-4" />
+                    Download
+                  </Button>
+                </a>
               </div>
             </div>
           ),
