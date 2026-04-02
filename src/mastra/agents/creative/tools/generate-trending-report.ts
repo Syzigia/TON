@@ -5,6 +5,7 @@ import {
   visualInspirationAgent,
   industryShowcaseAgent,
   creativeDirectionsAgent,
+  exa,
 } from "../../../workflows/trending-research/agent"
 import { writerAgent } from "../../../workflows/trending-research-report/agent"
 import { generatePdfTool } from "../../../tools/generate-pdf"
@@ -18,6 +19,7 @@ interface ImageData {
   photographer: string
   photographerUrl: string
   color: string
+  source: "unsplash" | "exa"
 }
 
 interface ImageForPdf {
@@ -28,6 +30,119 @@ interface ImageForPdf {
   photographerUrl: string
   color: string
   placement: string
+  source: "unsplash" | "exa"
+}
+
+/**
+ * Search Exa for images related to the topic.
+ * Returns image URLs from result.image and extras.imageLinks.
+ */
+async function searchExaImages(
+  topic: string,
+  projectType?: string,
+  industry?: string
+): Promise<ImageData[]> {
+  try {
+    // Build 2-3 focused search queries for images
+    const queries: string[] = []
+    const base = `${topic} ${projectType || ""} ${industry || ""}`.trim()
+    queries.push(`${base} design examples`)
+    queries.push(`${base} branding inspiration`)
+    if (industry) queries.push(`${industry} design portfolio`)
+
+    console.log(
+      `[trending-report] Exa image queries: ${JSON.stringify(queries.slice(0, 3))}`
+    )
+
+    const results = await Promise.all(
+      queries.slice(0, 3).map((q) =>
+        exa
+          .search(q, {
+            numResults: 4,
+            contents: {
+              text: { maxCharacters: 100 },
+              extras: { imageLinks: 3 },
+            },
+          })
+          .catch((err) => {
+            console.warn(
+              `[trending-report] Exa image search failed for "${q}":`,
+              err.message
+            )
+            return { results: [] as any[] }
+          })
+      )
+    )
+
+    const images: ImageData[] = []
+    const seenUrls = new Set<string>()
+
+    for (const response of results) {
+      for (const result of response.results) {
+        // Collect the representative image of the page
+        if (result.image && !seenUrls.has(result.image)) {
+          seenUrls.add(result.image)
+          images.push({
+            id: `exa-${seenUrls.size}`,
+            url: result.image,
+            description: result.title ?? null,
+            altDescription: null,
+            photographer: new URL(result.url).hostname.replace("www.", ""),
+            photographerUrl: result.url,
+            color: "#000000",
+            source: "exa",
+          })
+        }
+
+        // Collect image links extracted from the page content
+        const imageLinks = (result as any).extras?.imageLinks ?? []
+        for (const imgUrl of imageLinks) {
+          if (imgUrl && !seenUrls.has(imgUrl) && isValidImageUrl(imgUrl)) {
+            seenUrls.add(imgUrl)
+            images.push({
+              id: `exa-link-${seenUrls.size}`,
+              url: imgUrl,
+              description: result.title ?? null,
+              altDescription: null,
+              photographer: new URL(result.url).hostname.replace("www.", ""),
+              photographerUrl: result.url,
+              color: "#000000",
+              source: "exa",
+            })
+          }
+        }
+      }
+    }
+
+    console.log(`[trending-report] Exa found ${images.length} unique images`)
+    return images
+  } catch (error) {
+    console.error("[trending-report] Exa image search error:", error)
+    return []
+  }
+}
+
+/**
+ * Validate that a URL looks like a usable image (not SVG, not tiny icon, not data URI).
+ */
+function isValidImageUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    const path = parsed.pathname.toLowerCase()
+    // Reject SVGs (PDFKit can't handle them), data URIs, and common icon patterns
+    if (
+      path.endsWith(".svg") ||
+      path.endsWith(".ico") ||
+      path.endsWith(".webp")
+    )
+      return false
+    if (url.startsWith("data:")) return false
+    // Reject very small images (likely icons/favicons) based on URL hints
+    if (/favicon|icon|logo.*16|logo.*32|sprite/i.test(url)) return false
+    return true
+  } catch {
+    return false
+  }
 }
 
 export const generateTrendingReportTool = createTool({
@@ -95,11 +210,16 @@ Returns the report content and PDF file path.`,
         .filter(Boolean)
         .join(", ")
 
-      // Step 1: Run all 4 inspiration agents in parallel
-      const [projectsResult, visualResult, industryResult, directionsResult] =
-        await Promise.all([
-          projectExamplesAgent.generate(
-            `Busca proyectos de diseño inspiradores sobre "${topic}". ${projectType ? `Enfócate en ${projectType}.` : ""} ${industry ? `Prioriza ejemplos del sector ${industry}.` : ""}
+      // Step 1: Run all 4 inspiration agents in parallel + Exa image search
+      const [
+        projectsResult,
+        visualResult,
+        industryResult,
+        directionsResult,
+        exaImages,
+      ] = await Promise.all([
+        projectExamplesAgent.generate(
+          `Busca proyectos de diseño inspiradores sobre "${topic}". ${projectType ? `Enfócate en ${projectType}.` : ""} ${industry ? `Prioriza ejemplos del sector ${industry}.` : ""}
           
 Busca en: Behance, Dribbble, Awwwards, portfolios de diseñadores.
 
@@ -110,9 +230,9 @@ Presenta:
 - Enlaces o referencias cuando estén disponibles
 
 Escribe de forma conversacional y entusiasta, como si compartieras hallazgos emocionantes con un colega diseñador.`
-          ),
-          visualInspirationAgent.generate(
-            `Descubre tendencias visuales actuales para "${topic}". ${projectType ? `Aplica a ${projectType}.` : ""} ${targetAudience ? `Considera que la audiencia es ${targetAudience}.` : ""}
+        ),
+        visualInspirationAgent.generate(
+          `Descubre tendencias visuales actuales para "${topic}". ${projectType ? `Aplica a ${projectType}.` : ""} ${targetAudience ? `Considera que la audiencia es ${targetAudience}.` : ""}
           
 Busca:
 - Paletas de colores que están funcionando ahora
@@ -121,9 +241,9 @@ Busca:
 - Elementos de UI que captan atención
 
 Describe los elementos visuales de forma evocadora, ayudando al diseñador a visualizar las posibilidades. Sé específico pero inspirador.`
-          ),
-          industryShowcaseAgent.generate(
-            `Investiga ejemplos del sector sobre "${topic}". ${industry ? `Enfócate específicamente en la industria ${industry}.` : "Identifica la industria más relevante y busca ejemplos de esa área."} ${goals ? `Prioriza casos que lograron ${goals}.` : ""}
+        ),
+        industryShowcaseAgent.generate(
+          `Investiga ejemplos del sector sobre "${topic}". ${industry ? `Enfócate específicamente en la industria ${industry}.` : "Identifica la industria más relevante y busca ejemplos de esa área."} ${goals ? `Prioriza casos que lograron ${goals}.` : ""}
           
 Busca:
 - Rediseños exitosos con métricas si están disponibles
@@ -132,9 +252,9 @@ Busca:
 - Convenciones de la industria (cuáles seguir, cuáles romper)
 
 Proporciona insights accionables específicos del sector.`
-          ),
-          creativeDirectionsAgent.generate(
-            `Propón 3-4 direcciones creativas distintas para "${topic}". ${projectType ? `Considerando que es un ${projectType}.` : ""} ${industry ? `Para el sector ${industry}.` : ""} ${goals ? `Que ayuden a lograr: ${goals}.` : ""}
+        ),
+        creativeDirectionsAgent.generate(
+          `Propón 3-4 direcciones creativas distintas para "${topic}". ${projectType ? `Considerando que es un ${projectType}.` : ""} ${industry ? `Para el sector ${industry}.` : ""} ${goals ? `Que ayuden a lograr: ${goals}.` : ""}
           
 Para cada dirección:
 - Describe el concepto y la estrategia detrás
@@ -143,66 +263,103 @@ Para cada dirección:
 - Ejemplos de referencia si existen
 
 Sé audaz y creativo. Presenta opciones que el diseñador no haya considerado. Ayúdale a ver el problema desde ángulos diferentes.`
-          ),
-        ])
+        ),
+        // Exa image search runs in parallel with the agents
+        searchExaImages(topic, projectType, industry),
+      ])
 
-      // Step 2: Search for inspiration images
-      let availableImages: ImageData[] = []
+      // Step 2: Build image pool — Exa images (already fetched) + Unsplash as supplement
+      let availableImages: ImageData[] = [...exaImages]
 
       if (searchUnsplashImagesTool?.execute) {
-        // Build short English queries — Unsplash does AND matching, so long queries return few results
-        // Strategy: run multiple short queries (max 2-3 words each) and merge results
-        const queries: string[] = []
-        const topicLower = topic.toLowerCase()
-        const allContext = `${topic} ${projectType || ""} ${industry || ""}`.toLowerCase()
+        // Use the LLM to generate contextual search queries based on the research
+        // instead of the old static regex mapping
+        let unsplashQueries: string[] = []
 
-        if (/logo|marca|brand|isotipo|logotipo/.test(allContext)) queries.push("logo design")
-        if (/mecáni|mechanic|taller|carro|vehicul|automotri|automotive/.test(allContext)) queries.push("car mechanic", "automotive workshop")
-        if (/domicilio|home service|móvil|movil/.test(allContext)) queries.push("mobile service")
-        if (/comida|food|restauran/.test(allContext)) queries.push("restaurant food")
-        if (/salud|health|médico|medical/.test(allContext)) queries.push("healthcare")
-        if (/moda|fashion|ropa|clothing/.test(allContext)) queries.push("fashion design")
-        if (/tecnolog|tech|software/.test(allContext)) queries.push("technology")
-        if (/web|landing|sitio/.test(allContext)) queries.push("website design")
-        if (/app\b/.test(allContext)) queries.push("mobile app")
-        if (/packaging|empaque/.test(allContext)) queries.push("packaging design")
-        if (queries.length === 0) queries.push("design inspiration", "branding")
+        try {
+          const queryGenResult = await writerAgent.generate(
+            `Based on this design research context, generate exactly 3 short English image search queries (2-3 words each) for finding relevant stock photos on Unsplash.
+
+Topic: ${topic}
+${projectType ? `Project type: ${projectType}` : ""}
+${industry ? `Industry: ${industry}` : ""}
+
+Research summary (use this to make queries specific):
+- ${projectsResult.text.slice(0, 200)}
+- ${visualResult.text.slice(0, 200)}
+
+Rules:
+- Each query must be 2-3 words maximum
+- Focus on visual/photographic subjects, not abstract concepts
+- Make them specific to THIS project, not generic
+- Respond ONLY with a JSON array of strings, nothing else
+
+Example response: ["organic coffee shop", "artisan bakery interior", "minimalist cafe branding"]`
+          )
+
+          const match = queryGenResult.text.match(/\[[\s\S]*?\]/)
+          if (match) {
+            const parsed = JSON.parse(match[0])
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              unsplashQueries = parsed.slice(0, 3).map(String)
+            }
+          }
+        } catch (e) {
+          console.warn(
+            "[trending-report] LLM query generation failed, using topic fallback:",
+            e
+          )
+        }
+
+        // Fallback: use the topic itself if LLM failed
+        if (unsplashQueries.length === 0) {
+          // Extract key English-friendly words from the topic
+          unsplashQueries = [topic.split(" ").slice(0, 3).join(" ")]
+          if (industry) unsplashQueries.push(industry)
+          if (projectType) unsplashQueries.push(projectType)
+        }
 
         const orientation = projectType?.toLowerCase().includes("mobile")
           ? ("portrait" as const)
           : ("landscape" as const)
 
-        // Run up to 3 queries in parallel, 4 images each, to get variety
-        const searchQueries = queries.slice(0, 3)
-        console.log(`[trending-report] Unsplash queries: ${JSON.stringify(searchQueries)}`)
+        // Random page offset so we don't always get the same top results
+        const randomPage = Math.floor(Math.random() * 5) + 1
+
+        console.log(
+          `[trending-report] Unsplash queries: ${JSON.stringify(unsplashQueries)}, page=${randomPage}`
+        )
 
         const searchResults = await Promise.all(
-          searchQueries.map((q) =>
+          unsplashQueries.map((q) =>
             searchUnsplashImagesTool.execute!(
-              { query: q, perPage: 4, orientation },
+              { query: q, perPage: 4, orientation, page: randomPage },
               context
             )
           )
         )
 
-        // Merge results, deduplicating by id
-        const seenIds = new Set<string>()
+        // Merge Unsplash results, deduplicating
+        const seenIds = new Set<string>(availableImages.map((img) => img.id))
+        const seenUrls = new Set<string>(availableImages.map((img) => img.url))
         for (const result of searchResults) {
-          if (
-            "success" in result &&
-            result.success &&
-            "images" in result
-          ) {
+          if ("success" in result && result.success && "images" in result) {
             for (const img of result.images) {
-              if (!seenIds.has(img.id)) {
+              if (!seenIds.has(img.id) && !seenUrls.has(img.url)) {
                 seenIds.add(img.id)
-                availableImages.push(img)
+                seenUrls.add(img.url)
+                availableImages.push({
+                  ...img,
+                  source: "unsplash",
+                })
               }
             }
           }
         }
 
-        console.log(`[trending-report] Total unique images from Unsplash: ${availableImages.length}`)
+        console.log(
+          `[trending-report] Total images: ${availableImages.length} (Exa: ${exaImages.length}, Unsplash: ${availableImages.length - exaImages.length})`
+        )
       }
 
       // Step 3: Generate written content using writerAgent with inspiration focus
@@ -275,8 +432,15 @@ Responde ÚNICAMENTE con JSON válido:
 
       // Fallback: if writer failed to produce structured content, build sections from raw research
       if (subtitles.length === 0 || contents.length === 0) {
-        console.warn("[trending-report] Writer produced no structured content — using raw research as fallback")
-        subtitles = ["Proyectos Inspiradores", "Tendencias Visuales", "Ejemplos del Sector", "Direcciones Creativas"]
+        console.warn(
+          "[trending-report] Writer produced no structured content — using raw research as fallback"
+        )
+        subtitles = [
+          "Proyectos Inspiradores",
+          "Tendencias Visuales",
+          "Ejemplos del Sector",
+          "Direcciones Creativas",
+        ]
         contents = [
           projectsResult.text.slice(0, 800),
           visualResult.text.slice(0, 800),
@@ -285,21 +449,37 @@ Responde ÚNICAMENTE con JSON válido:
         ]
       }
 
-      console.log(`[trending-report] Available images: ${availableImages.length}`)
+      console.log(
+        `[trending-report] Available images: ${availableImages.length}`
+      )
 
-      // Step 4: Prepare images for PDF — use available images directly
+      // Step 4: Prepare images for PDF — prioritize Exa images (contextual), then Unsplash (stock)
+      // Flexible target: minimum 4, up to 10 depending on availability
+      const maxImages = Math.min(availableImages.length, 10)
       const imagesForPdf: ImageForPdf[] = availableImages
-        .slice(0, 6)
-        .map((imgData: ImageData) => ({
-          id: imgData.id,
-          // Force PNG format — PDFKit has known issues with CMYK and progressive JPEGs
-          url: imgData.url + (imgData.url.includes("?") ? "&" : "?") + "fm=png&w=800",
-          caption: imgData.description || imgData.altDescription || "",
-          photographer: imgData.photographer,
-          photographerUrl: imgData.photographerUrl,
-          color: imgData.color,
-          placement: "",
-        }))
+        .slice(0, maxImages)
+        .map((imgData: ImageData) => {
+          // Only apply Unsplash format params to Unsplash URLs
+          const isUnsplash =
+            imgData.source === "unsplash" ||
+            imgData.url.includes("unsplash.com")
+          const url = isUnsplash
+            ? imgData.url +
+              (imgData.url.includes("?") ? "&" : "?") +
+              "fm=png&w=800"
+            : imgData.url
+
+          return {
+            id: imgData.id,
+            url,
+            caption: imgData.description || imgData.altDescription || "",
+            photographer: imgData.photographer,
+            photographerUrl: imgData.photographerUrl,
+            color: imgData.color,
+            placement: "",
+            source: imgData.source,
+          }
+        })
 
       console.log(`[trending-report] Images for PDF: ${imagesForPdf.length}`)
       if (imagesForPdf.length > 0) {

@@ -37,6 +37,13 @@ export const searchUnsplashImagesTool = createTool({
       .enum(["landscape", "portrait", "squarish"])
       .optional()
       .describe("Image orientation filter"),
+    page: z
+      .number()
+      .optional()
+      .default(1)
+      .describe(
+        "Page number for pagination (1-based). Use random values to get varied results"
+      ),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -53,7 +60,7 @@ export const searchUnsplashImagesTool = createTool({
     ),
     error: z.string().optional(),
   }),
-  execute: async ({ query, perPage = 10, orientation }) => {
+  execute: async ({ query, perPage = 10, orientation, page = 1 }) => {
     try {
       const apiKey = process.env.UNSPLASH_API_KEY
 
@@ -70,6 +77,7 @@ export const searchUnsplashImagesTool = createTool({
         query,
         per_page: Math.min(perPage, 30).toString(),
         client_id: apiKey,
+        page: Math.max(1, Math.min(page, 50)).toString(),
       })
 
       if (orientation) {
