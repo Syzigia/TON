@@ -22,7 +22,13 @@ export type ChatRecord = {
 
 // ── Project files ──────────────────────────────────────────────────────────
 
-export type ProjectFileKind = "pdf" | "image" | "video" | "audio" | "other"
+export type ProjectFileKind =
+  | "pdf"
+  | "image"
+  | "video"
+  | "audio"
+  | "text"
+  | "other"
 
 export type ProjectFileRecord = {
   path: string

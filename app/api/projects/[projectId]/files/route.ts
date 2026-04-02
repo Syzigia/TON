@@ -15,7 +15,7 @@ import {
 
 type Params = { params: Promise<{ projectId: string }> }
 
-type ProjectFileKind = "pdf" | "image" | "video" | "audio" | "other"
+type ProjectFileKind = "pdf" | "image" | "video" | "audio" | "text" | "other"
 
 type ProjectFileItem = {
   path: string
@@ -90,6 +90,10 @@ function detectFileKind(fileName: string, mimeType: string): ProjectFileKind {
   }
   if (AUDIO_EXTENSIONS.has(ext) || mime.startsWith("audio/")) {
     return "audio"
+  }
+
+  if (ext === ".txt" || mime === "text/plain") {
+    return "text"
   }
 
   return "other"
@@ -306,7 +310,8 @@ function sortFiles(files: ProjectFileItem[]): ProjectFileItem[] {
     image: 1,
     pdf: 2,
     audio: 3,
-    other: 4,
+    text: 4,
+    other: 5,
   }
 
   return [...files].sort((left, right) => {

@@ -46,9 +46,16 @@ export const ImageCard = memo(function ImageCard({
   })
   const resolvedWidth = file.imageWidth ?? imageMetadata?.width
   const resolvedHeight = file.imageHeight ?? imageMetadata?.height
+
+  // Clamp portrait images to a max of 3:4 so they always fill the column width
+  // without leaving empty (black) space on the sides.
+  const MIN_WIDTH_RATIO = 3 / 4 // widest portrait we allow
+  const naturalRatio =
+    resolvedWidth && resolvedHeight ? resolvedWidth / resolvedHeight : 1
+  const clampedRatio = Math.max(naturalRatio, MIN_WIDTH_RATIO)
   const resolvedAspectRatio =
     resolvedWidth && resolvedHeight
-      ? `${resolvedWidth}/${resolvedHeight}`
+      ? `${resolvedWidth * (clampedRatio / naturalRatio)}/${resolvedHeight}`
       : "1/1"
 
   return (
@@ -74,7 +81,6 @@ export const ImageCard = memo(function ImageCard({
             decoding="async"
             containerStyle={{
               aspectRatio: resolvedAspectRatio,
-              maxHeight: "420px",
             }}
             imageClassName="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
             onLoad={(event) => {
