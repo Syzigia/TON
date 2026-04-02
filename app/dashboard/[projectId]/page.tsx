@@ -7,13 +7,19 @@ import { useChat } from "@ai-sdk/react"
 import { Button } from "@/components/ui/button"
 import { ApprovalPanel } from "@/components/chat/approval-panel"
 import { FilePreviewModal } from "@/components/workspace/file-preview-modal"
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { FullscreenVideoDialog } from "@/components/workspace/fullscreen-video-dialog"
+import { FolderCard } from "@/components/workspace/folder-card"
+import { VideoCard } from "@/components/workspace/video-card"
+import { ImageCard } from "@/components/workspace/image-card"
+import { AudioCard } from "@/components/workspace/audio-card"
+import { PdfCard } from "@/components/workspace/pdf-card"
+import { OtherFileCard } from "@/components/workspace/other-file-card"
 import { cn } from "@/lib/utils"
+import {
+  formatBytes,
+  getFileTypeIcon,
+  getFileTypeLabel,
+} from "@/lib/format-utils"
 import {
   gsap,
   pulseGlow,
@@ -22,150 +28,31 @@ import {
   setupColumnParallax,
 } from "@/hooks/use-gsap-dashboard"
 import { ChatDock } from "@/components/workspace/chat-dock"
+import type {
+  ChatRecord,
+  Project,
+  ProjectFileKind,
+  ProjectFileRecord,
+  ProjectFileWithUrls,
+  ProjectFilesResponse,
+  ProjectFileUrlsResponse,
+  ChatMessagesResponse,
+  WorkspaceCardItem,
+  LoadedChatMessages,
+  PendingApproval,
+  ApprovalsResponse,
+  WorkspaceRealtimeEvent,
+  LoadProjectFilesOptions,
+} from "@/types/workspace"
 import {
   ArrowLeft,
   ChevronRight,
-  Download,
-  Expand,
-  File,
-  FileAudio,
-  FileImage,
-  FileText,
-  FileVideo,
-  Folder,
-  Pause,
-  Play,
   RefreshCw,
   Trash2,
   Upload,
-  Volume2,
-  VolumeX,
   ShieldAlert,
   X,
 } from "lucide-react"
-
-type ChatRecord = {
-  id: string
-  title: string
-  threadId: string
-  createdAt: string
-}
-
-type Project = {
-  id: string
-  name: string
-}
-
-type ProjectFileKind = "pdf" | "image" | "video" | "audio" | "other"
-
-type ProjectFileRecord = {
-  path: string
-  name: string
-  size: number
-  mimeType: string
-  kind: ProjectFileKind
-  modifiedAt: string | null
-}
-
-type ProjectFileWithUrls = ProjectFileRecord & {
-  inlineUrl: string | null
-  downloadUrl: string | null
-  urlExpiresAt: number | null
-}
-
-type ProjectFilesResponse = {
-  files?: ProjectFileRecord[]
-}
-
-type ProjectFileUrlRecord = {
-  path: string
-  inlineUrl: string
-  downloadUrl: string
-  expiresInSeconds: number
-  mimeType: string
-}
-
-type ProjectFileUrlsResponse = {
-  urls?: ProjectFileUrlRecord[]
-}
-
-type StoredMessage = {
-  id: string
-  role: "assistant" | "user" | "system"
-  parts?: Array<{
-    type: string
-    text?: string
-    [key: string]: unknown
-  }>
-  content?: {
-    parts?: Array<{
-      type: string
-      text?: string
-    }>
-    content?: Array<{
-      type: string
-      text?: string
-    }>
-  }
-}
-
-type ChatMessagesResponse = {
-  messages?: StoredMessage[]
-}
-
-type WorkspaceCardItem =
-  | {
-      type: "folder"
-      key: string
-      label: string
-      count: number
-    }
-  | {
-      type: "file"
-      file: ProjectFileWithUrls
-    }
-
-type LoadedChatMessages = {
-  ok: boolean
-  messages: UIMessage[]
-}
-
-type PendingApproval = {
-  id: string
-  chatId: string
-  runId: string
-  toolCallId: string
-  toolName: string
-  riskLevel: string
-  policyAction: string
-  status: string
-  createdAt: string
-  expiresAt: string
-}
-
-type ApprovalsResponse = {
-  pending?: PendingApproval[]
-}
-
-type WorkspaceRealtimeEvent = {
-  id: number
-  eventType: "files_added" | "files_moved" | "folder_created" | "files_updated"
-  payload?: {
-    paths?: string[]
-    folders?: string[]
-    source?: string
-    [key: string]: unknown
-  }
-  createdAt?: string
-}
-
-type LoadProjectFilesOptions = {
-  autoSelectNew?: boolean
-  eventPaths?: string[]
-  eventFolders?: string[]
-  eventType?: WorkspaceRealtimeEvent["eventType"]
-  background?: boolean
-}
 
 const URL_EXPIRY_GUARD_MS = 25_000
 
@@ -176,39 +63,6 @@ function stripSelectedFileContext(text: string): string {
   return text.slice(0, index).trimEnd()
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes <= 0) return "0 B"
-  const units = ["B", "KB", "MB", "GB", "TB"]
-  const exponent = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-    units.length - 1
-  )
-  const value = bytes / 1024 ** exponent
-  return `${value.toFixed(value >= 10 || exponent === 0 ? 0 : 1)} ${units[exponent]}`
-}
-
-function formatDuration(seconds: number | null | undefined): string {
-  if (!seconds || !Number.isFinite(seconds)) return "--:--"
-
-  const total = Math.max(0, Math.round(seconds))
-  const mins = Math.floor(total / 60)
-  const secs = total % 60
-  return `${mins}:${secs.toString().padStart(2, "0")}`
-}
-
-function formatFileDate(isoDate: string | null): string {
-  if (!isoDate) return "Sin fecha"
-
-  const parsed = new Date(isoDate)
-  if (Number.isNaN(parsed.getTime())) return "Sin fecha"
-
-  return parsed.toLocaleDateString("es-MX", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
-
 function makeTitleFromMessage(text: string): string {
   const normalized = text.replace(/\s+/g, " ").trim()
   const maxLength = 64
@@ -216,36 +70,6 @@ function makeTitleFromMessage(text: string): string {
   return normalized.length > maxLength
     ? `${normalized.slice(0, maxLength - 1)}…`
     : normalized
-}
-
-function getFileTypeIcon(kind: ProjectFileKind) {
-  switch (kind) {
-    case "pdf":
-      return FileText
-    case "image":
-      return FileImage
-    case "video":
-      return FileVideo
-    case "audio":
-      return FileAudio
-    default:
-      return File
-  }
-}
-
-function getFileTypeLabel(kind: ProjectFileKind): string {
-  switch (kind) {
-    case "pdf":
-      return "PDF"
-    case "image":
-      return "Imagen"
-    case "video":
-      return "Video"
-    case "audio":
-      return "Audio"
-    default:
-      return "Archivo"
-  }
 }
 
 const IMAGE_EXTENSIONS = new Set([
@@ -380,14 +204,6 @@ function getColumnWidthClass(colIdx: number, columnCount: number): string {
     return colIdx === 0 ? "w-[46%]" : "w-[54%]"
   }
   return "w-full"
-}
-
-function isToolPart(part: UIMessage["parts"][number]): boolean {
-  return part.type.startsWith("tool-") || part.type === "dynamic-tool"
-}
-
-function formatToolName(name: string): string {
-  return name.replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase())
 }
 
 /** Extract the first path segment from a file path (the root folder name). */
@@ -529,7 +345,6 @@ export default function ProjectPage() {
   const [chatExpanded, setChatExpanded] = useState(false)
   const [hasUnread, setHasUnread] = useState(false)
   const [playingAudioPath, setPlayingAudioPath] = useState<string | null>(null)
-  const [audioProgress, setAudioProgress] = useState<Record<string, number>>({})
   const [playingCardVideoPath, setPlayingCardVideoPath] = useState<
     string | null
   >(null)
@@ -539,13 +354,6 @@ export default function ProjectPage() {
   const [imageMetadata, setImageMetadata] = useState<
     Record<string, { width: number; height: number }>
   >({})
-  const [videoPlayerState, setVideoPlayerState] = useState({
-    duration: 0,
-    currentTime: 0,
-    isPlaying: false,
-    volume: 1,
-    muted: false,
-  })
 
   // Column River layout: responsive column count
   const [columnCount, setColumnCount] = useState(3)
@@ -585,7 +393,6 @@ export default function ProjectPage() {
 
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({})
   const cardVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({})
-  const fullscreenVideoRef = useRef<HTMLVideoElement>(null)
 
   const filesByPathRef = useRef<Map<string, ProjectFileWithUrls>>(new Map())
   const inFlightUrlPathsRef = useRef<Set<string>>(new Set())
@@ -1589,46 +1396,6 @@ export default function ProjectPage() {
     })
   }, [activeChat, messages])
 
-  useEffect(() => {
-    const videoElement = fullscreenVideoRef.current
-    if (!videoElement || !videoFullscreenPath) {
-      return
-    }
-
-    const sync = () => {
-      setVideoPlayerState({
-        duration: Number.isFinite(videoElement.duration)
-          ? videoElement.duration
-          : 0,
-        currentTime: videoElement.currentTime,
-        isPlaying: !videoElement.paused,
-        volume: videoElement.volume,
-        muted: videoElement.muted,
-      })
-    }
-
-    sync()
-    const eventNames = [
-      "timeupdate",
-      "loadedmetadata",
-      "play",
-      "pause",
-      "volumechange",
-    ] as const
-
-    for (const eventName of eventNames) {
-      videoElement.addEventListener(eventName, sync)
-    }
-
-    void videoElement.play().catch(() => undefined)
-
-    return () => {
-      for (const eventName of eventNames) {
-        videoElement.removeEventListener(eventName, sync)
-      }
-    }
-  }, [videoFullscreenPath])
-
   async function renameChat(chatId: string, title: string) {
     const nextTitle = title.trim()
     if (!nextTitle) return
@@ -1971,14 +1738,6 @@ export default function ProjectPage() {
     setVideoFullscreenPath(file.path)
   }
 
-  function handleAudioSeek(path: string, time: number) {
-    const target = audioRefs.current[path]
-    if (target) {
-      target.currentTime = time
-      setAudioProgress((prev) => ({ ...prev, [path]: time }))
-    }
-  }
-
   async function toggleAudioPlayback(file: ProjectFileWithUrls) {
     await ensureFileUrls([file.path])
 
@@ -2044,38 +1803,55 @@ export default function ProjectPage() {
     })
   }
 
-  function toggleFullscreenVideoPlayback() {
-    const videoElement = fullscreenVideoRef.current
-    if (!videoElement) return
+  // ── Callbacks for extracted card components ──────────────────────────────
 
-    if (videoElement.paused) {
-      void videoElement.play().catch(() => undefined)
-      return
-    }
+  const handleVideoPlayStateChange = useCallback(
+    (path: string, playing: boolean) => {
+      setPlayingCardVideoPath(
+        playing ? path : (prev) => (prev === path ? null : prev)
+      )
+    },
+    []
+  )
 
-    videoElement.pause()
-  }
+  const handleAudioPlayStateChange = useCallback(
+    (path: string, playing: boolean) => {
+      setPlayingAudioPath(
+        playing ? path : (prev) => (prev === path ? null : prev)
+      )
+    },
+    []
+  )
 
-  function handleFullscreenSeek(seconds: number) {
-    const videoElement = fullscreenVideoRef.current
-    if (!videoElement) return
-    videoElement.currentTime = seconds
-  }
+  const setCardVideoRef = useCallback(
+    (path: string, el: HTMLVideoElement | null) => {
+      if (el) {
+        cardVideoRefs.current[path] = el
+      } else {
+        delete cardVideoRefs.current[path]
+      }
+    },
+    []
+  )
 
-  function handleFullscreenVolume(volume: number) {
-    const videoElement = fullscreenVideoRef.current
-    if (!videoElement) return
+  const setAudioRef = useCallback(
+    (path: string, el: HTMLAudioElement | null) => {
+      if (el) {
+        audioRefs.current[path] = el
+      } else {
+        delete audioRefs.current[path]
+      }
+    },
+    []
+  )
 
-    const clamped = Math.max(0, Math.min(1, volume))
-    videoElement.volume = clamped
-    videoElement.muted = clamped === 0
-  }
+  const handleNavigateToFolder = useCallback((folderKey: string) => {
+    setActiveWorkspacePath(folderKey)
+  }, [])
 
-  function toggleFullscreenMute() {
-    const videoElement = fullscreenVideoRef.current
-    if (!videoElement) return
-    videoElement.muted = !videoElement.muted
-  }
+  const handleCloseFullscreenVideo = useCallback(() => {
+    setVideoFullscreenPath(null)
+  }, [])
 
   if (!project) {
     return (
@@ -2311,7 +2087,7 @@ export default function ProjectPage() {
 
           <section
             ref={scrollContainerRef}
-            className="relative min-h-0 w-full flex-1 overflow-y-auto pb-[72px]"
+            className="relative min-h-0 w-full flex-1 overflow-y-auto pb-[110px]"
           >
             {filesLoading ? (
               /* ── Skeleton: Column River placeholder ── */
@@ -2363,53 +2139,22 @@ export default function ProjectPage() {
                   >
                     {colItems.map((item) => {
                       if (item.type === "folder") {
-                        const isFolderSelected = selectedFolderKeys.includes(
-                          item.key
-                        )
                         return (
-                          <article
+                          <FolderCard
                             key={`folder-${item.key}`}
-                            onClick={(event: React.MouseEvent<HTMLElement>) => {
-                              toggleFolderSelection(item.key, event)
-                            }}
-                            onDoubleClick={(
-                              event: React.MouseEvent<HTMLElement>
-                            ) => {
-                              event.stopPropagation()
-                              setActiveWorkspacePath(item.key)
-                            }}
-                            onMouseEnter={(e) =>
-                              hoverLiftEnter(e.currentTarget)
-                            }
-                            onMouseLeave={(e) =>
-                              hoverLiftLeave(e.currentTarget)
-                            }
-                            data-workspace-card="true"
-                            data-card-key={`folder-${item.key}`}
-                            className={cn(
-                              "group flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-white/12 bg-[#1e2529] px-4 py-8 shadow-[0_18px_36px_rgba(0,0,0,0.34)]",
-                              isFolderSelected &&
-                                "border-[#01aa99]/65 ring-1 ring-[#01aa99]/30"
-                            )}
-                          >
-                            <div className="grid size-14 place-items-center rounded-2xl border border-[#028e80] bg-[#01aa99]">
-                              <Folder className="size-7 text-[#07332f]" />
-                            </div>
-                            <p className="mt-3 truncate text-sm font-semibold text-[#dce7eb] sm:text-base">
-                              {item.label}
-                            </p>
-                            <p className="mt-1 text-xs text-[#839198]">
-                              {item.count} archivos
-                            </p>
-                          </article>
+                            folderKey={item.key}
+                            label={item.label}
+                            count={item.count}
+                            isSelected={selectedFolderKeys.includes(item.key)}
+                            onToggleSelection={toggleFolderSelection}
+                            onNavigate={handleNavigateToFolder}
+                          />
                         )
                       }
 
                       const file = item.file
                       const isSelected = selectedFilePaths.includes(file.path)
                       const FileTypeIcon = getFileTypeIcon(file.kind)
-                      const fileDuration = mediaDurations[file.path]
-                      const fileImageMeta = imageMetadata[file.path]
 
                       return (
                         <article
@@ -2446,417 +2191,40 @@ export default function ProjectPage() {
                           </div>
 
                           {file.kind === "video" ? (
-                            <>
-                              <div
-                                className="relative w-full overflow-hidden bg-black/30"
-                                style={{ aspectRatio: "16/9" }}
-                              >
-                                {file.inlineUrl ? (
-                                  <video
-                                    ref={(element) => {
-                                      cardVideoRefs.current[file.path] = element
-                                    }}
-                                    src={file.inlineUrl}
-                                    className="h-full w-full object-cover"
-                                    playsInline
-                                    preload="metadata"
-                                    onLoadedMetadata={(event) =>
-                                      registerDuration(
-                                        file.path,
-                                        event.currentTarget.duration
-                                      )
-                                    }
-                                    onPlay={() =>
-                                      setPlayingCardVideoPath(file.path)
-                                    }
-                                    onPause={() =>
-                                      setPlayingCardVideoPath((prev) =>
-                                        prev === file.path ? null : prev
-                                      )
-                                    }
-                                  />
-                                ) : (
-                                  <div className="flex h-full items-center justify-center text-[#6f8088]">
-                                    Preview no disponible
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="bg-gradient-to-t from-black/75 to-transparent p-3">
-                                <p className="truncate text-sm font-semibold text-[#edf6f8]">
-                                  {file.name}
-                                </p>
-                                <div className="mt-1 flex items-center justify-between text-xs text-[#b7c7cc]">
-                                  <span>{formatBytes(file.size)}</span>
-                                  <span>{formatDuration(fileDuration)}</span>
-                                </div>
-                              </div>
-
-                              <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    void toggleCardVideoPlayback(file)
-                                  }}
-                                  className="rounded-md border border-white/20 bg-black/40 text-[#d8e8ed] hover:bg-black/60"
-                                >
-                                  {playingCardVideoPath === file.path ? (
-                                    <Pause className="size-3.5" />
-                                  ) : (
-                                    <Play className="size-3.5" />
-                                  )}
-                                </Button>
-
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    void openVideoFullscreen(file)
-                                  }}
-                                  className="rounded-md border border-white/20 bg-black/40 text-[#d8e8ed] hover:bg-black/60"
-                                >
-                                  <Expand className="size-3.5" />
-                                </Button>
-
-                                {file.downloadUrl && (
-                                  <a
-                                    href={file.downloadUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    onClick={(event) => event.stopPropagation()}
-                                  >
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon-xs"
-                                      className="rounded-md border border-white/20 bg-black/40 text-[#d8e8ed] hover:bg-black/60"
-                                    >
-                                      <Download className="size-3.5" />
-                                    </Button>
-                                  </a>
-                                )}
-                              </div>
-                            </>
+                            <VideoCard
+                              file={file}
+                              fileDuration={mediaDurations[file.path]}
+                              isPlaying={playingCardVideoPath === file.path}
+                              onTogglePlayback={toggleCardVideoPlayback}
+                              onExpandFullscreen={openVideoFullscreen}
+                              onRegisterDuration={registerDuration}
+                              onPlayStateChange={handleVideoPlayStateChange}
+                              cardVideoRef={setCardVideoRef}
+                            />
                           ) : file.kind === "image" ? (
-                            <div className="flex flex-col">
-                              {/* Image preview — natural aspect ratio, capped height */}
-                              <div className="relative max-h-[420px] w-full overflow-hidden bg-[#111417]">
-                                {file.inlineUrl ? (
-                                  <>
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
-                                      src={file.inlineUrl}
-                                      alt={file.name}
-                                      className="w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                                      style={{
-                                        aspectRatio: fileImageMeta
-                                          ? `${fileImageMeta.width}/${fileImageMeta.height}`
-                                          : "1/1",
-                                        maxHeight: "420px",
-                                      }}
-                                      onLoad={(event) =>
-                                        registerImageMetadata(
-                                          file.path,
-                                          event.currentTarget.naturalWidth,
-                                          event.currentTarget.naturalHeight
-                                        )
-                                      }
-                                      onError={(event) => {
-                                        const img = event.currentTarget
-                                        img.style.display = "none"
-                                        const fallback =
-                                          img.nextElementSibling as HTMLElement | null
-                                        if (fallback)
-                                          fallback.style.display = "flex"
-                                      }}
-                                    />
-                                    {/* Error fallback (hidden by default, shown via onError) */}
-                                    <div
-                                      className="hidden w-full items-center justify-center py-16"
-                                      aria-hidden
-                                    >
-                                      <FileImage className="size-10 text-[#3a4a52]" />
-                                    </div>
-                                  </>
-                                ) : (
-                                  /* Loading skeleton */
-                                  <div
-                                    className="flex max-h-[420px] w-full items-center justify-center"
-                                    style={{
-                                      aspectRatio: fileImageMeta
-                                        ? `${fileImageMeta.width}/${fileImageMeta.height}`
-                                        : "1/1",
-                                    }}
-                                  >
-                                    <div className="flex flex-col items-center gap-2">
-                                      <div className="size-10 animate-pulse rounded-lg bg-white/6" />
-                                      <span className="text-[10px] text-[#4a5a62]">
-                                        Cargando...
-                                      </span>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Info bar below the image — matches video/PDF style */}
-                              <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-[#171d21] p-3">
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold text-[#e6f0f3]">
-                                    {file.name}
-                                  </p>
-                                  <p className="text-xs text-[#8ca0a8]">
-                                    {formatBytes(file.size)}
-                                    {fileImageMeta
-                                      ? ` · ${fileImageMeta.width}×${fileImageMeta.height}`
-                                      : ""}
-                                  </p>
-                                </div>
-
-                                <div className="flex items-center gap-1">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    onClick={(event) => {
-                                      event.stopPropagation()
-                                      void openFilePreview(file)
-                                    }}
-                                    className="rounded-md border border-white/15 bg-black/25 text-[#c4d3d8] hover:bg-black/40"
-                                  >
-                                    <Expand className="size-3.5" />
-                                  </Button>
-
-                                  {file.downloadUrl && (
-                                    <a
-                                      href={file.downloadUrl}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      onClick={(event) =>
-                                        event.stopPropagation()
-                                      }
-                                    >
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="rounded-md border border-white/15 bg-black/25 text-[#c4d3d8] hover:bg-black/40"
-                                      >
-                                        <Download className="size-3.5" />
-                                      </Button>
-                                    </a>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
+                            <ImageCard
+                              file={file}
+                              imageMetadata={imageMetadata[file.path]}
+                              onOpenPreview={openFilePreview}
+                              onRegisterImageMetadata={registerImageMetadata}
+                            />
                           ) : file.kind === "pdf" ? (
-                            <div className="flex flex-col">
-                              <div
-                                className="relative w-full overflow-hidden bg-[#0f1317]"
-                                style={{ aspectRatio: "5/6" }}
-                              >
-                                {file.inlineUrl ? (
-                                  <iframe
-                                    src={`${file.inlineUrl}#toolbar=0&navpanes=0&scrollbar=0`}
-                                    title={file.name}
-                                    className="h-full w-full"
-                                  />
-                                ) : (
-                                  <div className="flex h-full items-center justify-center text-[#6f8088]">
-                                    Preview no disponible
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-[#171d21] p-3">
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold text-[#e6f0f3]">
-                                    {file.name}
-                                  </p>
-                                  <p className="text-xs text-[#8ca0a8]">
-                                    {formatBytes(file.size)}
-                                  </p>
-                                </div>
-
-                                <div className="flex items-center gap-1">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    onClick={(event) => {
-                                      event.stopPropagation()
-                                      void openFilePreview(file)
-                                    }}
-                                    className="rounded-md border border-white/15 bg-black/25 text-[#c4d3d8] hover:bg-black/40"
-                                  >
-                                    <Expand className="size-3.5" />
-                                  </Button>
-
-                                  {file.downloadUrl && (
-                                    <a
-                                      href={file.downloadUrl}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      onClick={(event) =>
-                                        event.stopPropagation()
-                                      }
-                                    >
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="rounded-md border border-white/15 bg-black/25 text-[#c4d3d8] hover:bg-black/40"
-                                      >
-                                        <Download className="size-3.5" />
-                                      </Button>
-                                    </a>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
+                            <PdfCard
+                              file={file}
+                              onOpenPreview={openFilePreview}
+                            />
                           ) : file.kind === "audio" ? (
-                            <div className="flex h-24 flex-col justify-center p-3">
-                              <audio
-                                ref={(element) => {
-                                  if (element) {
-                                    audioRefs.current[file.path] = element
-                                    return
-                                  }
-                                  delete audioRefs.current[file.path]
-                                }}
-                                src={file.inlineUrl ?? undefined}
-                                preload="metadata"
-                                onLoadedMetadata={(event) =>
-                                  registerDuration(
-                                    file.path,
-                                    event.currentTarget.duration
-                                  )
-                                }
-                                onTimeUpdate={(event) => {
-                                  const currentTarget =
-                                    event.currentTarget as HTMLAudioElement | null
-                                  const currentTime =
-                                    currentTarget?.currentTime ??
-                                    audioRefs.current[file.path]?.currentTime ??
-                                    0
-                                  setAudioProgress((prev) => ({
-                                    ...prev,
-                                    [file.path]: currentTime,
-                                  }))
-                                }}
-                                onPlay={() => setPlayingAudioPath(file.path)}
-                                onPause={() =>
-                                  setPlayingAudioPath((prev) =>
-                                    prev === file.path ? null : prev
-                                  )
-                                }
-                                onEnded={() =>
-                                  setPlayingAudioPath((prev) =>
-                                    prev === file.path ? null : prev
-                                  )
-                                }
-                              />
-
-                              <div className="flex items-center gap-3">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    void toggleAudioPlayback(file)
-                                  }}
-                                  className="btn-teal-glow shrink-0 rounded-full border border-white/15 bg-[#01aa99]/15 text-[#01aa99] hover:bg-[#01aa99]/30 hover:text-white"
-                                >
-                                  {playingAudioPath === file.path ? (
-                                    <Pause className="size-4" />
-                                  ) : (
-                                    <Play className="size-4" />
-                                  )}
-                                </Button>
-
-                                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <p className="truncate text-sm font-semibold text-[#e6f0f3]">
-                                      {file.name}
-                                    </p>
-                                    {file.downloadUrl && (
-                                      <a
-                                        href={file.downloadUrl}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        onClick={(event) =>
-                                          event.stopPropagation()
-                                        }
-                                      >
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon-xs"
-                                          className="shrink-0 rounded-md text-[#8ca0a8] hover:bg-black/25 hover:text-[#c4d3d8]"
-                                        >
-                                          <Download className="size-3.5" />
-                                        </Button>
-                                      </a>
-                                    )}
-                                  </div>
-
-                                  <div className="flex items-center gap-2 text-xs font-medium text-[#8ca0a8]">
-                                    <span className="w-10 tabular-nums">
-                                      {formatDuration(
-                                        audioProgress[file.path] || 0
-                                      )}
-                                    </span>
-                                    <input
-                                      type="range"
-                                      min={0}
-                                      max={fileDuration || 100}
-                                      value={audioProgress[file.path] || 0}
-                                      step="any"
-                                      onClick={(e) => e.stopPropagation()}
-                                      onChange={(e) => {
-                                        e.stopPropagation()
-                                        handleAudioSeek(
-                                          file.path,
-                                          Number(e.target.value)
-                                        )
-                                      }}
-                                      className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-black/30 accent-[#01aa99]"
-                                    />
-                                    <span className="w-10 text-right tabular-nums">
-                                      {formatDuration(fileDuration)}
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
+                            <AudioCard
+                              file={file}
+                              fileDuration={mediaDurations[file.path]}
+                              isPlaying={playingAudioPath === file.path}
+                              onTogglePlayback={toggleAudioPlayback}
+                              onRegisterDuration={registerDuration}
+                              onPlayStateChange={handleAudioPlayStateChange}
+                              audioRef={setAudioRef}
+                            />
                           ) : (
-                            <div
-                              className="flex flex-col justify-between p-3"
-                              style={{ minHeight: 120 }}
-                            >
-                              <div className="flex items-start gap-2">
-                                <div className="grid size-10 place-items-center rounded-xl border border-white/15 bg-black/20 text-[#9bb0b8]">
-                                  <File className="size-5" />
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold text-[#e6f0f3]">
-                                    {file.name}
-                                  </p>
-                                  <p className="text-xs text-[#8ca0a8]">
-                                    {formatBytes(file.size)}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="text-xs text-[#81949b]">
-                                {formatFileDate(file.modifiedAt)}
-                              </div>
-                            </div>
+                            <OtherFileCard file={file} />
                           )}
                         </article>
                       )
@@ -2902,144 +2270,11 @@ export default function ProjectPage() {
         }}
       />
 
-      <Dialog
+      <FullscreenVideoDialog
+        file={fullscreenVideoFile ?? null}
         open={Boolean(videoFullscreenPath)}
-        onOpenChange={(open) => {
-          if (!open) setVideoFullscreenPath(null)
-        }}
-      >
-        <DialogContent
-          showCloseButton={false}
-          className="max-w-[min(96vw,1280px)] rounded-2xl border-white/12 bg-[#0d1114] p-3"
-        >
-          <DialogHeader className="sr-only">
-            <DialogTitle>
-              {fullscreenVideoFile?.name ?? "Reproductor"}
-            </DialogTitle>
-          </DialogHeader>
-
-          <div className="overflow-hidden rounded-xl border border-white/12 bg-black">
-            <div className="relative aspect-video w-full bg-black">
-              {fullscreenVideoFile?.inlineUrl ? (
-                <video
-                  ref={fullscreenVideoRef}
-                  src={fullscreenVideoFile.inlineUrl}
-                  className="h-full w-full object-contain"
-                  playsInline
-                  preload="metadata"
-                />
-              ) : (
-                <div className="flex h-full items-center justify-center text-sm text-[#8ea0a8]">
-                  Cargando video...
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-3 border-t border-white/10 bg-[#11161a] px-3 py-3">
-              <div className="flex items-center justify-between gap-2">
-                <p className="truncate text-sm font-semibold text-[#dce9ee]">
-                  {fullscreenVideoFile?.name ?? "Video"}
-                </p>
-
-                <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={toggleFullscreenVideoPlayback}
-                    className="rounded-md border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
-                  >
-                    {videoPlayerState.isPlaying ? (
-                      <Pause className="size-3.5" />
-                    ) : (
-                      <Play className="size-3.5" />
-                    )}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={toggleFullscreenMute}
-                    className="rounded-md border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
-                  >
-                    {videoPlayerState.muted || videoPlayerState.volume === 0 ? (
-                      <VolumeX className="size-3.5" />
-                    ) : (
-                      <Volume2 className="size-3.5" />
-                    )}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => setVideoFullscreenPath(null)}
-                    className="rounded-md border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
-                  >
-                    <X className="size-3.5" />
-                  </Button>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="min-w-[3rem] text-xs text-[#9eb1ba]">
-                  {formatDuration(videoPlayerState.currentTime)}
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(videoPlayerState.duration, 0.001)}
-                  step={0.1}
-                  value={Math.min(
-                    videoPlayerState.currentTime,
-                    videoPlayerState.duration
-                  )}
-                  onChange={(event) =>
-                    handleFullscreenSeek(Number(event.currentTarget.value))
-                  }
-                  className="h-1 w-full cursor-pointer appearance-none rounded-full bg-white/25"
-                />
-                <span className="min-w-[3rem] text-right text-xs text-[#9eb1ba]">
-                  {formatDuration(videoPlayerState.duration)}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Volume2 className="size-4 text-[#9eb1ba]" />
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={videoPlayerState.muted ? 0 : videoPlayerState.volume}
-                  onChange={(event) =>
-                    handleFullscreenVolume(Number(event.currentTarget.value))
-                  }
-                  className="h-1 w-32 cursor-pointer appearance-none rounded-full bg-white/25"
-                />
-
-                {fullscreenVideoFile?.downloadUrl && (
-                  <a
-                    href={fullscreenVideoFile.downloadUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="ml-auto"
-                  >
-                    <Button
-                      type="button"
-                      className="rounded-lg border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
-                    >
-                      <Download className="size-4" />
-                      Descargar
-                    </Button>
-                  </a>
-                )}
-              </div>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+        onClose={handleCloseFullscreenVideo}
+      />
     </div>
   )
 }

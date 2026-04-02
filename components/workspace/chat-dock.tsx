@@ -1,11 +1,13 @@
 "use client"
 
-import { useCallback, useEffect, useRef } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef } from "react"
 import type { UIMessage } from "ai"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
+import { AgentStatusIndicator } from "@/components/ui/agent-status-indicator"
+import { formatToolName, getFileTypeLabel } from "@/lib/format-utils"
 import gsap from "gsap"
 import {
   Bot,
@@ -20,42 +22,12 @@ import {
   Wrench,
   X,
 } from "lucide-react"
-
-// ── Types (duplicated from page.tsx – future refactor: shared types file) ──
-
-type ProjectFileKind = "pdf" | "image" | "video" | "audio" | "other"
-
-type ProjectFileWithUrls = {
-  path: string
-  name: string
-  size: number
-  mimeType: string
-  kind: ProjectFileKind
-  modifiedAt: string | null
-  inlineUrl: string | null
-  downloadUrl: string | null
-  urlExpiresAt: number | null
-}
-
-type ChatRecord = {
-  id: string
-  title: string
-  threadId: string
-  createdAt: string
-}
-
-type PendingApproval = {
-  id: string
-  chatId: string
-  runId: string
-  toolCallId: string
-  toolName: string
-  riskLevel: string
-  policyAction: string
-  status: string
-  createdAt: string
-  expiresAt: string
-}
+import type {
+  AgentStatus,
+  ChatRecord,
+  PendingApproval,
+  ProjectFileWithUrls,
+} from "@/types/workspace"
 
 // ── Props ──────────────────────────────────────────────────────────────────
 
@@ -86,49 +58,50 @@ export type ChatDockProps = {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-function getFileTypeLabel(kind: ProjectFileKind): string {
-  switch (kind) {
-    case "pdf":
-      return "PDF"
-    case "image":
-      return "Imagen"
-    case "video":
-      return "Video"
-    case "audio":
-      return "Audio"
-    default:
-      return "Archivo"
-  }
-}
-
 function isToolPart(part: UIMessage["parts"][number]): boolean {
   return part.type.startsWith("tool-") || part.type === "dynamic-tool"
-}
-
-function formatToolName(name: string): string {
-  return name
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/_/g, " ")
-    .replace(/^\w/, (c) => c.toUpperCase())
 }
 
 // ── Collapsed dock height (px) ─────────────────────────────────────────────
 const DOCK_COLLAPSED_HEIGHT = 56
 
-// ── MessageBubble (moved from page.tsx) ────────────────────────────────────
+// ── MessageBubble (memoized to avoid re-render on every streaming token) ──
 
-function MessageBubble({ message }: { message: UIMessage }) {
+type MessageBubbleProps = {
+  message: UIMessage
+  isLastAssistant?: boolean
+  status?: string
+}
+
+const MessageBubble = memo(function MessageBubble({
+  message,
+  isLastAssistant,
+  status,
+}: MessageBubbleProps) {
   const toolParts = message.parts.filter((part) => isToolPart(part))
   const textParts = message.parts.filter((part) => part.type === "text")
   const isUser = message.role === "user"
+
+  const showIndicator =
+    !isUser &&
+    isLastAssistant &&
+    (status === "submitted" || status === "streaming")
 
   return (
     <div
       className={cn("flex gap-2.5", isUser ? "justify-end" : "justify-start")}
     >
       {!isUser && (
-        <div className="mt-1 grid size-7 shrink-0 place-items-center rounded-lg border border-white/10 bg-black/18">
-          <Bot className="size-3.5 text-[#8ea1a8]" />
+        <div className="relative mt-1 grid size-7 shrink-0 place-items-center rounded-lg border border-white/10 bg-black/18">
+          {showIndicator ? (
+            <AgentStatusIndicator
+              status={status as "submitted" | "streaming"}
+              size={28}
+              className="absolute inset-0"
+            />
+          ) : (
+            <Bot className="size-3.5 text-[#8ea1a8]" />
+          )}
         </div>
       )}
 
@@ -184,7 +157,7 @@ function MessageBubble({ message }: { message: UIMessage }) {
       )}
     </div>
   )
-}
+})
 
 // ── ChatDock ───────────────────────────────────────────────────────────────
 
@@ -209,42 +182,57 @@ export function ChatDock({
   hasUnread,
 }: ChatDockProps) {
   const dockRef = useRef<HTMLDivElement>(null)
-  const isAnimatingRef = useRef(false)
+
+  // Determine the last assistant message ID for the animated indicator
+  const lastAssistantId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === "assistant") return messages[i].id
+    }
+    return null
+  }, [messages])
 
   // ── GSAP expand / collapse ───────────────────────────────────────────
+  // Re-run when `expanded` toggles or when the presence of selected files
+  // changes (the context-chips row adds height to the collapsed dock).
+  const hasSelectedFiles = selectedFiles.length > 0
+
   useEffect(() => {
     const el = dockRef.current
-    if (!el || isAnimatingRef.current) return
+    if (!el) return
 
-    isAnimatingRef.current = true
+    // Kill any in-flight animation to prevent conflicts
+    gsap.killTweensOf(el)
 
     if (expanded) {
       gsap.to(el, {
         height: "min(55vh, 480px)",
         duration: 0.35,
         ease: "power3.out",
-        onComplete: () => {
-          isAnimatingRef.current = false
-        },
       })
     } else {
+      // Use a taller collapsed height when context-chips row is present
+      // so the textarea + send button are never clipped.
+      const collapsedH = hasSelectedFiles ? 100 : DOCK_COLLAPSED_HEIGHT
       gsap.to(el, {
-        height: DOCK_COLLAPSED_HEIGHT,
+        height: collapsedH,
         duration: 0.28,
         ease: "power3.inOut",
-        onComplete: () => {
-          isAnimatingRef.current = false
-        },
       })
     }
-  }, [expanded])
 
-  // ── Auto-scroll messages to bottom ───────────────────────────────────
+    return () => {
+      gsap.killTweensOf(el)
+    }
+  }, [expanded, hasSelectedFiles])
+
+  // ── Auto-scroll messages to bottom (only on new message IDs) ──────
+  const prevMessageCountRef = useRef(0)
   useEffect(() => {
-    if (expanded) {
+    if (expanded && messages.length > prevMessageCountRef.current) {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
     }
-  }, [messages, expanded, messagesEndRef])
+    prevMessageCountRef.current = messages.length
+  }, [messages.length, expanded, messagesEndRef])
 
   // ── Escape key → collapse ────────────────────────────────────────────
   useEffect(() => {
@@ -282,121 +270,134 @@ export function ChatDock({
       className="absolute right-0 bottom-0 left-0 z-30 flex flex-col overflow-hidden rounded-t-2xl border-t border-r border-l border-white/10 bg-[#121516]/95 backdrop-blur-xl"
       style={{ height: DOCK_COLLAPSED_HEIGHT }}
     >
-      {/* ── Expanded: header + tabs + messages ──────────────────────────── */}
-      {expanded && (
-        <div className="flex min-h-0 flex-1 flex-col">
-          {/* Header */}
-          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-2">
-            <div className="flex items-center gap-3">
-              <div className="grid size-7 place-items-center rounded-lg border border-[#01aa99]/30 bg-[#01aa99]/10">
-                <Bot className="size-3.5 text-[#01aa99]" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-semibold tracking-[0.22em] text-[#7a8890]">
-                  COPILOTO
-                </p>
-                <p className="truncate text-xs font-semibold text-[#dbe8ed]">
-                  {activeChat?.title ?? "Sin chat activo"}
-                </p>
-              </div>
+      {/* ── Expanded: header + tabs + messages (kept in DOM, hidden via CSS) ── */}
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col",
+          !expanded && "invisible h-0 overflow-hidden"
+        )}
+      >
+        {/* Header */}
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-2">
+          <div className="flex items-center gap-3">
+            <div className="grid size-7 place-items-center rounded-lg border border-[#01aa99]/30 bg-[#01aa99]/10">
+              <Bot className="size-3.5 text-[#01aa99]" />
             </div>
-
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onClick={onCreateChat}
-                className="rounded-md border border-white/12 bg-black/25 text-[#b3c2c8] hover:bg-black/40"
-              >
-                <Plus className="size-3.5" />
-              </Button>
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => onSetExpanded(false)}
-                className="rounded-md border border-white/12 bg-black/25 text-[#b3c2c8] hover:bg-black/40"
-              >
-                <ChevronDown className="size-3.5" />
-              </Button>
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold tracking-[0.22em] text-[#7a8890]">
+                COPILOTO
+              </p>
+              <p className="truncate text-xs font-semibold text-[#dbe8ed]">
+                {activeChat?.title ?? "Sin chat activo"}
+              </p>
             </div>
-          </header>
+          </div>
 
-          {/* Chat tabs */}
-          <div className="shrink-0 border-b border-white/8 px-3 py-2">
-            <ScrollArea className="w-full whitespace-nowrap">
-              <div className="flex items-center gap-1.5 pr-2">
-                {chatList.length === 0 ? (
-                  <div className="rounded-md border border-dashed border-white/14 px-2 py-1 text-[11px] text-[#86969d]">
-                    No hay conversaciones
-                  </div>
-                ) : (
-                  chatList.map((chat) => (
-                    <div
-                      key={chat.id}
-                      onClick={() => onSelectChat(chat)}
-                      className={cn(
-                        "group flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors",
-                        activeChat?.id === chat.id
-                          ? "border-[#01aa99]/45 bg-[#12363a]/55 text-[#dcf9f6]"
-                          : "border-white/10 bg-black/16 text-[#a2b3b9] hover:bg-black/25"
-                      )}
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={onCreateChat}
+              className="rounded-md border border-white/12 bg-black/25 text-[#b3c2c8] hover:bg-black/40"
+            >
+              <Plus className="size-3.5" />
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => onSetExpanded(false)}
+              className="rounded-md border border-white/12 bg-black/25 text-[#b3c2c8] hover:bg-black/40"
+            >
+              <ChevronDown className="size-3.5" />
+            </Button>
+          </div>
+        </header>
+
+        {/* Chat tabs */}
+        <div className="shrink-0 border-b border-white/8 px-3 py-2">
+          <ScrollArea className="w-full whitespace-nowrap">
+            <div className="flex items-center gap-1.5 pr-2">
+              {chatList.length === 0 ? (
+                <div className="rounded-md border border-dashed border-white/14 px-2 py-1 text-[11px] text-[#86969d]">
+                  No hay conversaciones
+                </div>
+              ) : (
+                chatList.map((chat) => (
+                  <div
+                    key={chat.id}
+                    onClick={() => onSelectChat(chat)}
+                    className={cn(
+                      "group flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors",
+                      activeChat?.id === chat.id
+                        ? "border-[#01aa99]/45 bg-[#12363a]/55 text-[#dcf9f6]"
+                        : "border-white/10 bg-black/16 text-[#a2b3b9] hover:bg-black/25"
+                    )}
+                  >
+                    <MessageSquare className="size-3" />
+                    <span className="max-w-[12rem] truncate">{chat.title}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={(event) => onDeleteChat(event, chat.id)}
+                      className="size-5 rounded border border-transparent bg-transparent text-[#8fa0a8] opacity-0 transition-opacity group-hover:opacity-100 hover:border-[#d25b5b]/45 hover:bg-[#3b1f22]/60 hover:text-[#f09d9d]"
                     >
-                      <MessageSquare className="size-3" />
-                      <span className="max-w-[12rem] truncate">
-                        {chat.title}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={(event) => onDeleteChat(event, chat.id)}
-                        className="size-5 rounded border border-transparent bg-transparent text-[#8fa0a8] opacity-0 transition-opacity group-hover:opacity-100 hover:border-[#d25b5b]/45 hover:bg-[#3b1f22]/60 hover:text-[#f09d9d]"
-                      >
-                        <Trash2 className="size-3" />
-                      </Button>
-                    </div>
-                  ))
+                      <Trash2 className="size-3" />
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+          </ScrollArea>
+        </div>
+
+        {/* Messages area */}
+        <div className="min-h-0 flex-1 p-3">
+          {!activeChat ? (
+            <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/14 bg-black/16 p-4 text-center text-xs text-[#8ea0a8]">
+              Crea o selecciona un chat para comenzar.
+            </div>
+          ) : (
+            <ScrollArea className="h-full pr-1">
+              <div className="space-y-3 pr-2 pb-4">
+                {messages.map((message) => (
+                  <MessageBubble
+                    key={message.id}
+                    message={message}
+                    isLastAssistant={message.id === lastAssistantId}
+                    status={status}
+                  />
+                ))}
+
+                {messages.length === 0 && status === "ready" && (
+                  <div className="rounded-xl border border-dashed border-white/15 bg-black/20 px-3 py-5 text-sm text-[#8a999f]">
+                    No hay mensajes en este chat.
+                  </div>
                 )}
+
+                {status === "submitted" && (
+                  <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/18 px-3 py-2 text-xs text-[#96a7ad]">
+                    <AgentStatusIndicator status="submitted" size={16} />
+                    Procesando respuesta...
+                  </div>
+                )}
+
+                {status === "streaming" && (
+                  <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/18 px-3 py-2 text-xs text-[#96a7ad]">
+                    <AgentStatusIndicator status="streaming" size={16} />
+                    Generando respuesta...
+                  </div>
+                )}
+
+                <div ref={messagesEndRef} />
               </div>
             </ScrollArea>
-          </div>
-
-          {/* Messages area */}
-          <div className="min-h-0 flex-1 p-3">
-            {!activeChat ? (
-              <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/14 bg-black/16 p-4 text-center text-xs text-[#8ea0a8]">
-                Crea o selecciona un chat para comenzar.
-              </div>
-            ) : (
-              <ScrollArea className="h-full pr-1">
-                <div className="space-y-3 pr-2 pb-4">
-                  {messages.map((message) => (
-                    <MessageBubble key={message.id} message={message} />
-                  ))}
-
-                  {messages.length === 0 && status === "ready" && (
-                    <div className="rounded-xl border border-dashed border-white/15 bg-black/20 px-3 py-5 text-sm text-[#8a999f]">
-                      No hay mensajes en este chat.
-                    </div>
-                  )}
-
-                  {status === "submitted" && (
-                    <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/18 px-3 py-2 text-xs text-[#96a7ad]">
-                      <Loader2 className="size-3.5 animate-spin" />
-                      Procesando respuesta...
-                    </div>
-                  )}
-
-                  <div ref={messagesEndRef} />
-                </div>
-              </ScrollArea>
-            )}
-          </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* ── Input bar (always visible — collapsed or expanded) ───────── */}
       <div className="shrink-0 border-t border-white/10 bg-[#11161a]/85 px-3 py-2">
@@ -435,15 +436,24 @@ export function ChatDock({
             rows={1}
           />
 
-          <Button
-            type="button"
-            size="icon"
-            disabled={isLoading || !input.trim()}
-            onClick={handleSendAndExpand}
-            className="size-9 rounded-xl border border-[#1aa99d]/65 bg-gradient-to-b from-[#1fc6b6] to-[#09988b] text-[#031918] shadow-[0_0_22px_rgba(0,169,152,0.24)] hover:from-[#2ad3c2] hover:to-[#0da99b] disabled:opacity-40 disabled:shadow-none disabled:grayscale"
-          >
-            <Send className="size-3.5" />
-          </Button>
+          {isLoading ? (
+            <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-white/12 bg-black/25">
+              <AgentStatusIndicator
+                status={status as "submitted" | "streaming"}
+                size={32}
+              />
+            </div>
+          ) : (
+            <Button
+              type="button"
+              size="icon"
+              disabled={!input.trim()}
+              onClick={handleSendAndExpand}
+              className="size-9 rounded-xl border border-[#1aa99d]/65 bg-gradient-to-b from-[#1fc6b6] to-[#09988b] text-[#031918] shadow-[0_0_22px_rgba(0,169,152,0.24)] hover:from-[#2ad3c2] hover:to-[#0da99b] disabled:opacity-40 disabled:shadow-none disabled:grayscale"
+            >
+              <Send className="size-3.5" />
+            </Button>
+          )}
 
           {/* Expand / collapse toggle */}
           <button

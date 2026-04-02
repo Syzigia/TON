@@ -17,19 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { gsap } from "@/hooks/use-gsap-dashboard"
-
-type PendingApproval = {
-  id: string
-  chatId: string
-  runId: string
-  toolCallId: string
-  toolName: string
-  riskLevel: string
-  policyAction: string
-  status: string
-  createdAt: string
-  expiresAt: string
-}
+import type { PendingApproval } from "@/types/workspace"
 
 type ApprovalPanelProps = {
   open: boolean

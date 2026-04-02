@@ -7,6 +7,7 @@ import Zoom from "yet-another-react-lightbox/plugins/zoom"
 import "yet-another-react-lightbox/styles.css"
 
 import { Button } from "@/components/ui/button"
+import { formatBytes, formatFileDate } from "@/lib/format-utils"
 
 type PreviewKind = "pdf" | "image" | "video" | "audio" | "other"
 
@@ -23,29 +24,6 @@ type FilePreviewModalProps = {
   open: boolean
   file: PreviewFile | null
   onOpenChange: (open: boolean) => void
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes <= 0) return "0 B"
-  const units = ["B", "KB", "MB", "GB", "TB"]
-  const exponent = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-    units.length - 1
-  )
-  const value = bytes / 1024 ** exponent
-  return `${value.toFixed(value >= 10 || exponent === 0 ? 0 : 1)} ${units[exponent]}`
-}
-
-function formatFileDate(isoDate: string | null): string {
-  if (!isoDate) return "Sin fecha"
-  const parsed = new Date(isoDate)
-  if (Number.isNaN(parsed.getTime())) return "Sin fecha"
-
-  return parsed.toLocaleDateString("es-MX", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
 }
 
 export function FilePreviewModal({

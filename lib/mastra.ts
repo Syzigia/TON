@@ -19,7 +19,7 @@ export async function createProjectContext(userId: string, projectId: string) {
   return { project, requestContext }
 }
 
-let cachedMastra: any = null
+let cachedMastra: Awaited<typeof import("@/src/mastra")>["mastra"] | null = null
 
 export async function getMastraInstance() {
   if (cachedMastra) {
