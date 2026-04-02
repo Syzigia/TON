@@ -13,7 +13,7 @@ const fontMono = Geist_Mono({
 })
 
 export const metadata = {
-  title: "TON",
+  title: "TON by Syzygy",
   description: "Multi-tenant AI agent platform",
   icons: {
     icon: "/favicon.ico",
