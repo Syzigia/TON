@@ -72,28 +72,39 @@ export function FilePreviewModal({
         render={{
           buttonPrev: () => null,
           buttonNext: () => null,
-          slideFooter: () => (
-            <div className="mx-auto flex w-full max-w-[1100px] items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#10161c]/88 px-3 py-2">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-[#dce9ee]">
-                  {file.name}
-                </p>
-                <p className="text-xs text-[#8da0a8]">
-                  {formatBytes(file.size)} · {formatFileDate(file.modifiedAt)}
-                </p>
-              </div>
+          slide: () => (
+            <div className="mx-auto flex h-[min(88svh,980px)] w-[min(92vw,1380px)] flex-col items-center justify-center gap-3 p-3 sm:p-4">
+              {/* Image — centered, max size constrained */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={file.inlineUrl!}
+                alt={file.name}
+                className="max-h-[calc(min(88svh,980px)-100px)] max-w-full rounded-xl object-contain"
+              />
 
-              {file.downloadUrl && (
-                <a href={file.downloadUrl} target="_blank" rel="noreferrer">
-                  <Button
-                    type="button"
-                    className="rounded-lg border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
-                  >
-                    <Download className="size-4" />
-                    Descargar
-                  </Button>
-                </a>
-              )}
+              {/* Info bar below the image */}
+              <div className="flex w-full max-w-[1100px] items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#10161c]/88 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-[#dce9ee]">
+                    {file.name}
+                  </p>
+                  <p className="text-xs text-[#8da0a8]">
+                    {formatBytes(file.size)} · {formatFileDate(file.modifiedAt)}
+                  </p>
+                </div>
+
+                {file.downloadUrl && (
+                  <a href={file.downloadUrl} target="_blank" rel="noreferrer">
+                    <Button
+                      type="button"
+                      className="rounded-lg border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
+                    >
+                      <Download className="size-4" />
+                      Descargar
+                    </Button>
+                  </a>
+                )}
+              </div>
             </div>
           ),
         }}

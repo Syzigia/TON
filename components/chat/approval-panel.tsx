@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useRef } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -15,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { gsap } from "@/hooks/use-gsap-dashboard"
 
 type PendingApproval = {
   id: string
@@ -59,6 +61,30 @@ export function ApprovalPanel({
   onRefresh,
   onDecision,
 }: ApprovalPanelProps) {
+  const listRef = useRef<HTMLDivElement>(null)
+
+  // Stagger-in approval cards when dialog opens
+  useEffect(() => {
+    if (!open || loading || approvals.length === 0) return
+    const container = listRef.current
+    if (!container) return
+
+    const cards = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-approval-card]")
+    )
+    if (cards.length === 0) return
+
+    gsap.from(cards, {
+      y: 20,
+      opacity: 0,
+      scale: 0.96,
+      stagger: 0.06,
+      duration: 0.35,
+      ease: "back.out(1.4)",
+      overwrite: true,
+    })
+  }, [open, loading, approvals.length])
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
@@ -75,7 +101,10 @@ export function ApprovalPanel({
           </Button>
         </div>
 
-        <div className="max-h-[58vh] space-y-3 overflow-y-auto pr-1">
+        <div
+          ref={listRef}
+          className="max-h-[58vh] space-y-3 overflow-y-auto pr-1"
+        >
           {loading && approvals.length === 0 ? (
             <Card>
               <CardContent className="py-6 text-xs text-muted-foreground">
@@ -90,7 +119,7 @@ export function ApprovalPanel({
             </Card>
           ) : (
             approvals.map((approval) => (
-              <Card key={approval.id}>
+              <Card key={approval.id} data-approval-card="true">
                 <CardHeader>
                   <CardTitle className="text-sm">
                     {approval.toolName || "Unknown tool"}
