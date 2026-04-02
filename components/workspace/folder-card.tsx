@@ -49,7 +49,7 @@ export const FolderCard = memo(function FolderCard({
       <p className="mt-3 truncate text-sm font-semibold text-[#dce7eb] sm:text-base">
         {label}
       </p>
-      <p className="mt-1 text-xs text-[#839198]">{count} archivos</p>
+      <p className="mt-1 text-xs text-[#839198]">{count} files</p>
     </article>
   )
 })

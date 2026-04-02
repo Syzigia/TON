@@ -78,7 +78,7 @@ export function FilePreviewModal({
                       className="rounded-lg border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
                     >
                       <Download className="size-4" />
-                      Descargar
+                      Download
                     </Button>
                   </a>
                 )}
@@ -128,7 +128,7 @@ export function FilePreviewModal({
                 </div>
               ) : (
                 <div className="text-sm text-[#8ea0a8]">
-                  No hay vista previa disponible.
+                  No preview available.
                 </div>
               )}
             </div>
@@ -150,7 +150,7 @@ export function FilePreviewModal({
                     className="rounded-lg border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
                   >
                     <Download className="size-4" />
-                    Descargar
+                    Download
                   </Button>
                 </a>
               )}

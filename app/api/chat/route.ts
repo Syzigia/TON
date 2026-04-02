@@ -110,7 +110,7 @@ function buildFileContextBlock(file: SelectedFileInfo): string | null {
     filePath.split("/").pop() ||
     filePath
   const fileKind =
-    (typeof file.kind === "string" ? file.kind.trim() : "") || "archivo"
+    (typeof file.kind === "string" ? file.kind.trim() : "") || "file"
   const fileMimeType =
     typeof file.mimeType === "string" ? file.mimeType.trim() : ""
   const fileSize =
@@ -121,14 +121,14 @@ function buildFileContextBlock(file: SelectedFileInfo): string | null {
     typeof file.modifiedAt === "string" ? file.modifiedAt.trim() : ""
 
   const lines = [
-    `- Ruta: ${filePath}`,
-    `- Nombre: ${fileName}`,
-    `- Tipo: ${fileKind}`,
+    `- Path: ${filePath}`,
+    `- Name: ${fileName}`,
+    `- Kind: ${fileKind}`,
   ]
 
   if (fileMimeType) lines.push(`- MIME: ${fileMimeType}`)
-  if (typeof fileSize === "number") lines.push(`- Tamaño (bytes): ${fileSize}`)
-  if (fileModifiedAt) lines.push(`- Última modificación: ${fileModifiedAt}`)
+  if (typeof fileSize === "number") lines.push(`- Size (bytes): ${fileSize}`)
+  if (fileModifiedAt) lines.push(`- Last modified: ${fileModifiedAt}`)
 
   return lines.join("\n")
 }
@@ -158,23 +158,21 @@ function enrichMessagesWithSelectedFile(
 
   const contextLines: string[] = []
   if (fileBlocks.length === 1) {
-    contextLines.push("Contexto del archivo seleccionado:")
+    contextLines.push("Selected file context:")
     contextLines.push(fileBlocks[0])
     contextLines.push(
-      "Trabaja esta respuesta tomando este archivo como objetivo principal.",
-      "Usa esta ruta exacta al llamar tools y no inventes rutas nuevas."
+      "Work on this response using this file as the main target.",
+      "Use this exact path when calling tools and do not invent new paths."
     )
   } else {
-    contextLines.push(
-      `Contexto de los ${fileBlocks.length} archivos seleccionados:`
-    )
+    contextLines.push(`Context for the ${fileBlocks.length} selected files:`)
     fileBlocks.forEach((block, index) => {
-      contextLines.push(`\nArchivo ${index + 1}:`)
+      contextLines.push(`\nFile ${index + 1}:`)
       contextLines.push(block)
     })
     contextLines.push(
-      "\nTrabaja esta respuesta tomando estos archivos como objetivo principal.",
-      "Usa estas rutas exactas al llamar tools y no inventes rutas nuevas."
+      "\nWork on this response using these files as the main targets.",
+      "Use these exact paths when calling tools and do not invent new paths."
     )
   }
 

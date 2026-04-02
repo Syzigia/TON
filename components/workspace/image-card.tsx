@@ -74,7 +74,7 @@ export const ImageCard = memo(function ImageCard({
           >
             <div className="flex flex-col items-center gap-2">
               <div className="size-10 animate-pulse rounded-lg bg-white/6" />
-              <span className="text-[10px] text-[#4a5a62]">Cargando...</span>
+              <span className="text-[10px] text-[#4a5a62]">Loading...</span>
             </div>
           </div>
         )}

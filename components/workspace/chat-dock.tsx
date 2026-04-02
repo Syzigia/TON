@@ -7,6 +7,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { AgentStatusIndicator } from "@/components/ui/agent-status-indicator"
+import { ChatMarkdown } from "@/components/ui/chat-markdown"
 import { formatToolName, getFileTypeLabel } from "@/lib/format-utils"
 import gsap from "gsap"
 import {
@@ -143,9 +144,11 @@ const MessageBubble = memo(function MessageBubble({
           )
         })}
 
-        <div className="text-[13px] leading-6 whitespace-pre-wrap">
+        <div className="text-[13px] leading-6">
           {textParts.map((part, index) =>
-            part.type === "text" ? <span key={index}>{part.text}</span> : null
+            part.type === "text" ? (
+              <ChatMarkdown key={index} content={part.text} />
+            ) : null
           )}
         </div>
       </div>
@@ -285,10 +288,10 @@ export function ChatDock({
             </div>
             <div className="min-w-0">
               <p className="text-[10px] font-semibold tracking-[0.22em] text-[#7a8890]">
-                COPILOTO
+                COPILOT
               </p>
               <p className="truncate text-xs font-semibold text-[#dbe8ed]">
-                {activeChat?.title ?? "Sin chat activo"}
+                {activeChat?.title ?? "No active chat"}
               </p>
             </div>
           </div>
@@ -322,7 +325,7 @@ export function ChatDock({
             <div className="flex items-center gap-1.5 pr-2">
               {chatList.length === 0 ? (
                 <div className="rounded-md border border-dashed border-white/14 px-2 py-1 text-[11px] text-[#86969d]">
-                  No hay conversaciones
+                  No conversations
                 </div>
               ) : (
                 chatList.map((chat) => (
@@ -358,7 +361,7 @@ export function ChatDock({
         <div className="min-h-0 flex-1 p-3">
           {!activeChat ? (
             <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/14 bg-black/16 p-4 text-center text-xs text-[#8ea0a8]">
-              Crea o selecciona un chat para comenzar.
+              Create or select a chat to get started.
             </div>
           ) : (
             <ScrollArea className="h-full pr-1">
@@ -374,21 +377,21 @@ export function ChatDock({
 
                 {messages.length === 0 && status === "ready" && (
                   <div className="rounded-xl border border-dashed border-white/15 bg-black/20 px-3 py-5 text-sm text-[#8a999f]">
-                    No hay mensajes en este chat.
+                    No messages in this chat.
                   </div>
                 )}
 
                 {status === "submitted" && (
                   <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/18 px-3 py-2 text-xs text-[#96a7ad]">
                     <AgentStatusIndicator status="submitted" size={16} />
-                    Procesando respuesta...
+                    Processing response...
                   </div>
                 )}
 
                 {status === "streaming" && (
                   <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/18 px-3 py-2 text-xs text-[#96a7ad]">
                     <AgentStatusIndicator status="streaming" size={16} />
-                    Generando respuesta...
+                    Generating response...
                   </div>
                 )}
 
@@ -408,7 +411,7 @@ export function ChatDock({
               <span className="rounded-md border border-[#01aa99]/35 bg-[#01aa99]/15 px-1.5 py-0.5 text-[10px] font-semibold">
                 {selectedFiles.length === 1
                   ? getFileTypeLabel(selectedFiles[0].kind)
-                  : `${selectedFiles.length} archivos`}
+                  : `${selectedFiles.length} files`}
               </span>
               <span className="truncate">
                 {selectedFiles.length === 1
@@ -428,7 +431,7 @@ export function ChatDock({
 
         <div className="flex items-end gap-2">
           <Textarea
-            placeholder="Escribe un mensaje..."
+            placeholder="Type a message..."
             value={input}
             onChange={(event) => onInputChange(event.target.value)}
             onKeyDown={handleKeyDown}

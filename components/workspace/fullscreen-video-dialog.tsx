@@ -131,7 +131,7 @@ export function FullscreenVideoDialog({
               />
             ) : (
               <div className="flex h-full items-center justify-center text-sm text-[#8ea0a8]">
-                Cargando video...
+                Loading video...
               </div>
             )}
           </div>
@@ -229,7 +229,7 @@ export function FullscreenVideoDialog({
                     className="rounded-lg border border-white/15 bg-black/25 text-[#cfdde3] hover:bg-black/38"
                   >
                     <Download className="size-4" />
-                    Descargar
+                    Download
                   </Button>
                 </a>
               )}

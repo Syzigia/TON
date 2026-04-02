@@ -57,7 +57,7 @@ import {
 const URL_EXPIRY_GUARD_MS = 25_000
 
 function stripSelectedFileContext(text: string): string {
-  const marker = "Contexto del archivo seleccionado:"
+  const marker = "Selected file context:"
   const index = text.indexOf(marker)
   if (index < 0) return text
   return text.slice(0, index).trimEnd()
@@ -528,16 +528,16 @@ export default function ProjectPage() {
     if (selectedWorkspaceCount === 0) return ""
 
     if (selectedWorkspaceCount === 1 && selectedFilePaths.length === 1) {
-      return selectedFile?.name ?? "1 archivo seleccionado"
+      return selectedFile?.name ?? "1 file selected"
     }
 
     if (selectedWorkspaceCount === 1 && selectedFolderKeys.length === 1) {
       const key = selectedFolderKeys[0]
       const label = prettifyFolderName(key ?? "")
-      return label ? `${label} (carpeta)` : "1 carpeta seleccionada"
+      return label ? `${label} (folder)` : "1 folder selected"
     }
 
-    return `${selectedWorkspaceCount} elementos seleccionados`
+    return `${selectedWorkspaceCount} items selected`
   }, [
     selectedWorkspaceCount,
     selectedFilePaths.length,
@@ -614,6 +614,10 @@ export default function ProjectPage() {
 
     // Build current key set from DOM
     const currentKeys = new Set(allCards.map((c) => c.dataset.cardKey ?? ""))
+
+    // Clear stale inline styles from previously interrupted tweens so cards
+    // never remain visually hidden after incremental updates.
+    gsap.set(allCards, { clearProps: "opacity,x,y,scale" })
 
     if (didNavigate) {
       // Full entrance – slide from right
@@ -913,7 +917,7 @@ export default function ProjectPage() {
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         const message =
-          typeof data?.error === "string" ? data.error : "No se pudo eliminar"
+          typeof data?.error === "string" ? data.error : "Could not delete"
         alert(message)
         return
       }
@@ -1856,7 +1860,7 @@ export default function ProjectPage() {
   if (!project) {
     return (
       <div className="rounded-2xl border border-white/10 bg-[#181c20]/90 p-6 text-sm text-[#8d9aa1]">
-        Cargando proyecto...
+        Loading project...
       </div>
     )
   }
@@ -1885,7 +1889,7 @@ export default function ProjectPage() {
 
             <div className="min-w-0">
               <p className="text-[10px] font-semibold tracking-[0.24em] text-[#728088]">
-                PROYECTO ACTUAL
+                CURRENT PROJECT
               </p>
               <h1 className="truncate text-base font-semibold text-[#e8f1f4] sm:text-lg">
                 {project.name}
@@ -1919,7 +1923,7 @@ export default function ProjectPage() {
             </Button>
 
             <span className="rounded-lg border border-white/10 bg-black/20 px-2.5 py-1 text-[10px] font-semibold tracking-[0.16em] text-[#90a0a7]">
-              {isLoading ? "PROCESANDO" : "SISTEMA_ONLINE"}
+              {isLoading ? "PROCESSING" : "SYSTEM_ONLINE"}
             </span>
 
             <Button
@@ -1933,7 +1937,7 @@ export default function ProjectPage() {
               <RefreshCw
                 className={cn("size-3.5", filesLoading && "animate-spin")}
               />
-              RECARGAR
+              RELOAD
             </Button>
 
             <Button
@@ -1943,7 +1947,7 @@ export default function ProjectPage() {
               className="h-9 rounded-lg border border-[#1aa99d]/60 bg-gradient-to-b from-[#1fc6b6] to-[#09988b] px-3.5 text-[10px] font-semibold tracking-[0.16em] text-[#031918] shadow-[0_0_20px_rgba(0,169,152,0.25)] hover:from-[#2ad3c2] hover:to-[#0da99b]"
             >
               <Upload className="size-3.5" />
-              {uploading ? "SUBIENDO" : "SUBIR ARCHIVOS"}
+              {uploading ? "UPLOADING" : "UPLOAD FILES"}
             </Button>
 
             {selectedWorkspaceCount > 0 && (
@@ -1959,7 +1963,7 @@ export default function ProjectPage() {
                 <Trash2
                   className={cn("size-3.5", deletingFiles && "animate-pulse")}
                 />
-                {deletingFiles ? "ELIMINANDO" : "ELIMINAR SELECCION"}
+                {deletingFiles ? "DELETING" : "DELETE SELECTION"}
               </Button>
             )}
           </div>
@@ -2044,8 +2048,7 @@ export default function ProjectPage() {
                 </div>
               ) : (
                 <h2 className="mt-1 text-sm font-semibold text-[#dbe8ed] sm:text-base">
-                  Archivos y carpetas del proyecto (
-                  {visibleWorkspaceItems.length})
+                  Project files and folders ({visibleWorkspaceItems.length})
                 </h2>
               )}
             </div>
@@ -2059,7 +2062,7 @@ export default function ProjectPage() {
                   className="h-9 rounded-lg border border-[#1aa99d]/60 bg-gradient-to-b from-[#1fc6b6] to-[#09988b] px-3.5 text-[10px] font-semibold tracking-[0.16em] text-[#031918] shadow-[0_0_20px_rgba(0,169,152,0.25)] hover:from-[#2ad3c2] hover:to-[#0da99b]"
                 >
                   <ArrowLeft className="size-3.5" />
-                  VOLVER
+                  BACK
                 </Button>
               )}
 
@@ -2115,8 +2118,8 @@ export default function ProjectPage() {
             ) : visibleWorkspaceItems.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-white/15 bg-black/20 p-8 text-sm text-[#8a999f]">
                 {activeWorkspacePath
-                  ? "Esta carpeta no tiene archivos todavia."
-                  : "No hay archivos en este proyecto. Sube PDF, imagenes, videos o audios para comenzar."}
+                  ? "This folder has no files yet."
+                  : "No files in this project. Upload PDFs, images, videos, or audio to get started."}
               </div>
             ) : (
               /* ── Column River layout ── */

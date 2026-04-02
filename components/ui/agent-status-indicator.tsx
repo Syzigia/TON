@@ -86,6 +86,13 @@ export const AgentStatusIndicator = memo(function AgentStatusIndicator({
       const enterTl = gsap.timeline()
       transitionTlRef.current = enterTl
 
+      // Reset any leftover inline transforms/opacities from the white-hole phase
+      // so the submitted state always has a clean black-hole baseline.
+      gsap.set(svg, { opacity: 1, scale: 1 })
+      gsap.set([core, glow, ring1, ring2, ring3, ...particles], {
+        clearProps: "x,y,rotation,scale,transformOrigin",
+      })
+
       // If coming from ready/error, fade in
       if (prev === "ready" || prev === "error") {
         gsap.set(svg, { opacity: 0, scale: 0.3 })
@@ -114,14 +121,23 @@ export const AgentStatusIndicator = memo(function AgentStatusIndicator({
       gsap.set([ring1, ring2, ring3], {
         attr: { stroke: "#01aa99" },
         opacity: 0.35,
+        scale: 1,
       })
       gsap.set(ring1, { opacity: 0.4 })
       gsap.set(ring2, { opacity: 0.25 })
       gsap.set(ring3, { opacity: 0.15 })
 
       // Core dark
-      gsap.set(core, { attr: { fill: `url(#${uid}-bhg)` } })
-      gsap.set(glow, { attr: { fill: `url(#${uid}-bhl)` }, opacity: 0.6 })
+      gsap.set(core, {
+        attr: { fill: `url(#${uid}-bhg)` },
+        opacity: 1,
+        scale: 1,
+      })
+      gsap.set(glow, {
+        attr: { fill: `url(#${uid}-bhl)` },
+        opacity: 0.6,
+        scale: 1,
+      })
 
       // Particles positioned around the orbit
       particles.forEach((p, i) => {
@@ -134,6 +150,7 @@ export const AgentStatusIndicator = memo(function AgentStatusIndicator({
             fill: "#01aa99",
           },
           opacity: 0.7,
+          scale: 1,
         })
       })
 

@@ -28,12 +28,12 @@ export function formatDuration(seconds: number | null | undefined): string {
 // ── Date formatting ────────────────────────────────────────────────────────
 
 export function formatFileDate(isoDate: string | null): string {
-  if (!isoDate) return "Sin fecha"
+  if (!isoDate) return "No date"
 
   const parsed = new Date(isoDate)
-  if (Number.isNaN(parsed.getTime())) return "Sin fecha"
+  if (Number.isNaN(parsed.getTime())) return "No date"
 
-  return parsed.toLocaleDateString("es-MX", {
+  return parsed.toLocaleDateString("en-US", {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -63,19 +63,19 @@ export function getFileTypeIcon(kind: ProjectFileKind) {
   }
 }
 
-// ── File type labels (Spanish) ─────────────────────────────────────────────
+// ── File type labels ───────────────────────────────────────────────────────
 
 export function getFileTypeLabel(kind: ProjectFileKind): string {
   switch (kind) {
     case "pdf":
       return "PDF"
     case "image":
-      return "Imagen"
+      return "Image"
     case "video":
       return "Video"
     case "audio":
       return "Audio"
     default:
-      return "Archivo"
+      return "File"
   }
 }

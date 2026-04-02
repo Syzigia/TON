@@ -77,7 +77,8 @@ export function hoverLiftEnter(
     boxShadow: shadow,
     duration,
     ease: "power2.out",
-    overwrite: true,
+    // Avoid cancelling entrance tweens that may still be animating opacity/x.
+    overwrite: "auto",
   })
 }
 
@@ -97,7 +98,8 @@ export function hoverLiftLeave(
     boxShadow: shadow,
     duration,
     ease: "power2.inOut",
-    overwrite: true,
+    // Avoid cancelling entrance tweens that may still be animating opacity/x.
+    overwrite: "auto",
   })
 }
 
