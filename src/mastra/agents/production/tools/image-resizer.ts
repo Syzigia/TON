@@ -16,6 +16,8 @@ export const imageResizerTool = createTool({
 You can specify:
 - Width and height (exact dimensions)
 - Max dimension (fit within while preserving aspect ratio)
+- Scale factor from the original size (for example 2 = double size)
+- Percentage from the original size (for example 150 = 150%)
 - Stretch (force exact dimensions, ignoring aspect ratio)
 
 Output:
@@ -25,7 +27,9 @@ Output:
 Examples:
 - Resize to exact: { files: ["photo.jpg"], width: 2000, height: 4000 }
 - Resize by width: { files: ["photo.jpg"], width: 800 }
-- Max dimension: { files: ["photo.jpg"], maxDimension: 1920 }`,
+- Max dimension: { files: ["photo.jpg"], maxDimension: 1920 }
+- Double size: { files: ["photo.jpg"], scale: 2 }
+- Resize to 150%: { files: ["photo.jpg"], percent: 150 }`,
   inputSchema: z.object({
     files: z
       .array(z.string())
@@ -45,6 +49,20 @@ Examples:
       .optional()
       .describe(
         "Maximum dimension (width or height) while preserving aspect ratio"
+      ),
+    scale: z
+      .number()
+      .positive()
+      .optional()
+      .describe(
+        "Scale factor relative to the original image size. Example: 2 doubles the image, 0.5 reduces it by half"
+      ),
+    percent: z
+      .number()
+      .positive()
+      .optional()
+      .describe(
+        "Percentage relative to the original image size. Example: 150 makes the image 150% of the original"
       ),
     stretch: z
       .boolean()
@@ -76,7 +94,7 @@ Examples:
     remaining: z.array(z.string()),
   }),
   execute: async (
-    { files, width, height, maxDimension, stretch = false },
+    { files, width, height, maxDimension, scale, percent, stretch = false },
     context: ToolExecutionContext
   ) => {
     const fs = getFilesystem(context)
@@ -89,7 +107,7 @@ Examples:
     const errors: Array<{ file: string; error: string }> = []
     const skipped: string[] = []
 
-    if (!width && !height && !maxDimension) {
+    if (!width && !height && !maxDimension && !scale && !percent) {
       return {
         success: false,
         processed: 0,
@@ -97,7 +115,23 @@ Examples:
         results: [],
         errors: files.map((f) => ({
           file: f,
-          error: "Please specify width, height, or maxDimension",
+          error:
+            "Please specify width, height, maxDimension, scale, or percent",
+        })),
+        skipped: 0,
+        remaining: [],
+      }
+    }
+
+    if (scale && percent) {
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({
+          file: f,
+          error: "Please specify either scale or percent, not both",
         })),
         skipped: 0,
         remaining: [],
@@ -130,25 +164,31 @@ Examples:
           const baseName = path.basename(relInput, ext)
 
           const inputBuffer = (await fs.readFile(relInput)) as Buffer
+          const metadata = await sharp(inputBuffer).metadata()
+          const originalWidth = metadata.width || 0
+          const originalHeight = metadata.height || 0
           let pipeline = sharp(inputBuffer)
 
           let finalWidth = width
           let finalHeight = height
+          const relativeScale = scale ?? (percent ? percent / 100 : undefined)
 
-          if (maxDimension) {
-            const metadata = await sharp(inputBuffer).metadata()
-            const currentMax = Math.max(
-              metadata.width || 0,
-              metadata.height || 0
+          if (relativeScale) {
+            finalWidth = Math.max(1, Math.round(originalWidth * relativeScale))
+            finalHeight = Math.max(
+              1,
+              Math.round(originalHeight * relativeScale)
             )
+          } else if (maxDimension) {
+            const currentMax = Math.max(originalWidth, originalHeight)
 
             if (currentMax > maxDimension) {
-              const scale = maxDimension / currentMax
-              finalWidth = Math.round((metadata.width || 0) * scale)
-              finalHeight = Math.round((metadata.height || 0) * scale)
+              const resizeScale = maxDimension / currentMax
+              finalWidth = Math.round(originalWidth * resizeScale)
+              finalHeight = Math.round(originalHeight * resizeScale)
             } else {
-              finalWidth = metadata.width || 0
-              finalHeight = metadata.height || 0
+              finalWidth = originalWidth
+              finalHeight = originalHeight
             }
           }
 
@@ -157,39 +197,54 @@ Examples:
               width: finalWidth,
               height: finalHeight,
               fit: stretch ? "fill" : "inside",
-              withoutEnlargement: true,
+              withoutEnlargement: !relativeScale,
             })
           }
 
           let outputBuffer: Buffer
+          let outputInfo: sharp.OutputInfo
 
           switch (ext) {
             case ".jpg":
             case ".jpeg":
-              outputBuffer = await pipeline.jpeg({ quality: 90 }).toBuffer()
+              ;({ data: outputBuffer, info: outputInfo } = await pipeline
+                .jpeg({ quality: 90 })
+                .toBuffer({ resolveWithObject: true }))
               break
             case ".png":
-              outputBuffer = await pipeline.png().toBuffer()
+              ;({ data: outputBuffer, info: outputInfo } = await pipeline
+                .png()
+                .toBuffer({ resolveWithObject: true }))
               break
             case ".webp":
-              outputBuffer = await pipeline.webp({ quality: 90 }).toBuffer()
+              ;({ data: outputBuffer, info: outputInfo } = await pipeline
+                .webp({ quality: 90 })
+                .toBuffer({ resolveWithObject: true }))
               break
             case ".tiff":
-              outputBuffer = await pipeline.tiff({ quality: 90 }).toBuffer()
+              ;({ data: outputBuffer, info: outputInfo } = await pipeline
+                .tiff({ quality: 90 })
+                .toBuffer({ resolveWithObject: true }))
               break
             default:
-              outputBuffer = await pipeline.toBuffer()
+              ;({ data: outputBuffer, info: outputInfo } =
+                await pipeline.toBuffer({
+                  resolveWithObject: true,
+                }))
           }
 
+          const outputWidth = outputInfo.width
+          const outputHeight = outputInfo.height
+
           // Nombre incluye dimensiones: {name}_{width}x{height}.{ext}
-          const outputPath = `resized/${baseName}_${finalWidth}x${finalHeight}${ext}`
+          const outputPath = `resized/${baseName}_${outputWidth}x${outputHeight}${ext}`
           await fs.writeFile(outputPath, outputBuffer)
 
           results.push({
             original: relInput,
             outputPath,
-            width: finalWidth || 0,
-            height: finalHeight || 0,
+            width: outputWidth,
+            height: outputHeight,
           })
         } catch (err: any) {
           errors.push({ file: inputPath, error: err.message })

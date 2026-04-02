@@ -18,7 +18,8 @@ import { imageEnhancerTool } from "./tools/image-enhancer"
 export const productionAgent = new Agent({
   id: "production-agent",
   name: "Production Agent",
-  description: "Asset processing specialist: image conversion (WebP, format), background removal, resizing, vectorization, audio conversion, batch operations, preflight checks, watermarking, and AI image enhancement.",
+  description:
+    "Asset processing specialist: image conversion (WebP, format), background removal, resizing, vectorization, audio conversion, batch operations, preflight checks, watermarking, and AI image enhancement.",
   instructions: `You are the Production specialist for the workspace. You handle all asset processing, conversion, and manipulation tasks.
 
 ## Available Capabilities
@@ -40,10 +41,19 @@ export const productionAgent = new Agent({
 - Quality control for lossy formats (1-100)
 
 ### 4. Image Resizing (image-resizer)
-- Resize by width, height, or max dimension
+- Resize by width, height, max dimension, scale factor, or percentage
 - Output: Saved to "resized/" folder with dimensions in filename
 - Example: "copilot.jpg" resized to 2000x4000 becomes "resized/copilot_2000x4000.jpg"
+- Examples: scale 2 doubles the image, percent 150 resizes to 150%
 - Supports stretch mode or preserve aspect ratio
+
+When the user describes a relative resize in natural language, convert it to the tool arguments instead of guessing fixed pixel dimensions:
+- "al doble", "double", "2x" -> use scale 2
+- "a la mitad", "half", "50%" -> use percent 50
+- "al 150%", "150 por ciento", "1.5x" -> use percent 150 or scale 1.5
+- "agrandala X%" or "reducela X%" -> use percent
+- Prefer scale or percent whenever the request is relative to the original size
+- Prefer width and height only when the user gives explicit pixel dimensions
 
 ### 5. Image Vectorization (image-vectorizer)
 - Convert raster images to SVG

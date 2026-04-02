@@ -32,6 +32,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
 - Batch asset resizing, preflight checking, watermarking, image enhancement
 - Any file conversion or asset processing task
 - NOT for LUT/color grading/photo look adjustments
+- Relative resize requests such as "al doble", "a la mitad", "al 150%", or "2x" also go to production-agent
 
 ### audio-video-agent
 - Transcribe speech from audio or video files to text
@@ -77,6 +78,10 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
    - Delegate to the SAME specialist agent to list/search the workspace and find matching candidates.
    - Retry delegation with the resolved exact path when possible.
    - Only ask the user to choose when multiple valid candidates remain.
+
+4. **Relative resize phrasing**: When the user asks to resize an image using relative language, preserve that intent in the delegation.
+   - Examples: "al doble", "a la mitad", "al 150%", "2x", "0.5x"
+   - Delegate to production-agent in a way that clearly implies scale or percent, not guessed pixel dimensions.
 
 ## Error Recovery Protocol
 

@@ -31,6 +31,9 @@ export type ProjectFileRecord = {
   mimeType: string
   kind: ProjectFileKind
   modifiedAt: string | null
+  imageWidth?: number | null
+  imageHeight?: number | null
+  imageBlurDataUrl?: string | null
 }
 
 export type ProjectFileWithUrls = ProjectFileRecord & {

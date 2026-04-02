@@ -1,4 +1,5 @@
 import path from "node:path"
+import sharp from "sharp"
 import { NextResponse } from "next/server"
 import { GetObjectCommand } from "@aws-sdk/client-s3"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
@@ -23,7 +24,20 @@ type ProjectFileItem = {
   mimeType: string
   kind: ProjectFileKind
   modifiedAt: string | null
+  imageWidth?: number | null
+  imageHeight?: number | null
+  imageBlurDataUrl?: string | null
 }
+
+type ImageMetaCacheEntry = {
+  width: number | null
+  height: number | null
+  blurDataUrl: string | null
+  expiresAt: number
+}
+
+const imageMetaCache = new Map<string, ImageMetaCacheEntry>()
+const MAX_IMAGE_META_CACHE_ENTRIES = 500
 
 const IMAGE_EXTENSIONS = new Set([
   ".png",
@@ -151,8 +165,82 @@ function escapeContentDisposition(value: string): string {
   return value.replace(/["\\]/g, "")
 }
 
+function getCachedImageMeta(cacheKey: string) {
+  const cached = imageMetaCache.get(cacheKey)
+  if (!cached) return null
+
+  if (cached.expiresAt <= Date.now()) {
+    imageMetaCache.delete(cacheKey)
+    return null
+  }
+
+  return cached
+}
+
+function setCachedImageMeta(cacheKey: string, value: ImageMetaCacheEntry) {
+  imageMetaCache.set(cacheKey, value)
+
+  if (imageMetaCache.size <= MAX_IMAGE_META_CACHE_ENTRIES) {
+    return
+  }
+
+  const oldestKey = imageMetaCache.keys().next().value
+  if (oldestKey) {
+    imageMetaCache.delete(oldestKey)
+  }
+}
+
+async function getImageMeta(
+  key: string,
+  mimeType: string,
+  s3Client: ReturnType<typeof createS3Client>,
+  bucket: string
+) {
+  const cached = getCachedImageMeta(key)
+  if (cached) return cached
+
+  try {
+    const response = await s3Client.send(
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: key,
+      })
+    )
+
+    if (!response.Body) {
+      return { width: null, height: null, blurDataUrl: null, expiresAt: 0 }
+    }
+
+    const bytes = await response.Body.transformToByteArray()
+    const metadata = await sharp(bytes, { failOn: "none" }).metadata()
+    const blurBuffer = await sharp(bytes, { failOn: "none" })
+      .rotate()
+      .resize({ width: 24, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 40 })
+      .toBuffer()
+
+    const value = {
+      width: metadata.width ?? null,
+      height: metadata.height ?? null,
+      blurDataUrl:
+        blurBuffer.length > 0
+          ? `data:${mimeType};base64,${blurBuffer.toString("base64")}`
+          : null,
+      expiresAt: Date.now() + 60 * 60_000,
+    }
+
+    setCachedImageMeta(key, value)
+    return value
+  } catch {
+    return { width: null, height: null, blurDataUrl: null, expiresAt: 0 }
+  }
+}
+
 async function listFilesRecursive(
   filesystem: WorkspaceFilesystem,
+  s3Client: ReturnType<typeof createS3Client>,
+  bucket: string,
+  s3Prefix: string,
   currentPath = ""
 ): Promise<ProjectFileItem[]> {
   const entries = await filesystem.readdir(currentPath)
@@ -162,7 +250,13 @@ async function listFilesRecursive(
     const entryPath = currentPath ? `${currentPath}/${entry.name}` : entry.name
 
     if (entry.type === "directory") {
-      const nested = await listFilesRecursive(filesystem, entryPath)
+      const nested = await listFilesRecursive(
+        filesystem,
+        s3Client,
+        bucket,
+        s3Prefix,
+        entryPath
+      )
       files.push(...nested)
       continue
     }
@@ -174,7 +268,7 @@ async function listFilesRecursive(
     const stat = await filesystem.stat(entryPath).catch(() => null)
     const mimeType = stat?.mimeType || inferMimeType(entryPath)
 
-    files.push({
+    const item: ProjectFileItem = {
       path: entryPath,
       name: entry.name,
       size: stat?.size ?? entry.size ?? 0,
@@ -183,7 +277,21 @@ async function listFilesRecursive(
       modifiedAt: stat?.modifiedAt
         ? new Date(stat.modifiedAt).toISOString()
         : null,
-    })
+    }
+
+    if (item.kind === "image") {
+      const imageMeta = await getImageMeta(
+        `${s3Prefix}/${entryPath}`,
+        mimeType,
+        s3Client,
+        bucket
+      )
+      item.imageWidth = imageMeta.width
+      item.imageHeight = imageMeta.height
+      item.imageBlurDataUrl = imageMeta.blurDataUrl
+    }
+
+    files.push(item)
   }
 
   return files
@@ -228,7 +336,16 @@ export async function GET(_req: Request, { params }: Params) {
   }
 
   const { filesystem } = createProjectWorkspace(project.s3Prefix)
-  const files = sortFiles(await listFilesRecursive(filesystem))
+  const s3Client = createS3Client()
+  const s3Config = getS3Config()
+  const files = sortFiles(
+    await listFilesRecursive(
+      filesystem,
+      s3Client,
+      s3Config.bucket,
+      project.s3Prefix
+    )
+  )
 
   return NextResponse.json({
     projectId,

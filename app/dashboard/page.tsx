@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react"
 import { buildProjectImageUrl } from "@/lib/project-image-url"
+import { ProgressiveImage } from "@/components/ui/progressive-image"
 import {
   gsap,
   hoverLiftEnter,
@@ -587,13 +588,14 @@ export default function DashboardPage() {
                   <div className="pointer-events-none absolute inset-y-0 right-0 w-[45%]">
                     {/* Gradient overlay: dark on left, transparent on right */}
                     <div className="absolute inset-0 z-[1] bg-gradient-to-r from-[#181d21] via-[#181d21]/85 to-[#181d21]/20" />
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <ProgressiveImage
                       src={preview.url}
+                      placeholderSrc={`${preview.url}&w=32&q=40`}
                       alt=""
-                      loading="lazy"
+                      loading={idx < 4 ? "eager" : "lazy"}
+                      fetchPriority={idx < 2 ? "high" : "auto"}
                       decoding="async"
-                      className="h-full w-full object-cover opacity-60 transition-opacity duration-300 group-hover:opacity-80"
+                      imageClassName="object-cover opacity-60 transition-[opacity,transform] duration-300 group-hover:opacity-80"
                     />
                   </div>
                 )}

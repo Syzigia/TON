@@ -1085,6 +1085,30 @@ export default function ProjectPage() {
           }
         }
 
+        setImageMetadata((prev) => {
+          let changed = false
+          const next = { ...prev }
+
+          for (const file of incomingFiles) {
+            if (
+              file.kind !== "image" ||
+              !file.imageWidth ||
+              !file.imageHeight ||
+              next[file.path]
+            ) {
+              continue
+            }
+
+            next[file.path] = {
+              width: file.imageWidth,
+              height: file.imageHeight,
+            }
+            changed = true
+          }
+
+          return changed ? next : prev
+        })
+
         const previewablePaths = incomingFiles
           .filter((file) => file.kind !== "other" && file.kind !== "image")
           .map((file) => file.path)

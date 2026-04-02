@@ -7,6 +7,7 @@ import Zoom from "yet-another-react-lightbox/plugins/zoom"
 import "yet-another-react-lightbox/styles.css"
 
 import { Button } from "@/components/ui/button"
+import { ProgressiveImage } from "@/components/ui/progressive-image"
 import { formatBytes, formatFileDate } from "@/lib/format-utils"
 import { buildProjectImageUrl } from "@/lib/project-image-url"
 
@@ -20,6 +21,7 @@ type PreviewFile = {
   kind: PreviewKind
   inlineUrl: string | null
   downloadUrl: string | null
+  imageBlurDataUrl?: string | null
 }
 
 type FilePreviewModalProps = {
@@ -42,6 +44,11 @@ export function FilePreviewModal({
   const imagePreviewSrc = buildProjectImageUrl(projectId, file.path, {
     width: 1600,
     quality: 84,
+    version: file.modifiedAt,
+  })
+  const imagePlaceholderSrc = buildProjectImageUrl(projectId, file.path, {
+    width: 48,
+    quality: 40,
     version: file.modifiedAt,
   })
   const imageDownloadHref = buildProjectImageUrl(projectId, file.path, {
@@ -67,12 +74,13 @@ export function FilePreviewModal({
           slide: () => (
             <div className="mx-auto flex h-[min(88svh,980px)] w-[min(92vw,1380px)] flex-col items-center justify-center gap-3 p-3 sm:p-4">
               {/* Image — centered, max size constrained */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <ProgressiveImage
                 src={imagePreviewSrc}
+                placeholderSrc={file.imageBlurDataUrl ?? imagePlaceholderSrc}
                 alt={file.name}
                 decoding="async"
-                className="max-h-[calc(min(88svh,980px)-100px)] max-w-full rounded-xl object-contain"
+                containerClassName="max-h-[calc(min(88svh,980px)-100px)] max-w-full rounded-xl"
+                imageClassName="max-h-[calc(min(88svh,980px)-100px)] max-w-full rounded-xl object-contain"
               />
 
               {/* Info bar below the image */}
