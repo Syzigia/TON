@@ -3,6 +3,10 @@ import { z } from "zod"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import { audioServiceFetch } from "@/lib/audio-service"
 import { getProjectContext } from "../../../workspace/context"
+import {
+  emitWorkspaceEventByPrefix,
+  deriveFolders,
+} from "../../../workspace/events"
 
 const MODELS = ["small", "medium", "large"] as const
 
@@ -120,6 +124,19 @@ Examples:
     const errors = apiResults
       .filter((r) => r.error)
       .map((r) => ({ file: r.input, error: r.error }))
+
+    if (results.length > 0) {
+      const outputPaths = results.map((r) => r.outputPath)
+      void emitWorkspaceEventByPrefix({
+        s3Prefix,
+        eventType: "files_added",
+        payload: {
+          paths: outputPaths,
+          folders: deriveFolders(outputPaths),
+          source: "background-remover",
+        },
+      })
+    }
 
     return {
       success: results.length > 0,

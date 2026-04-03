@@ -14,6 +14,7 @@ import { ImageCard } from "@/components/workspace/image-card"
 import { AudioCard } from "@/components/workspace/audio-card"
 import { PdfCard } from "@/components/workspace/pdf-card"
 import { OtherFileCard } from "@/components/workspace/other-file-card"
+import { TextCard } from "@/components/workspace/text-card"
 import { cn } from "@/lib/utils"
 import { buildProjectImageUrl } from "@/lib/project-image-url"
 import {
@@ -130,6 +131,10 @@ function inferProjectFileKind(
     return "audio"
   }
 
+  if (ext === ".txt" || mime === "text/plain") {
+    return "text"
+  }
+
   return "other"
 }
 
@@ -149,7 +154,11 @@ function estimateItemHeight(
     case "image": {
       const meta = imageMeta[file.path]
       if (meta && meta.width > 0) {
-        return Math.min((meta.height / meta.width) * columnWidth, 420)
+        // Clamp portrait images to 3:4 ratio (same as ImageCard)
+        const MIN_WIDTH_RATIO = 3 / 4
+        const naturalRatio = meta.width / meta.height
+        const clampedRatio = Math.max(naturalRatio, MIN_WIDTH_RATIO)
+        return Math.min((1 / clampedRatio) * columnWidth, 420)
       }
       return Math.min(columnWidth, 420) // fallback: square, capped
     }
@@ -159,6 +168,8 @@ function estimateItemHeight(
       return 96
     case "pdf":
       return Math.min(columnWidth * 1.2, 360)
+    case "text":
+      return 280 + 56 // preview area + info bar
     default:
       return 120
   }
@@ -284,7 +295,8 @@ function mergeProjectFiles(
       image: 1,
       pdf: 2,
       audio: 3,
-      other: 4,
+      text: 4,
+      other: 5,
     }
 
     const orderDiff = order[left.kind] - order[right.kind]
@@ -946,7 +958,6 @@ export default function ProjectPage() {
       const now = Date.now()
       const pathsToFetch = uniquePaths.filter((candidate) => {
         const file = filesByPathRef.current.get(candidate)
-        if (file && file.kind === "other") return false
 
         const stale = file
           ? !file.inlineUrl ||
@@ -1109,11 +1120,11 @@ export default function ProjectPage() {
           return changed ? next : prev
         })
 
-        const previewablePaths = incomingFiles
-          .filter((file) => file.kind !== "other" && file.kind !== "image")
+        const filePathsNeedingUrls = incomingFiles
+          .filter((file) => file.kind !== "image")
           .map((file) => file.path)
 
-        void ensureFileUrls(previewablePaths)
+        void ensureFileUrls(filePathsNeedingUrls)
       } finally {
         if (!options?.background) {
           setFilesLoading(false)
@@ -2253,6 +2264,11 @@ export default function ProjectPage() {
                               onRegisterDuration={registerDuration}
                               onPlayStateChange={handleAudioPlayStateChange}
                               audioRef={setAudioRef}
+                            />
+                          ) : file.kind === "text" ? (
+                            <TextCard
+                              file={file}
+                              onOpenPreview={openFilePreview}
                             />
                           ) : (
                             <OtherFileCard file={file} />

@@ -58,6 +58,8 @@ export function getFileTypeIcon(kind: ProjectFileKind) {
       return FileVideo
     case "audio":
       return FileAudio
+    case "text":
+      return FileText
     default:
       return File
   }
@@ -75,6 +77,8 @@ export function getFileTypeLabel(kind: ProjectFileKind): string {
       return "Video"
     case "audio":
       return "Audio"
+    case "text":
+      return "Text"
     default:
       return "File"
   }

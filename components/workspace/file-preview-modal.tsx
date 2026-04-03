@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import { Download } from "lucide-react"
 import Lightbox from "yet-another-react-lightbox"
 import Zoom from "yet-another-react-lightbox/plugins/zoom"
@@ -11,7 +12,7 @@ import { ProgressiveImage } from "@/components/ui/progressive-image"
 import { formatBytes, formatFileDate } from "@/lib/format-utils"
 import { buildProjectImageUrl } from "@/lib/project-image-url"
 
-type PreviewKind = "pdf" | "image" | "video" | "audio" | "other"
+type PreviewKind = "pdf" | "image" | "video" | "audio" | "text" | "other"
 
 type PreviewFile = {
   path: string
@@ -31,14 +32,52 @@ type FilePreviewModalProps = {
   onOpenChange: (open: boolean) => void
 }
 
+/** Fetches and renders full text content inside the preview modal. */
+function TextPreviewContent({ url }: { url: string }) {
+  const [content, setContent] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+
+    fetch(url)
+      .then(async (res) => {
+        if (!res.ok) throw new Error("fetch failed")
+        const text = await res.text()
+        if (!cancelled) setContent(text)
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [url])
+
+  if (failed) {
+    return <div className="text-sm text-[#8ea0a8]">Preview not available.</div>
+  }
+
+  if (content === null) {
+    return (
+      <div className="size-5 animate-spin rounded-full border-2 border-white/20 border-t-white/60" />
+    )
+  }
+
+  return (
+    <pre className="h-full w-full overflow-auto p-4 text-left font-mono text-sm leading-relaxed break-words whitespace-pre-wrap text-[#c5d4da]">
+      {content}
+    </pre>
+  )
+}
+
 export function FilePreviewModal({
   open,
   projectId,
   file,
   onOpenChange,
 }: FilePreviewModalProps) {
-  const canShowImage = file?.kind === "image" && Boolean(file.inlineUrl)
-
   if (!open || !file) return null
 
   const imagePreviewSrc = buildProjectImageUrl(projectId, file.path, {
@@ -147,6 +186,8 @@ export function FilePreviewModal({
                   </p>
                   <audio src={file.inlineUrl} controls className="w-full" />
                 </div>
+              ) : file.kind === "text" && file.inlineUrl ? (
+                <TextPreviewContent url={file.inlineUrl} />
               ) : (
                 <div className="text-sm text-[#8ea0a8]">
                   No preview available.

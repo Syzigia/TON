@@ -14,7 +14,6 @@ const defaultDecision: ToolPolicyDecision = {
 const lowRiskReadOnlyTools = new Set([
   "preflight-checker",
   "blurred-photos-detector",
-  "pdf-text-extractor",
 ])
 
 const approvalByDefaultTools = new Set([
@@ -22,7 +21,7 @@ const approvalByDefaultTools = new Set([
   "image-enhancer",
   // Long-running AI clip selection/cutting
   "extract-highlights",
-  // Can overwrite original metadata when outputPath is omitted
+  // Overwrites the original PDF metadata in place
   "pdf-metadata-editor",
 ])
 

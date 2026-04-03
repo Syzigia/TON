@@ -20,18 +20,26 @@ const webSearchTool = createTool({
       url: z.string(),
       content: z.string(),
       publishedDate: z.string().optional(),
+      image: z.string().nullable().optional(),
+      imageLinks: z.array(z.string()).optional(),
     })
   ),
   execute: async (inputData) => {
     const { results } = await exa.search(inputData.query, {
       numResults: 3,
+      contents: {
+        text: { maxCharacters: 800 },
+        extras: { imageLinks: 3 },
+      },
     })
 
     return results.map((result) => ({
       title: result.title,
       url: result.url,
-      content: result.text.slice(0, 800),
+      content: result.text?.slice(0, 800) ?? "",
       publishedDate: result.publishedDate,
+      image: result.image ?? null,
+      imageLinks: result.extras?.imageLinks ?? [],
     }))
   },
 })

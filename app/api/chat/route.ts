@@ -464,6 +464,15 @@ export async function POST(req: Request) {
 
   const uiMessageStream = createUIMessageStream({
     originalMessages,
+    onError: (error) => {
+      const message = error instanceof Error ? error.message : String(error)
+      console.error(`[${agentId}] stream:error`, {
+        chatId,
+        runId,
+        error: message,
+      })
+      return "The agent stream failed. Please retry."
+    },
     execute: async ({ writer }) => {
       try {
         while (true) {

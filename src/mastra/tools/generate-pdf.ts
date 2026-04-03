@@ -3,6 +3,38 @@ import { z } from "zod"
 import PDFDocument from "pdfkit"
 import { getFilesystem } from "../workspace/context"
 
+/**
+ * Check if a buffer starts with valid image magic bytes (PNG, JPEG, GIF).
+ */
+function isValidImageBuffer(buffer: Buffer): boolean {
+  if (buffer.length < 4) return false
+  // PNG: 89 50 4E 47
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  )
+    return true
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff)
+    return true
+  // GIF: 47 49 46
+  if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46)
+    return true
+  return false
+}
+
+/**
+ * Build a photographer credit string based on image source.
+ */
+function imageCredit(img: ProcessedImage): string {
+  if (img.source === "exa") {
+    return `Imagen vía ${img.photographer}`
+  }
+  return `Foto por ${img.photographer} en Unsplash`
+}
+
 interface ImageData {
   id: string
   url: string
@@ -10,6 +42,7 @@ interface ImageData {
   photographer: string
   photographerUrl: string
   color: string
+  source?: "unsplash" | "exa"
 }
 
 interface ProcessedImage extends ImageData {
@@ -40,6 +73,7 @@ export const generatePdfTool = createTool({
           photographer: z.string().optional().default("Unknown"),
           photographerUrl: z.string().optional().default(""),
           color: z.string().optional().default("#000000"),
+          source: z.enum(["unsplash", "exa"]).optional().default("unsplash"),
         })
       )
       .optional()
@@ -100,6 +134,13 @@ export const generatePdfTool = createTool({
 
       const processedImages: ProcessedImage[] = []
       const unsplashKey = process.env.UNSPLASH_API_KEY
+      const IMAGE_FETCH_TIMEOUT = 8000 // 8 seconds per image
+      const VALID_IMAGE_TYPES = [
+        "image/png",
+        "image/jpeg",
+        "image/jpg",
+        "image/gif",
+      ]
 
       if (images && images.length > 0) {
         for (const img of images) {
@@ -109,15 +150,23 @@ export const generatePdfTool = createTool({
           }
 
           try {
-            // Unsplash URLs require the client_id to download
-            const fetchUrl = unsplashKey
-              ? `${img.url}${img.url.includes("?") ? "&" : "?"}client_id=${unsplashKey}`
-              : img.url
+            const isUnsplash =
+              img.source === "unsplash" || img.url.includes("unsplash.com")
+
+            // Only add client_id to Unsplash URLs
+            let fetchUrl = img.url
+            if (isUnsplash && unsplashKey) {
+              fetchUrl = `${img.url}${img.url.includes("?") ? "&" : "?"}client_id=${unsplashKey}`
+            }
 
             console.log(
-              `[generate-pdf] Fetching image ${img.id}: ${img.url.substring(0, 60)}...`
+              `[generate-pdf] Fetching image ${img.id} (${img.source || "unknown"}): ${img.url.substring(0, 80)}...`
             )
-            const imageResponse = await fetch(fetchUrl)
+
+            const imageResponse = await fetch(fetchUrl, {
+              signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT),
+              redirect: "follow",
+            })
             if (!imageResponse.ok) {
               console.error(
                 `[generate-pdf] Image ${img.id}: fetch failed with status ${imageResponse.status}`
@@ -126,6 +175,18 @@ export const generatePdfTool = createTool({
             }
 
             const contentType = imageResponse.headers.get("content-type") || ""
+
+            // Validate content-type for non-Unsplash images (Unsplash always returns valid images)
+            if (
+              !isUnsplash &&
+              !VALID_IMAGE_TYPES.some((t) => contentType.includes(t))
+            ) {
+              console.error(
+                `[generate-pdf] Image ${img.id}: invalid content-type "${contentType}", skipping (only PNG/JPEG/GIF supported)`
+              )
+              continue
+            }
+
             const arrayBuffer = await imageResponse.arrayBuffer()
             const imageBuffer = Buffer.from(arrayBuffer)
 
@@ -140,24 +201,39 @@ export const generatePdfTool = createTool({
               continue
             }
 
+            // Additional check: verify the buffer starts with valid image magic bytes
+            if (!isValidImageBuffer(imageBuffer)) {
+              console.error(
+                `[generate-pdf] Image ${img.id}: invalid image header bytes, skipping`
+              )
+              continue
+            }
+
             processedImages.push({
               ...img,
               caption: img.caption || "",
               photographer: img.photographer || "Unknown",
               photographerUrl: img.photographerUrl || "",
               color: img.color || "#000000",
+              source: img.source || "unsplash",
               buffer: imageBuffer,
             })
             console.log(
-              `[generate-pdf] Image ${img.id}: processed successfully`
+              `[generate-pdf] Image ${img.id}: processed successfully (${img.source || "unknown"})`
             )
           } catch (fetchError) {
-            console.error(
-              `[generate-pdf] Image ${img.id}: error -`,
+            const errMsg =
               fetchError instanceof Error
                 ? fetchError.message
                 : String(fetchError)
-            )
+            // Distinguish timeout errors from other errors
+            if (errMsg.includes("abort") || errMsg.includes("timeout")) {
+              console.error(
+                `[generate-pdf] Image ${img.id}: timeout after ${IMAGE_FETCH_TIMEOUT}ms`
+              )
+            } else {
+              console.error(`[generate-pdf] Image ${img.id}: error - ${errMsg}`)
+            }
             continue
           }
         }
@@ -193,7 +269,7 @@ export const generatePdfTool = createTool({
           doc
             .font("Times-Italic")
             .fontSize(10)
-            .text(`Foto por ${processedImages[0].photographer} en Unsplash`, {
+            .text(imageCredit(processedImages[0]), {
               align: "center",
             })
           doc.moveDown(2)
@@ -246,7 +322,7 @@ export const generatePdfTool = createTool({
             doc
               .font("Times-Italic")
               .fontSize(8)
-              .text(`Foto por ${sectionImage.photographer} en Unsplash`, {
+              .text(imageCredit(sectionImage), {
                 align: "center",
               })
             console.log(`[generate-pdf] Section ${index} image embedded`)
@@ -301,15 +377,10 @@ export const generatePdfTool = createTool({
             doc
               .font("Times-Italic")
               .fontSize(7)
-              .text(
-                `Foto por ${img.photographer}`,
-                currentX,
-                currentY + imgHeight + 5,
-                {
-                  width: colWidth,
-                  align: "center",
-                }
-              )
+              .text(imageCredit(img), currentX, currentY + imgHeight + 5, {
+                width: colWidth,
+                align: "center",
+              })
           } catch (imgError) {
             console.error(
               `[generate-pdf] Moodboard image ${i} failed:`,

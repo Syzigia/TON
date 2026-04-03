@@ -235,6 +235,16 @@ export async function POST(req: Request) {
   const reader = sdkStream.getReader()
 
   const uiMessageStream = createUIMessageStream({
+    onError: (error) => {
+      const message = error instanceof Error ? error.message : String(error)
+      console.error(`[${resolved.agentId}] approval:stream:error`, {
+        chatId,
+        runId: resolved.runId,
+        toolCallId: effectiveToolCallId,
+        error: message,
+      })
+      return "The resumed agent stream failed. Please retry."
+    },
     execute: async ({ writer }) => {
       try {
         while (true) {

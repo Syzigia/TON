@@ -44,6 +44,19 @@ export const ImageCard = memo(function ImageCard({
     version: file.modifiedAt,
     download: true,
   })
+  const resolvedWidth = file.imageWidth ?? imageMetadata?.width
+  const resolvedHeight = file.imageHeight ?? imageMetadata?.height
+
+  // Clamp portrait images to a max of 3:4 so they always fill the column width
+  // without leaving empty (black) space on the sides.
+  const MIN_WIDTH_RATIO = 3 / 4 // widest portrait we allow
+  const naturalRatio =
+    resolvedWidth && resolvedHeight ? resolvedWidth / resolvedHeight : 1
+  const clampedRatio = Math.max(naturalRatio, MIN_WIDTH_RATIO)
+  const resolvedAspectRatio =
+    resolvedWidth && resolvedHeight
+      ? `${resolvedWidth * (clampedRatio / naturalRatio)}/${resolvedHeight}`
+      : "1/1"
 
   return (
     <div className="flex flex-col">
@@ -54,11 +67,7 @@ export const ImageCard = memo(function ImageCard({
             className="flex w-full items-center justify-center py-16"
             aria-hidden
             style={{
-              aspectRatio: imageMetadata
-                ? `${imageMetadata.width}/${imageMetadata.height}`
-                : file.imageWidth && file.imageHeight
-                  ? `${file.imageWidth}/${file.imageHeight}`
-                  : "1/1",
+              aspectRatio: resolvedAspectRatio,
             }}
           >
             <FileImage className="size-10 text-[#3a4a52]" />
@@ -71,21 +80,20 @@ export const ImageCard = memo(function ImageCard({
             loading="lazy"
             decoding="async"
             containerStyle={{
-              aspectRatio: imageMetadata
-                ? `${imageMetadata.width}/${imageMetadata.height}`
-                : file.imageWidth && file.imageHeight
-                  ? `${file.imageWidth}/${file.imageHeight}`
-                  : "1/1",
-              maxHeight: "420px",
+              aspectRatio: resolvedAspectRatio,
             }}
             imageClassName="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-            onLoad={(event) =>
+            onLoad={(event) => {
+              if (file.imageWidth && file.imageHeight) {
+                return
+              }
+
               onRegisterImageMetadata(
                 file.path,
                 event.currentTarget.naturalWidth,
                 event.currentTarget.naturalHeight
               )
-            }
+            }}
             onError={() => setHasError(true)}
           />
         )}
@@ -99,11 +107,9 @@ export const ImageCard = memo(function ImageCard({
           </p>
           <p className="text-xs text-[#8ca0a8]">
             {formatBytes(file.size)}
-            {imageMetadata
-              ? ` \u00b7 ${imageMetadata.width}\u00d7${imageMetadata.height}`
-              : file.imageWidth && file.imageHeight
-                ? ` \u00b7 ${file.imageWidth}\u00d7${file.imageHeight}`
-                : ""}
+            {resolvedWidth && resolvedHeight
+              ? ` · ${resolvedWidth}×${resolvedHeight}`
+              : ""}
           </p>
         </div>
 
