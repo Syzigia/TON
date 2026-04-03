@@ -9,6 +9,7 @@ const nextConfig = {
     root: __dirname,
   },
   serverExternalPackages: [
+    "@napi-rs/canvas",
     "sharp",
     "pdfkit",
     "fontkit",
