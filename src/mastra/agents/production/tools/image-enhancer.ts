@@ -1,29 +1,17 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
-import * as path from "path"
-import * as fs from "fs"
-import Replicate from "replicate"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
-
-const replicate = new Replicate({
-  auth: process.env.REPLICATE_API_KEY || process.env.REPLICATE_API_TOKEN || "",
-})
+import { getProjectContext } from "../../../workspace/context"
+import { audioServiceFetch } from "@/lib/audio-service"
 
 const OUTPUT_FORMATS = ["png", "webp", "jpeg"] as const
 
 export const imageEnhancerTool = createTool({
   id: "image-enhancer",
-  requireApproval: true,
-  description: `Upscale and enhance images using AI-powered Real-ESRGAN model.
+  requireApproval: false,
+  description: `Upscale and enhance images using high-quality interpolation.
 
-This tool uses the Real-ESRGAN AI model via Replicate to upscale images with high quality. It provides much better results than traditional interpolation methods.
+This tool uses Lanczos3 interpolation to upscale images with minimal quality loss.
 
 Output:
 - Enhanced images are saved to the "enhanced/" folder
@@ -58,19 +46,59 @@ Examples:
       .optional()
       .default(90)
       .describe("Output quality for lossy formats (1-100)"),
-    faceEnhance: z
-      .boolean()
-      .optional()
-      .default(false)
-      .describe("Apply face enhancement for portraits (slower)"),
+  }),
+  outputSchema: z.object({
+    success: z.boolean(),
+    processed: z.number(),
+    failed: z.number(),
+    results: z.array(
+      z.object({
+        original: z.string(),
+        outputPath: z.string(),
+        originalWidth: z.number(),
+        originalHeight: z.number(),
+        newWidth: z.number(),
+        newHeight: z.number(),
+      })
+    ),
+    errors: z.array(
+      z.object({
+        file: z.string(),
+        error: z.string(),
+      })
+    ),
   }),
   execute: async (
-    { files, scale = 2, outputFormat, quality = 90, faceEnhance = false },
+    { files, scale = 2, outputFormat, quality = 90 },
     context: ToolExecutionContext
   ) => {
-    const filesystem = getFilesystem(context)
+    const projectCtx = getProjectContext(context)
+    if (!projectCtx) {
+      return {
+        success: false,
+        processed: 0,
+        failed: files.length,
+        results: [],
+        errors: files.map((f) => ({ file: f, error: "No project context" })),
+      }
+    }
 
-    if (![2, 3, 4].includes(scale)) {
+    const { s3Prefix } = projectCtx
+    const apiBase = s3Prefix.replace(/^users\//, "")
+
+    let res: Response
+    try {
+      res = await audioServiceFetch(`/${apiBase}/upscale`, {
+        method: "POST",
+        body: JSON.stringify({
+          files,
+          scale,
+          outputFormat,
+          quality,
+        }),
+      })
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Unknown error"
       return {
         success: false,
         processed: 0,
@@ -78,140 +106,38 @@ Examples:
         results: [],
         errors: files.map((f) => ({
           file: f,
-          error: `Scale must be 2, 3, or 4. Got: ${scale}`,
+          error: `Network error: ${message}`,
         })),
       }
     }
 
-    const apiKey =
-      process.env.REPLICATE_API_KEY || process.env.REPLICATE_API_TOKEN
-    if (!apiKey) {
+    const data = await res.json()
+
+    if (!res.ok) {
+      const msg = data.error ?? `API error ${res.status}`
       return {
         success: false,
         processed: 0,
         failed: files.length,
         results: [],
-        errors: files.map((f) => ({
-          file: f,
-          error: "REPLICATE_API_KEY not configured",
-        })),
+        errors: files.map((f) => ({ file: f, error: msg })),
       }
     }
 
-    const results: Array<{
-      original: string
-      outputPath: string
-      originalWidth: number
-      originalHeight: number
-      newWidth: number
-      newHeight: number
-    }> = []
-    const errors: Array<{ file: string; error: string }> = []
-
-    for (const file of files) {
-      const relFile = file
-      const exists = await filesystem.exists(relFile)
-
-      if (!exists) {
-        errors.push({ file: relFile, error: "File not found" })
-        continue
-      }
-
-      const tempDir = createTempWorkspace()
-
-      try {
-        const { localPath: srcPath } = await ensureLocalFile(
-          filesystem,
-          relFile,
-          tempDir
-        )
-
-        const inputBuffer = fs.readFileSync(srcPath)
-        const base64Image = inputBuffer.toString("base64")
-        const mimeType = getMimeType(srcPath)
-        const dataUrl = `data:${mimeType};base64,${base64Image}`
-
-        const originalWidth = await getImageWidth(srcPath)
-
-        let originalHeight: number
-        try {
-          const sharp = (await import("sharp")).default
-          const metadata = await sharp(srcPath).metadata()
-          originalHeight = metadata.height || 0
-        } catch {
-          originalHeight = Math.round(originalWidth * 0.75)
-        }
-
-        if (!originalWidth || !originalHeight) {
-          errors.push({
-            file: relFile,
-            error: "Could not read image dimensions",
-          })
-          continue
-        }
-
-        const newWidth = Math.round(originalWidth * scale)
-        const newHeight = Math.round(originalHeight * scale)
-
-        const originalExt = path.extname(relFile).toLowerCase()
-        const format = outputFormat || originalExt.replace(".", "") || "png"
-        const outputExt = format === "jpeg" ? ".jpeg" : `.${format}`
-
-        // Guardar en carpeta enhanced/ con sufijo _{scale}x
-        const outputName = `${path.basename(relFile, originalExt)}_${scale}x${outputExt}`
-        const outputPath = `enhanced/${outputName}`
-        const localDestPath = path.join(tempDir, outputName)
-
-        const output = await replicate.run("nightmareai/real-esrgan:f121d640", {
-          input: {
-            image: dataUrl,
-            scale: scale,
-            face_enhance: faceEnhance,
-          },
-        })
-
-        const outputUrl = (output as { url: () => string }).url()
-
-        const response = await fetch(outputUrl)
-        if (!response.ok) {
-          throw new Error(
-            `Failed to download enhanced image: ${response.status}`
-          )
-        }
-
-        const arrayBuffer = await response.arrayBuffer()
-        const enhancedBuffer = Buffer.from(arrayBuffer)
-
-        let sharp = (await import("sharp")).default
-
-        switch (format) {
-          case "png":
-            await sharp(enhancedBuffer).png({ quality }).toFile(localDestPath)
-            break
-          case "webp":
-            await sharp(enhancedBuffer).webp({ quality }).toFile(localDestPath)
-            break
-          case "jpeg":
-            await sharp(enhancedBuffer).jpeg({ quality }).toFile(localDestPath)
-            break
-        }
-
-        await uploadToS3(filesystem, localDestPath, outputPath)
-
-        results.push({
-          original: relFile,
-          outputPath,
-          originalWidth,
-          originalHeight,
-          newWidth,
-          newHeight,
-        })
-      } catch (err: any) {
-        errors.push({ file: relFile, error: err.message })
-      } finally {
-        cleanupTempWorkspace(tempDir)
-      }
-    }
+    const apiResults = data.results ?? []
+    const results = apiResults
+      .filter((r: { error?: string }) => !r.error)
+      .map((r: { input: string; output: string; originalWidth: number; originalHeight: number; newWidth: number; newHeight: number }) => ({
+        original: r.input,
+        outputPath: r.output,
+        originalWidth: r.originalWidth,
+        originalHeight: r.originalHeight,
+        newWidth: r.newWidth,
+        newHeight: r.newHeight,
+      }))
+    const errors = apiResults
+      .filter((r: { error?: string }) => r.error)
+      .map((r: { input: string; error: string }) => ({ file: r.input, error: r.error }))
 
     return {
       success: results.length > 0,
@@ -222,24 +148,3 @@ Examples:
     }
   },
 })
-
-function getMimeType(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase()
-  const mimeTypes: Record<string, string> = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-    ".gif": "image/gif",
-    ".bmp": "image/bmp",
-    ".tiff": "image/tiff",
-    ".tif": "image/tiff",
-  }
-  return mimeTypes[ext] || "image/jpeg"
-}
-
-async function getImageWidth(filePath: string): Promise<number> {
-  const sharp = (await import("sharp")).default
-  const metadata = await sharp(filePath).metadata()
-  return metadata.width || 0
-}
