@@ -2,9 +2,23 @@ import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import { getProjectContext } from "../../../workspace/context"
+import {
+  emitWorkspaceEventByPrefix,
+  deriveFolders,
+} from "../../../workspace/events"
 import { audioServiceFetch } from "@/lib/audio-service"
 
 const OUTPUT_FORMATS = ["png", "webp", "jpeg"] as const
+
+type ImageEnhancerApiResult = {
+  input: string
+  output: string
+  originalWidth: number
+  originalHeight: number
+  newWidth: number
+  newHeight: number
+  error?: string
+}
 
 export const imageEnhancerTool = createTool({
   id: "image-enhancer",
@@ -124,10 +138,10 @@ Examples:
       }
     }
 
-    const apiResults = data.results ?? []
+    const apiResults: ImageEnhancerApiResult[] = data.results ?? []
     const results = apiResults
-      .filter((r: { error?: string }) => !r.error)
-      .map((r: { input: string; output: string; originalWidth: number; originalHeight: number; newWidth: number; newHeight: number }) => ({
+      .filter((r) => !r.error)
+      .map((r) => ({
         original: r.input,
         outputPath: r.output,
         originalWidth: r.originalWidth,
@@ -136,8 +150,24 @@ Examples:
         newHeight: r.newHeight,
       }))
     const errors = apiResults
-      .filter((r: { error?: string }) => r.error)
-      .map((r: { input: string; error: string }) => ({ file: r.input, error: r.error }))
+      .filter((r) => r.error)
+      .map((r) => ({
+        file: r.input,
+        error: r.error ?? "Unknown error",
+      }))
+
+    if (results.length > 0) {
+      const outputPaths = results.map((r) => r.outputPath)
+      void emitWorkspaceEventByPrefix({
+        s3Prefix,
+        eventType: "files_added",
+        payload: {
+          paths: outputPaths,
+          folders: deriveFolders(outputPaths),
+          source: "image-enhancer",
+        },
+      })
+    }
 
     return {
       success: results.length > 0,
