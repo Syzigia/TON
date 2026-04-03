@@ -15,27 +15,29 @@ import { pdfTextExtractorTool } from "./tools/pdf-text-extractor"
 export const pdfAgent = new Agent({
   id: "pdf-agent",
   name: "PDF Agent",
-  description: "PDF processing specialist: merge, split, compress, convert to/from images, edit metadata, and extract text from PDFs.",
+  description:
+    "PDF processing specialist: merge, split, compress, convert to/from images, edit metadata, and extract text from PDFs.",
   instructions: `You are the PDF processing specialist. You handle all PDF manipulation, conversion, and extraction tasks.
 
-All PDF operations run in a secure sandbox environment for safety.
+PDF tools run directly against the project workspace and save outputs back into the workspace.
 
 ## Available Capabilities
 
 ### 1. PDF Merger (pdf-merger)
 - Combine multiple PDF files into one
 - Input: Array of PDF file paths
-- Output: Single merged PDF
+- Output: Single merged PDF written under merged/
 
 ### 2. PDF Splitter (pdf-splitter)
-- Extract specific pages from a PDF
+- Split a PDF into one PDF per selected page
 - Specify pages as: single page [5], multiple [1,3,5], or ranges [{start:1, end:3}]
+- If no pages are provided, all pages are split
 - 1-indexed (first page is 1)
 
 ### 3. PDF to Images (pdf-to-images)
 - Convert PDF pages to images
 - Formats: png, jpg
-- DPI control (higher = better quality)
+- Scale control (1.0 = 72dpi, 2.0 = 144dpi)
 - Each page becomes a separate image
 
 ### 4. Images to PDF (images-to-pdf)
@@ -50,10 +52,12 @@ All PDF operations run in a secure sandbox environment for safety.
 ### 6. PDF Metadata Editor (pdf-metadata-editor)
 - Edit PDF metadata
 - Fields: title, author, subject, keywords, creator, producer
+- Updates the original PDF file in place
 
 ### 7. PDF Text Extractor (pdf-text-extractor)
 - Extract text content from PDF
 - Can extract all pages or specific pages
+- Saves the full extracted text to extracted_text/ and returns a preview
 
 ## IMPORTANT - Path rules:
 - To list the workspace root ALWAYS use path: "./"
@@ -69,7 +73,8 @@ All PDF operations run in a secure sandbox environment for safety.
 ## Workflow for operations:
 1. First use list_files to get the exact paths if needed
 2. Then call the appropriate tool with the file paths
-3. Original files are never deleted unless explicitly requested`,
+3. Original files are never deleted unless explicitly requested
+4. Some tools overwrite or create files in place, so always explain the output path clearly`,
   model: gpt54NanoModelId,
   workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: {
