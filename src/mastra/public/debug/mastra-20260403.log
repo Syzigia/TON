@@ -1,0 +1,32 @@
+[2026-04-03T00:38:41.659Z] [ERROR] [pdf-text-extractor] Invalid module "pdfjs-dist\legacy\build\pdf.mjs" is not a valid package name imported from C:\Users\jorge\Code\ton\test-mastra\.mastra\output\index.mjs
+  Details: {
+  "inputPath": "./Herramientas_Agente_IA_para_Creativos.pdf"
+}
+  Stack: TypeError [ERR_INVALID_MODULE_SPECIFIER]: Invalid module "pdfjs-dist\legacy\build\pdf.mjs" is not a valid package name imported from C:\Users\jorge\Code\ton\test-mastra\.mastra\output\index.mjs
+    at parsePackageName (node:internal/modules/package_json_reader:272:11)
+    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:283:53)
+    at packageResolve (node:internal/modules/esm/resolve:768:81)
+    at moduleResolve (node:internal/modules/esm/resolve:858:18)
+    at defaultResolve (node:internal/modules/esm/resolve:990:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:718:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:735:38)
+    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:764:52)
+    at #resolve (node:internal/modules/esm/loader:700:17)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:620:35)
+
+[2026-04-03T00:38:48.533Z] [ERROR] [pdf-text-extractor] Invalid module "pdfjs-dist\legacy\build\pdf.mjs" is not a valid package name imported from C:\Users\jorge\Code\ton\test-mastra\.mastra\output\index.mjs
+  Details: {
+  "inputPath": "./Herramientas_Agente_IA_para_Creativos.pdf"
+}
+  Stack: TypeError [ERR_INVALID_MODULE_SPECIFIER]: Invalid module "pdfjs-dist\legacy\build\pdf.mjs" is not a valid package name imported from C:\Users\jorge\Code\ton\test-mastra\.mastra\output\index.mjs
+    at parsePackageName (node:internal/modules/package_json_reader:272:11)
+    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:283:53)
+    at packageResolve (node:internal/modules/esm/resolve:768:81)
+    at moduleResolve (node:internal/modules/esm/resolve:858:18)
+    at defaultResolve (node:internal/modules/esm/resolve:990:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:718:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:735:38)
+    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:764:52)
+    at #resolve (node:internal/modules/esm/loader:700:17)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:620:35)
+

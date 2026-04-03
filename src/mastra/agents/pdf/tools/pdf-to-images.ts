@@ -1,18 +1,7 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
-import * as path from "path"
-import * as fs from "fs"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
-import { VercelSandbox, CONTAINER_WORK_DIR } from "../sandbox/vercel-sandbox"
-
-const docker = new VercelSandbox()
+import { getFilesystem } from "../../../workspace/context"
 
 const OUTPUT_FORMATS = ["png", "jpg"] as const
 
@@ -21,11 +10,11 @@ export const pdfToImagesTool = createTool({
   requireApproval: false,
   description: `Convert PDF pages to images.
 
-Each page of the PDF becomes an individual image. The PDFs are processed in a secure sandbox environment.
+Each page of the PDF becomes an individual image.
 
 Examples:
 - Convert to PNG: { inputPath: "document.pdf" }
-- Convert to JPG with DPI: { inputPath: "doc.pdf", format: "jpg", dpi: 150 }
+- Convert to JPG with higher scale: { inputPath: "doc.pdf", format: "jpg", scale: 2.0 }
 - Specific pages: { inputPath: "doc.pdf", pages: [1, 2, 3] }`,
   inputSchema: z.object({
     inputPath: z.string().describe("Path to the input PDF file"),
@@ -34,23 +23,18 @@ Examples:
       .optional()
       .default("png")
       .describe("Output image format"),
-    dpi: z
+    scale: z
       .number()
       .positive()
       .optional()
-      .default(72)
-      .describe("Resolution in DPI (higher = better quality, larger file)"),
+      .default(1.0)
+      .describe("Render scale factor (1.0 = 72dpi, 2.0 = 144dpi, etc.)"),
     pages: z
       .array(z.number().positive())
       .optional()
       .describe(
         "Specific pages to convert (1-indexed). If not provided, all pages are converted"
       ),
-    outputFolder: z
-      .string()
-      .optional()
-      .default("output/pdf-images")
-      .describe("Output folder for images"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -59,22 +43,19 @@ Examples:
     message: z.string(),
   }),
   execute: async (
-    {
-      inputPath,
-      format = "png",
-      dpi = 72,
-      pages,
-      outputFolder = "output/pdf-images",
-    },
+    { inputPath, format = "png", scale = 1.0, pages },
     context: ToolExecutionContext
   ) => {
-    const filesystem = getFilesystem(context)
+    const wfs = getFilesystem(context)
 
-    console.log("[pdf-to-images] Starting:", { inputPath, format, dpi, pages })
+    console.log("[pdf-to-images] Starting:", {
+      inputPath,
+      format,
+      scale,
+      pages,
+    })
 
-    const relInput = inputPath
-    const exists = await filesystem.exists(relInput)
-
+    const exists = await wfs.exists(inputPath)
     if (!exists) {
       return {
         success: false,
@@ -84,95 +65,55 @@ Examples:
       }
     }
 
-    const tempDir = createTempWorkspace()
-
     try {
-      const { localPath: srcPath } = await ensureLocalFile(
-        filesystem,
-        relInput,
-        tempDir
-      )
+      const buffer = (await wfs.readFile(inputPath)) as Buffer
 
-      const inputFileName = path.basename(srcPath)
-      const containerInputPath = `${CONTAINER_WORK_DIR}/input/${inputFileName}`
-      const simpleFileName = "input.pdf"
-      const containerSimplePath = `${CONTAINER_WORK_DIR}/input/${simpleFileName}`
+      // Dynamic imports for ESM modules
+      // Build path at runtime to prevent bundler from converting slashes on Windows
+      const pdfjsModule = ["pdfjs-dist", "legacy", "build", "pdf.mjs"].join("/")
+      const pdfjsLib = await import(pdfjsModule)
+      const { createCanvas } = await import("@napi-rs/canvas")
 
-      const script = `
-        const fs = require('fs');
-        const path = require('path');
-        const { execSync } = require('child_process');
+      const data = new Uint8Array(buffer)
+      const doc = await pdfjsLib.getDocument({ data }).promise
 
-        async function convert() {
-          // Create simple alias for the file to avoid Unicode issues with pdftoppm
-          fs.copyFileSync('${containerInputPath}', '${containerSimplePath}');
-          
-          const totalPages = ${pages ? pages.length : "null"};
-          
-          const baseName = 'output';
-          const outputDir = '${CONTAINER_WORK_DIR}/output';
-          
-          if (!fs.existsSync(outputDir)) {
-            fs.mkdirSync(outputDir, { recursive: true });
-          }
-          
-          const startPage = ${pages ? Math.min(...pages) : 1};
-          const endPage = ${pages ? Math.max(...pages) : 1};
-          const imgFormat = '${format}';
-          
-          execSync('pdftoppm -f ' + startPage + ' -l ' + endPage + ' -r ${dpi} -' + imgFormat + ' ${containerSimplePath} ' + path.join(outputDir, baseName));
-          
-          const files = fs.readdirSync(outputDir).filter(f => f.startsWith(baseName + '-'));
-          files.sort();
-          
-          const outputFiles = [];
-          for (let i = 0; i < files.length; i++) {
-            const ext = '${format}';
-            const finalName = baseName + '_page' + (i + 1) + '.' + ext;
-            fs.renameSync(path.join(outputDir, files[i]), path.join(outputDir, finalName));
-            outputFiles.push(finalName);
-          }
-          
-          console.log('CONVERTED:' + outputFiles.join(','));
-        }
+      const totalPages = doc.numPages
+      const pagesToConvert = pages
+        ? pages.filter((p) => p >= 1 && p <= totalPages)
+        : Array.from({ length: totalPages }, (_, i) => i + 1)
 
-        convert().catch(err => {
-          console.error('ERROR:', err.message);
-          process.exit(1);
-        });
-      `
-
-      const outputLocalPath = path.join(tempDir, "output")
-      if (!fs.existsSync(outputLocalPath)) {
-        fs.mkdirSync(outputLocalPath, { recursive: true })
-      }
-
-      const result = await docker.execute(script, [srcPath], ["*.png", "*.jpg"])
-
-      if (!result.success) {
-        return {
-          success: false,
-          outputFiles: [],
-          pageCount: 0,
-          message: result.error || "Failed to convert PDF to images",
-        }
-      }
+      const fileName = inputPath.split("/").pop() || inputPath
+      const ext = fileName.includes(".") ? `.${fileName.split(".").pop()}` : ""
+      const baseName = fileName.replace(ext, "")
 
       const outputFiles: string[] = []
-      const baseName = path.basename(relInput, ".pdf")
 
-      const pageCount =
-        pages?.length || parseInt(result.output?.split(":")[1] || "0") || 1
+      for (const pageNum of pagesToConvert) {
+        const page = await doc.getPage(pageNum)
+        const viewport = page.getViewport({ scale })
 
-      for (let i = 1; i <= pageCount; i++) {
-        const outputFileName = `${baseName}_page${i}.${format}`
-        const s3OutputPath = `${outputFolder}/${outputFileName}`
+        const canvas = createCanvas(
+          Math.floor(viewport.width),
+          Math.floor(viewport.height)
+        )
+        const ctx = canvas.getContext("2d")
 
-        const localFile = path.join(outputLocalPath, outputFileName)
-        if (fs.existsSync(localFile)) {
-          await uploadToS3(filesystem, localFile, s3OutputPath)
-          outputFiles.push(s3OutputPath)
+        await page.render({
+          canvas: null,
+          canvasContext: ctx as any,
+          viewport,
+        }).promise
+
+        let imageBuffer: Buffer
+        if (format === "jpg") {
+          imageBuffer = Buffer.from(canvas.toBuffer("image/jpeg"))
+        } else {
+          imageBuffer = Buffer.from(canvas.toBuffer("image/png"))
         }
+
+        const outputPath = `pdf_images/${baseName}_page${pageNum}.${format}`
+        await wfs.writeFile(outputPath, imageBuffer)
+        outputFiles.push(outputPath)
       }
 
       return {
@@ -189,8 +130,6 @@ Examples:
         pageCount: 0,
         message: err.message,
       }
-    } finally {
-      cleanupTempWorkspace(tempDir)
     }
   },
 })

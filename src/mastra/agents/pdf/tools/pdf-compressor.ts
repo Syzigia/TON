@@ -1,19 +1,8 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
-import * as path from "path"
-import * as fs from "fs"
+import { PDFDocument } from "pdf-lib"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
-import { VercelSandbox, CONTAINER_WORK_DIR } from "../sandbox/vercel-sandbox"
-import { sanitizeFilename } from "../utils"
-
-const docker = new VercelSandbox()
+import { getFilesystem } from "../../../workspace/context"
 
 const COMPRESSION_LEVELS = ["low", "medium", "high"] as const
 
@@ -27,12 +16,9 @@ Compression levels:
 - medium: Balanced compression (default)
 - high: Maximum compression, lower quality
 
-The PDFs are processed in a secure sandbox environment.
-
 Examples:
 - Compress with default settings: { inputPath: "large.pdf" }
-- High compression: { inputPath: "document.pdf", level: "high" }
-- Custom output: { inputPath: "doc.pdf", outputPath: "output/compressed.pdf" }`,
+- High compression: { inputPath: "document.pdf", level: "high" }`,
   inputSchema: z.object({
     inputPath: z.string().describe("Path to the input PDF file"),
     level: z
@@ -40,12 +26,6 @@ Examples:
       .optional()
       .default("medium")
       .describe("Compression level"),
-    outputPath: z
-      .string()
-      .optional()
-      .describe(
-        "Output path for compressed PDF (default: output/compressed.pdf)"
-      ),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -56,16 +36,14 @@ Examples:
     message: z.string(),
   }),
   execute: async (
-    { inputPath, level = "medium", outputPath = "output/compressed.pdf" },
+    { inputPath, level = "medium" },
     context: ToolExecutionContext
   ) => {
-    const filesystem = getFilesystem(context)
+    const fs = getFilesystem(context)
 
     console.log("[pdf-compressor] Starting:", { inputPath, level })
 
-    const relInput = inputPath
-    const exists = await filesystem.exists(relInput)
-
+    const exists = await fs.exists(inputPath)
     if (!exists) {
       return {
         success: false,
@@ -77,97 +55,51 @@ Examples:
       }
     }
 
-    const tempDir = createTempWorkspace()
-
     try {
-      const { localPath: srcPath, size: originalSize } = await ensureLocalFile(
-        filesystem,
-        relInput,
-        tempDir
-      )
-
-      const inputFileName = path.basename(srcPath)
-      const containerInputPath = `${CONTAINER_WORK_DIR}/input/${inputFileName}`
-
-      const outputFileName = path.basename(outputPath)
-      const outputLocalPath = path.join(tempDir, outputFileName)
-      const sanitizedOutputFileName = sanitizeFilename(outputFileName)
-      const containerOutputPath = `${CONTAINER_WORK_DIR}/output/${sanitizedOutputFileName}`
+      const buffer = (await fs.readFile(inputPath)) as Buffer
+      const originalSize = buffer.length
 
       const compressionSettings = {
-        low: { quality: 0.8, compressObjects: false },
-        medium: { quality: 0.5, compressObjects: true },
-        high: { quality: 0.3, compressObjects: true },
+        low: { compressObjects: false },
+        medium: { compressObjects: true },
+        high: { compressObjects: true },
       }
 
       const settings = compressionSettings[level]
 
-      const script = `
-        const { PDFDocument } = require('pdf-lib');
-        const fs = require('fs');
-        const path = require('path');
+      const pdf = await PDFDocument.load(buffer)
 
-        async function compress() {
-          const inputPath = '${containerInputPath}';
-          const outputPath = '${containerOutputPath}';
-          
-          const pdfBytes = fs.readFileSync(inputPath);
-          const pdf = await PDFDocument.load(pdfBytes);
-          
-          const compressedPdf = await PDFDocument.create();
-          const pages = await compressedPdf.copyPages(pdf, pdf.getPageIndices());
-          pages.forEach(page => compressedPdf.addPage(page));
-          
-          const compressedBytes = await compressedPdf.save({
-            useObjectStreams: ${settings.compressObjects}
-          });
-          
-          fs.writeFileSync(outputPath, Buffer.from(compressedBytes));
-          
-          const originalSize = fs.statSync(inputPath).size;
-          const compressedSize = fs.statSync(outputPath).size;
-          const reduction = ((originalSize - compressedSize) / originalSize * 100).toFixed(1);
-          
-          console.log('COMPRESSED_OK:' + originalSize + ':' + compressedSize + ':' + reduction + '%');
-        }
+      // Re-serialize the PDF through a fresh document to strip unused objects
+      const compressedPdf = await PDFDocument.create()
+      const pages = await compressedPdf.copyPages(pdf, pdf.getPageIndices())
+      pages.forEach((page) => compressedPdf.addPage(page))
 
-        compress().catch(err => {
-          console.error('ERROR:', err.message);
-          process.exit(1);
-        });
-      `
+      const compressedBytes = await compressedPdf.save({
+        useObjectStreams: settings.compressObjects,
+      })
 
-      const result = await docker.execute(
-        script,
-        [srcPath],
-        [path.join(tempDir, sanitizedOutputFileName)]
-      )
+      const compressedSize = compressedBytes.length
+      const reductionPct = (
+        ((originalSize - compressedSize) / originalSize) *
+        100
+      ).toFixed(1)
 
-      if (!result.success || !result.files || result.files.length === 0) {
-        return {
-          success: false,
-          outputPath: "",
-          originalSize: 0,
-          compressedSize: 0,
-          reduction: "0%",
-          message: result.error || "Failed to compress PDF",
-        }
-      }
+      const fileName = inputPath.split("/").pop() || inputPath
+      const ext = fileName.includes(".")
+        ? `.${fileName.split(".").pop()}`
+        : ".pdf"
+      const baseName = fileName.replace(ext, "")
+      const outputPath = `compressed/${baseName}_compressed${ext}`
 
-      await uploadToS3(filesystem, result.files[0], outputPath)
-
-      const outputParts = result.output?.split(":") || []
-      const original = parseInt(outputParts[1]) || originalSize
-      const compressed = parseInt(outputParts[2]) || 0
-      const reduction = outputParts[3] || "0%"
+      await fs.writeFile(outputPath, compressedBytes)
 
       return {
         success: true,
         outputPath,
-        originalSize: original,
-        compressedSize: compressed,
-        reduction,
-        message: `Compressed ${path.basename(relInput)}: ${(original / 1024 / 1024).toFixed(2)}MB → ${(compressed / 1024 / 1024).toFixed(2)}MB (${reduction} reduction)`,
+        originalSize,
+        compressedSize,
+        reduction: `${reductionPct}%`,
+        message: `Compressed ${fileName}: ${(originalSize / 1024 / 1024).toFixed(2)}MB → ${(compressedSize / 1024 / 1024).toFixed(2)}MB (${reductionPct}% reduction)`,
       }
     } catch (err: any) {
       console.error("[pdf-compressor] Error:", err.message)
@@ -179,8 +111,6 @@ Examples:
         reduction: "0%",
         message: err.message,
       }
-    } finally {
-      cleanupTempWorkspace(tempDir)
     }
   },
 })
