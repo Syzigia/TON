@@ -1,19 +1,9 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
-import * as path from "path"
-import * as fs from "fs"
+import { PDFDocument } from "pdf-lib"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
-import { VercelSandbox, CONTAINER_WORK_DIR } from "../sandbox/vercel-sandbox"
-import { sanitizeFilename } from "../utils"
-
-const docker = new VercelSandbox()
+import { getFilesystem } from "../../../workspace/context"
+import { getErrorMessage } from "../utils"
 
 export const pdfMetadataEditorTool = createTool({
   id: "pdf-metadata-editor",
@@ -27,8 +17,6 @@ Editable metadata fields:
 - keywords: Comma-separated keywords
 - creator: Application that created the PDF
 - producer: Application that produced the PDF
-
-The PDFs are processed in a secure sandbox environment.
 
 Examples:
 - Set title and author: { inputPath: "doc.pdf", metadata: { title: "My Document", author: "John Doe" } }
@@ -45,27 +33,18 @@ Examples:
         producer: z.string().optional(),
       })
       .describe("Metadata fields to update"),
-    outputPath: z
-      .string()
-      .optional()
-      .describe("Output path for edited PDF (default: overwrites original)"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
     outputPath: z.string(),
     message: z.string(),
   }),
-  execute: async (
-    { inputPath, metadata, outputPath },
-    context: ToolExecutionContext
-  ) => {
-    const filesystem = getFilesystem(context)
+  execute: async ({ inputPath, metadata }, context: ToolExecutionContext) => {
+    const fs = getFilesystem(context)
 
     console.log("[pdf-metadata-editor] Starting:", { inputPath, metadata })
 
-    const relInput = inputPath
-    const exists = await filesystem.exists(relInput)
-
+    const exists = await fs.exists(inputPath)
     if (!exists) {
       return {
         success: false,
@@ -74,89 +53,42 @@ Examples:
       }
     }
 
-    const finalOutputPath = outputPath || relInput
-    const tempDir = createTempWorkspace()
-
     try {
-      const { localPath: srcPath } = await ensureLocalFile(
-        filesystem,
-        relInput,
-        tempDir
-      )
+      const buffer = (await fs.readFile(inputPath)) as Buffer
+      const pdf = await PDFDocument.load(buffer)
 
-      const inputFileName = path.basename(srcPath)
-      const containerInputPath = `${CONTAINER_WORK_DIR}/input/${inputFileName}`
+      if (metadata.title !== undefined) pdf.setTitle(metadata.title)
+      if (metadata.author !== undefined) pdf.setAuthor(metadata.author)
+      if (metadata.subject !== undefined) pdf.setSubject(metadata.subject)
+      if (metadata.keywords !== undefined)
+        pdf.setKeywords(metadata.keywords.split(",").map((k) => k.trim()))
+      if (metadata.creator !== undefined) pdf.setCreator(metadata.creator)
+      if (metadata.producer !== undefined) pdf.setProducer(metadata.producer)
 
-      const outputFileName = path.basename(finalOutputPath)
-      const outputLocalPath = path.join(tempDir, outputFileName)
-      const sanitizedOutputFileName = sanitizeFilename(outputFileName)
-      const containerOutputPath = `${CONTAINER_WORK_DIR}/output/${sanitizedOutputFileName}`
+      const modifiedBytes = await pdf.save()
 
-      const script = `
-        const { PDFDocument } = require('pdf-lib');
-        const fs = require('fs');
-        const path = require('path');
+      // Write back to original path (overwrite)
+      await fs.writeFile(inputPath, modifiedBytes)
 
-        async function editMetadata() {
-          const inputPath = '${containerInputPath}';
-          const outputPath = '${containerOutputPath}';
-          
-          const metadata = ${JSON.stringify(metadata)};
-          
-          const pdfBytes = fs.readFileSync(inputPath);
-          const pdf = await PDFDocument.load(pdfBytes);
-          
-          if (metadata.title !== undefined) pdf.setTitle(metadata.title);
-          if (metadata.author !== undefined) pdf.setAuthor(metadata.author);
-          if (metadata.subject !== undefined) pdf.setSubject(metadata.subject);
-          if (metadata.keywords !== undefined) pdf.setKeywords(metadata.keywords.split(','));
-          if (metadata.creator !== undefined) pdf.setCreator(metadata.creator);
-          if (metadata.producer !== undefined) pdf.setProducer(metadata.producer);
-          
-          const modifiedBytes = await pdf.save();
-          fs.writeFileSync(outputPath, Buffer.from(modifiedBytes));
-          
-          console.log('METADATA_OK');
-        }
+      const updatedFields = Object.keys(metadata)
+        .filter((k) => metadata[k as keyof typeof metadata] !== undefined)
+        .join(", ")
 
-        editMetadata().catch(err => {
-          console.error('ERROR:', err.message);
-          process.exit(1);
-        });
-      `
-
-      const result = await docker.execute(
-        script,
-        [srcPath],
-        [path.join(tempDir, sanitizedOutputFileName)]
-      )
-
-      if (!result.success) {
-        return {
-          success: false,
-          outputPath: "",
-          message: result.error || "Failed to edit PDF metadata",
-        }
-      }
-
-      await uploadToS3(filesystem, outputLocalPath, finalOutputPath)
-
-      const updatedFields = Object.keys(metadata).join(", ")
+      const fileName = inputPath.split("/").pop() || inputPath
 
       return {
         success: true,
-        outputPath: finalOutputPath,
-        message: `Updated metadata: ${updatedFields} in ${path.basename(relInput)}`,
+        outputPath: inputPath,
+        message: `Updated metadata: ${updatedFields} in ${fileName}`,
       }
-    } catch (err: any) {
-      console.error("[pdf-metadata-editor] Error:", err.message)
+    } catch (err: unknown) {
+      const errorMessage = getErrorMessage(err)
+      console.error("[pdf-metadata-editor] Error:", errorMessage)
       return {
         success: false,
         outputPath: "",
-        message: err.message,
+        message: errorMessage,
       }
-    } finally {
-      cleanupTempWorkspace(tempDir)
     }
   },
 })

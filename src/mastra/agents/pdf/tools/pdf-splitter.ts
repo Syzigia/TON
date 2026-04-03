@@ -1,37 +1,26 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
-import * as path from "path"
-import * as fs from "fs"
+import { PDFDocument } from "pdf-lib"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import {
-  getFilesystem,
-  createTempWorkspace,
-  ensureLocalFile,
-  uploadToS3,
-  cleanupTempWorkspace,
-} from "../../../workspace/context"
-import { VercelSandbox, CONTAINER_WORK_DIR } from "../sandbox/vercel-sandbox"
-import { sanitizeFilename } from "../utils"
-
-const docker = new VercelSandbox()
+import { getFilesystem } from "../../../workspace/context"
+import { getErrorMessage } from "../utils"
 
 export const pdfSplitterTool = createTool({
   id: "pdf-splitter",
   requireApproval: false,
-  description: `Extract specific pages from a PDF file.
+  description: `Split a PDF into individual pages. Each page becomes its own separate PDF file.
 
-You can specify pages as:
-- Single page: pages: [5]
-- Multiple pages: pages: [1, 3, 5]
-- Range: pages: [1, 5] (extracts pages 1 through 5)
-- Or use splitRanges for ranges: splitRanges: [{ start: 1, end: 3 }]
+If no pages or splitRanges are specified, ALL pages are split into individual PDFs.
 
-The PDFs are processed in a secure sandbox environment.
+You can optionally limit which pages to split:
+- Single page: pages: [5] → produces 1 PDF
+- Multiple pages: pages: [1, 3, 5] → produces 3 PDFs
+- Ranges: splitRanges: [{ start: 1, end: 3 }] → produces 3 PDFs (one per page)
 
 Examples:
-- Extract single page: { inputPath: "document.pdf", pages: [5] }
-- Extract multiple pages: { inputPath: "doc.pdf", pages: [1, 3, 5] }
-- Extract range: { inputPath: "doc.pdf", splitRanges: [{ start: 1, end: 3 }] }`,
+- Split ALL pages: { inputPath: "document.pdf" }
+- Split specific pages: { inputPath: "doc.pdf", pages: [1, 3, 5] }
+- Split a range: { inputPath: "doc.pdf", splitRanges: [{ start: 1, end: 10 }] }`,
   inputSchema: z.object({
     inputPath: z.string().describe("Path to the input PDF file"),
     pages: z
@@ -47,11 +36,6 @@ Examples:
       )
       .optional()
       .describe("Page ranges to extract (start and end are inclusive)"),
-    outputFolder: z
-      .string()
-      .optional()
-      .default("output/split")
-      .describe("Output folder for extracted pages"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -59,16 +43,14 @@ Examples:
     message: z.string(),
   }),
   execute: async (
-    { inputPath, pages, splitRanges, outputFolder = "output/split" },
+    { inputPath, pages, splitRanges },
     context: ToolExecutionContext
   ) => {
-    const filesystem = getFilesystem(context)
+    const fs = getFilesystem(context)
 
     console.log("[pdf-splitter] Starting:", { inputPath, pages, splitRanges })
 
-    const relInput = inputPath
-    const exists = await filesystem.exists(relInput)
-
+    const exists = await fs.exists(inputPath)
     if (!exists) {
       return {
         success: false,
@@ -77,127 +59,77 @@ Examples:
       }
     }
 
-    if (
-      (!pages || pages.length === 0) &&
-      (!splitRanges || splitRanges.length === 0)
-    ) {
-      return {
-        success: false,
-        outputFiles: [],
-        message: "Please specify pages or splitRanges",
-      }
-    }
-
-    const tempDir = createTempWorkspace()
-
     try {
-      const { localPath: srcPath } = await ensureLocalFile(
-        filesystem,
-        relInput,
-        tempDir
-      )
+      const buffer = (await fs.readFile(inputPath)) as Buffer
+      const pdf = await PDFDocument.load(buffer)
+      const totalPages = pdf.getPageCount()
 
-      const inputFileName = path.basename(srcPath)
-      const containerInputPath = `${CONTAINER_WORK_DIR}/input/${inputFileName}`
+      // Collect all page indices (0-indexed)
+      // If neither pages nor splitRanges is specified, split ALL pages
+      const allPages = new Set<number>()
 
-      const extractPages = pages || []
-      const extractRanges = splitRanges || []
-
-      const script = `
-        const { PDFDocument } = require('pdf-lib');
-        const fs = require('fs');
-        const path = require('path');
-
-        async function split() {
-          const pdfBytes = fs.readFileSync('${containerInputPath}');
-          const pdf = await PDFDocument.load(pdfBytes);
-          const totalPages = pdf.getPageCount();
-          
-          const pagesToExtract = ${JSON.stringify(extractPages)};
-          const rangesToExtract = ${JSON.stringify(extractRanges)};
-          
-          const allPages = new Set();
-          
-          for (const p of pagesToExtract) {
-            if (p >= 1 && p <= totalPages) allPages.add(p - 1);
-          }
-          
-          for (const range of rangesToExtract) {
-            for (let i = range.start; i <= range.end && i <= totalPages; i++) {
-              allPages.add(i - 1);
-            }
-          }
-          
-          const sortedPages = Array.from(allPages).sort((a, b) => a - b);
-          
-          if (sortedPages.length === 0) {
-            console.log('NO_PAGES');
-            return;
-          }
-          
-          const outputPdf = await PDFDocument.create();
-          const copiedPages = await outputPdf.copyPages(pdf, sortedPages);
-          copiedPages.forEach(page => outputPdf.addPage(page));
-          
-          const outputBytes = await outputPdf.save();
-          const outputPath = '${CONTAINER_WORK_DIR}/output/extracted.pdf';
-          
-          fs.writeFileSync(outputPath, outputBytes);
-          console.log('SPLIT_OK:' + sortedPages.join(','));
+      if (pages && pages.length > 0) {
+        for (const p of pages) {
+          if (p >= 1 && p <= totalPages) allPages.add(p - 1)
         }
-
-        split().catch(err => {
-          console.error('ERROR:', err.message);
-          process.exit(1);
-        });
-      `
-
-      const outputLocalPath = path.join(tempDir, "output")
-      if (!fs.existsSync(outputLocalPath)) {
-        fs.mkdirSync(outputLocalPath, { recursive: true })
+      } else if (splitRanges && splitRanges.length > 0) {
+        for (const range of splitRanges) {
+          for (let i = range.start; i <= range.end && i <= totalPages; i++) {
+            allPages.add(i - 1)
+          }
+        }
+      } else {
+        // Default: all pages
+        for (let i = 0; i < totalPages; i++) {
+          allPages.add(i)
+        }
       }
 
-      const result = await docker.execute(
-        script,
-        [srcPath],
-        [path.join(outputLocalPath, "extracted.pdf")]
-      )
+      const sortedPages = Array.from(allPages).sort((a, b) => a - b)
 
-      if (!result.success) {
+      if (sortedPages.length === 0) {
         return {
           success: false,
           outputFiles: [],
-          message: result.error || "Failed to split PDF",
+          message: "No valid pages found in the specified range",
         }
       }
 
-      const outputFileName = path.basename(relInput, ".pdf") + "_extracted.pdf"
-      const s3OutputPath = `${outputFolder}/${outputFileName}`
+      const fileName = inputPath.split("/").pop() || inputPath
+      const ext = fileName.includes(".")
+        ? `.${fileName.split(".").pop()}`
+        : ".pdf"
+      const baseName = fileName.replace(ext, "")
 
-      if (result.files && result.files.length > 0) {
-        await uploadToS3(filesystem, result.files[0], s3OutputPath)
+      // Create one PDF per page
+      const outputFiles: string[] = []
+
+      for (const pageIndex of sortedPages) {
+        const singlePagePdf = await PDFDocument.create()
+        const [copiedPage] = await singlePagePdf.copyPages(pdf, [pageIndex])
+        singlePagePdf.addPage(copiedPage)
+
+        const pageBytes = await singlePagePdf.save()
+        const pageNum = pageIndex + 1
+        const outputPath = `split/${baseName}_page${pageNum}${ext}`
+
+        await fs.writeFile(outputPath, pageBytes)
+        outputFiles.push(outputPath)
       }
-
-      const extractedPages =
-        result.output
-          ?.split(":")[1]
-          ?.split(",")
-          .map((p) => parseInt(p)) || []
 
       return {
         success: true,
-        outputFiles: [s3OutputPath],
-        message: `Extracted ${extractedPages.length} page(s) from ${path.basename(relInput)}`,
+        outputFiles,
+        message: `Split ${sortedPages.length} page(s) from ${fileName} into individual PDFs`,
       }
-    } catch (err: any) {
-      console.error("[pdf-splitter] Error:", err.message)
+    } catch (err: unknown) {
+      const errorMessage = getErrorMessage(err)
+      console.error("[pdf-splitter] Error:", errorMessage)
       return {
         success: false,
         outputFiles: [],
-        message: err.message,
+        message: errorMessage,
       }
-    } finally {
-      cleanupTempWorkspace(tempDir)
     }
   },
 })
