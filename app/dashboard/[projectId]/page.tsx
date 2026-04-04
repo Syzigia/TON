@@ -17,6 +17,7 @@ import { OtherFileCard } from "@/components/workspace/other-file-card"
 import { TextCard } from "@/components/workspace/text-card"
 import { cn } from "@/lib/utils"
 import { buildProjectImageUrl } from "@/lib/project-image-url"
+import { useOnboarding } from "@/components/onboarding/onboarding-provider"
 import {
   formatBytes,
   getFileTypeIcon,
@@ -316,6 +317,7 @@ export default function ProjectPage() {
   const { projectId } = useParams<{ projectId: string }>()
   const router = useRouter()
   const searchParams = useSearchParams()
+  const onboarding = useOnboarding()
   const chatIdFromUrl = searchParams.get("chatId")
 
   const [project, setProject] = useState<Project | null>(null)
@@ -382,6 +384,15 @@ export default function ProjectPage() {
     window.addEventListener("resize", update)
     return () => window.removeEventListener("resize", update)
   }, [])
+
+  // ── Auto-fill chat input from capabilities panel suggested prompt ──
+  useEffect(() => {
+    if (onboarding.suggestedPrompt) {
+      setInput(onboarding.suggestedPrompt)
+      onboarding.setSuggestedPrompt(null)
+      setChatExpanded(true)
+    }
+  }, [onboarding.suggestedPrompt, onboarding.setSuggestedPrompt])
 
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const bentoGridRef = useRef<HTMLDivElement>(null)
@@ -869,6 +880,11 @@ export default function ProjectPage() {
 
       return [...prev, filePath]
     })
+
+    // Onboarding: advance to chat step after first file selection
+    if (onboarding.active && onboarding.stepName === "select-files") {
+      onboarding.nextStep()
+    }
   }
 
   function clearSelectionIfWorkspaceBackground(
@@ -1505,6 +1521,11 @@ export default function ProjectPage() {
   async function handleSend() {
     if (!input.trim() || isLoading) return
 
+    // Onboarding: advance to complete after first message
+    if (onboarding.active && onboarding.stepName === "chat-with-files") {
+      onboarding.nextStep()
+    }
+
     const userText = input.trim()
 
     // Build file context once (used for both immediate send and deferred send)
@@ -1759,6 +1780,10 @@ export default function ProjectPage() {
             .join("\n")}`
         )
       }
+      // Onboarding: advance to select-files step after first upload
+      if (onboarding.active && onboarding.stepName === "upload-files" && uploadedCount > 0) {
+        onboarding.nextStep()
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       alert(`Upload failed.\n${message}`)
@@ -1982,6 +2007,7 @@ export default function ProjectPage() {
               size="sm"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading}
+              data-onboarding="upload-files"
               className="h-9 rounded-lg border border-[#1aa99d]/60 bg-gradient-to-b from-[#1fc6b6] to-[#09988b] px-3.5 text-[10px] font-semibold tracking-[0.16em] text-[#031918] shadow-[0_0_20px_rgba(0,169,152,0.25)] hover:from-[#2ad3c2] hover:to-[#0da99b]"
             >
               <Upload className="size-3.5" />
@@ -2128,6 +2154,7 @@ export default function ProjectPage() {
 
           <section
             ref={scrollContainerRef}
+            data-onboarding="select-files"
             className="relative min-h-0 w-full flex-1 overflow-y-auto pb-[110px]"
           >
             {filesLoading ? (

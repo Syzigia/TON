@@ -15,6 +15,7 @@ import {
 } from "lucide-react"
 import { buildProjectImageUrl } from "@/lib/project-image-url"
 import { ProgressiveImage } from "@/components/ui/progressive-image"
+import { useOnboarding } from "@/components/onboarding/onboarding-provider"
 import {
   gsap,
   hoverLiftEnter,
@@ -90,6 +91,7 @@ function FileKindIcon({ kind }: { kind: ProjectFileKind }) {
 
 export default function DashboardPage() {
   const router = useRouter()
+  const onboarding = useOnboarding()
   const [projects, setProjects] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
@@ -298,6 +300,10 @@ export default function DashboardPage() {
           setProjects(fetchedProjects)
           // Kick off preview fetching in background (non-blocking)
           fetchPreviews(fetchedProjects)
+          // Auto-complete onboarding if user already has projects
+          if (fetchedProjects.length > 0 && onboarding.active && onboarding.stepName === "create-project") {
+            onboarding.complete()
+          }
         }
       })
       .finally(() => {
@@ -333,6 +339,12 @@ export default function DashboardPage() {
         return next
       })
       animateNewCard(project.id)
+
+      // Onboarding: advance to upload step and navigate into the project
+      if (onboarding.active && onboarding.stepName === "create-project") {
+        onboarding.nextStep()
+        router.push(`/dashboard/${project.id}`)
+      }
     }
 
     setCreating(false)
@@ -458,6 +470,7 @@ export default function DashboardPage() {
         <form
           ref={createFormRef}
           onSubmit={handleCreate}
+          data-onboarding="create-project"
           className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
         >
           <div className="relative flex-1 sm:max-w-md">

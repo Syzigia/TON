@@ -270,6 +270,7 @@ export function ChatDock({
   return (
     <div
       ref={dockRef}
+      data-onboarding="chat-dock"
       className="absolute right-0 bottom-0 left-0 z-30 flex flex-col overflow-hidden rounded-t-2xl border-t border-r border-l border-white/10 bg-[#121516]/95 backdrop-blur-xl"
       style={{ height: DOCK_COLLAPSED_HEIGHT }}
     >
