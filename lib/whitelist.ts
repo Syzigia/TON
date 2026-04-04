@@ -1,6 +1,7 @@
 /**
  * Whitelisted user IDs that have full dashboard access.
- * All other authenticated users are redirected to the waitlist.
+ * NOTE: Currently all authenticated users have access (waitlist disabled).
+ * To re-enable waitlist, change isWhitelisted() to check whitelistedUsers.has(userId).
  *
  * Configure via WHITELISTED_USER_IDS env variable (comma-separated).
  * Example: WHITELISTED_USER_IDS=user_abc123,user_def456,user_ghi789
@@ -13,5 +14,7 @@ const whitelistedUsers = new Set(
 )
 
 export function isWhitelisted(userId: string): boolean {
-  return whitelistedUsers.has(userId)
+  // Waitlist disabled: all authenticated users have access
+  return true
+  // To re-enable waitlist, use: return whitelistedUsers.has(userId)
 }
