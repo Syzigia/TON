@@ -21,6 +21,8 @@ import {
 import { executeWithPolicy } from "@/src/mastra/agents/tool-execution"
 import { NextResponse } from "next/server"
 import { activeStreams } from "./state"
+import { logApiUsage, logSession, logError } from "@/src/mastra/lib/usage-logger"
+import { requestStore } from "@/src/mastra/lib/request-store"
 
 type StreamLike = Parameters<typeof toAISdkStream>[0] & {
   runId: string
@@ -45,6 +47,59 @@ type ChatRequestBody = {
 
 export const maxDuration = 300
 const APPROVAL_TTL_MINUTES = 30
+
+const AGENT_MODEL_MAP: Record<string, string> = {
+  coordinatorAgent: "gpt-5.3-chat",
+  productionAgent: "gpt-5.4-nano",
+  photosAgent: "gpt-5.4-mini",
+  pdfAgent: "gpt-5.4-nano",
+  audioVideoAgent: "gpt-5.4-mini",
+  creativeAgent: "gpt-5.4-mini",
+}
+
+const FILE_OPERATION_TOOLS = new Set([
+  "convert-to-webp",
+  "background-remover",
+  "format-converter",
+  "image-resizer",
+  "image-vectorizer",
+  "audio-converter",
+  "batch-asset-resizer",
+  "preflight-checker",
+  "watermark-proofer",
+  "image-enhancer",
+  "blurred-photos-detector",
+  "change-brightness",
+  "change-contrast",
+  "change-temperature",
+  "change-tint",
+  "change-saturation",
+  "adjust-vignette",
+  "adjust-grain",
+  "apply-grayscale",
+  "apply-sepia",
+  "apply-negative",
+  "apply-threshold",
+  "change-gamma",
+  "recover-highlights",
+  "recover-shadows",
+  "apply-sharpen",
+  "apply-blur",
+  "detect-edges",
+  "apply-lut",
+  "transcribe",
+  "extract-highlights",
+  "normalize-audio",
+  "remove-silence",
+  "pdf-merger",
+  "pdf-splitter",
+  "pdf-to-images",
+  "images-to-pdf",
+  "pdf-compressor",
+  "pdf-metadata-editor",
+  "pdf-text-extractor",
+  "generate-trending-report",
+])
 
 const enabledAgents = new Set<MastraAgentId>([
   "coordinatorAgent",
@@ -164,22 +219,14 @@ function enrichMessagesWithSelectedFile(
 
   const contextLines: string[] = []
   if (fileBlocks.length === 1) {
-    contextLines.push("Selected file context:")
+    contextLines.push("Selected file:")
     contextLines.push(fileBlocks[0])
-    contextLines.push(
-      "Work on this response using this file as the main target.",
-      "Use this exact path when calling tools and do not invent new paths."
-    )
   } else {
-    contextLines.push(`Context for the ${fileBlocks.length} selected files:`)
+    contextLines.push(`Selected files (${fileBlocks.length}):`)
     fileBlocks.forEach((block, index) => {
       contextLines.push(`\nFile ${index + 1}:`)
       contextLines.push(block)
     })
-    contextLines.push(
-      "\nWork on this response using these files as the main targets.",
-      "Use these exact paths when calling tools and do not invent new paths."
-    )
   }
 
   const contextBlock = `\n\n${contextLines.join("\n")}`
@@ -383,6 +430,12 @@ export async function POST(req: Request) {
   const shouldRequireApproval =
     requireApproval === true || basePolicy.action === "ask"
 
+  const sessionStart = Date.now()
+  const sessionAgents = new Set<string>([agentId])
+  let sessionTotalOps = 0
+  let sessionTotalInputTokens = 0
+  let sessionTotalOutputTokens = 0
+
   // --- Stream with abort signal, optional tool approval, and observability ---
   const enrichedMessages = enrichMessagesWithSelectedFile(
     typedMessages,
@@ -397,7 +450,9 @@ export async function POST(req: Request) {
     selectedFiles
   ) as MessageListInput
 
-  const streamResult = await executeWithPolicy<unknown>({
+  const streamResult = await requestStore.run(
+    { userId, projectId: projectId!, chatId: chatId!, runId },
+    () => executeWithPolicy<unknown>({
     run: () =>
       agent.stream(enrichedMessages, {
         ...options,
@@ -409,17 +464,59 @@ export async function POST(req: Request) {
         }),
         onStepFinish: (event: unknown) => {
           const parsed = asStepEvent(event)
-          const toolNames = parsed.toolCalls
+          const toolCalls = parsed.toolCalls
+          const toolNames = toolCalls
             ?.map((tc) => tc.toolName)
             .filter((name): name is string => typeof name === "string")
-            .join(", ")
-          const firstToolCallId = parsed.toolCalls?.[0]?.toolCallId
-          if (toolNames) {
+          const firstToolCallId = toolCalls?.[0]?.toolCallId
+          const joinedNames = toolNames?.join(", ")
+
+          if (joinedNames) {
             console.log(`[${agentId}] step:finish`, {
               runId,
               toolCallId: firstToolCallId,
-              tools: toolNames,
+              tools: joinedNames,
               usage: parsed.usage,
+            })
+
+            sessionTotalOps += toolNames!.length
+            for (const tn of toolNames!) {
+              if (FILE_OPERATION_TOOLS.has(tn)) {
+                sessionAgents.add(agentId)
+              }
+            }
+          }
+
+          const usage = parsed.usage as
+            | Record<string, number | undefined>
+            | undefined
+
+          if (usage) {
+            const inputTokens =
+              usage.inputTokens ?? usage.promptTokens ?? usage.prompt_tokens ?? 0
+            const outputTokens =
+              usage.outputTokens ?? usage.completionTokens ?? usage.completion_tokens ?? 0
+            const cachedTokens =
+              usage.cachedInputTokens ?? usage.cachedTokens ?? usage.cached_tokens ?? 0
+
+            sessionTotalInputTokens += inputTokens
+            sessionTotalOutputTokens += outputTokens
+
+            const stepStart = sessionStart
+            const stepDuration = Date.now() - stepStart
+
+            logApiUsage({
+              userId,
+              projectId,
+              chatId,
+              runId,
+              agentName: agentId,
+              toolName: joinedNames ?? undefined,
+              modelUsed: AGENT_MODEL_MAP[agentId] ?? "unknown",
+              inputTokens,
+              outputTokens,
+              cachedTokens,
+              durationMs: stepDuration,
             })
           }
         },
@@ -431,9 +528,52 @@ export async function POST(req: Request) {
             totalUsage: parsed.totalUsage,
             steps: parsed.steps?.length,
           })
+
+          const totalUsage = parsed.totalUsage as
+            | Record<string, number | undefined>
+            | undefined
+
+          if (totalUsage) {
+            const finishInput =
+              totalUsage.inputTokens ?? totalUsage.promptTokens ?? 0
+            const finishOutput =
+              totalUsage.outputTokens ?? totalUsage.completionTokens ?? 0
+
+            // Use totalUsage if it's larger (it includes sub-agent tokens)
+            if (finishInput > sessionTotalInputTokens) {
+              sessionTotalInputTokens = finishInput
+            }
+            if (finishOutput > sessionTotalOutputTokens) {
+              sessionTotalOutputTokens = finishOutput
+            }
+          }
+
+          logSession({
+            userId,
+            projectId,
+            chatId: chatId!,
+            runId,
+            agentsUsed: [...sessionAgents],
+            totalOperations: sessionTotalOps,
+            totalInputTokens: sessionTotalInputTokens,
+            totalOutputTokens: sessionTotalOutputTokens,
+            sessionDurationMs: Date.now() - sessionStart,
+          })
         },
         onAbort: () => {
           console.log(`[${agentId}] stream:aborted`, { chatId, runId })
+
+          logSession({
+            userId,
+            projectId,
+            chatId: chatId!,
+            runId,
+            agentsUsed: [...sessionAgents],
+            totalOperations: sessionTotalOps,
+            totalInputTokens: sessionTotalInputTokens,
+            totalOutputTokens: sessionTotalOutputTokens,
+            sessionDurationMs: Date.now() - sessionStart,
+          })
         },
       }),
     options: {
@@ -441,10 +581,21 @@ export async function POST(req: Request) {
       retries: 1,
       concurrencyKey: `agent-stream:${chatId}`,
     },
-  })
+  }))
 
   if (!streamResult.success || !streamResult.data) {
     activeStreams.delete(chatId)
+
+    logError({
+      userId,
+      projectId,
+      chatId,
+      runId,
+      agentName: agentId,
+      errorType: "stream_start_failed",
+      errorMessage: streamResult.message ?? "Unknown error starting stream",
+    })
+
     return NextResponse.json(
       {
         error: "Failed to start agent stream",
@@ -471,6 +622,18 @@ export async function POST(req: Request) {
         runId,
         error: message,
       })
+
+      logError({
+        userId,
+        projectId,
+        chatId,
+        runId,
+        agentName: agentId,
+        errorType: "stream_error",
+        errorMessage: message,
+        errorStack: error instanceof Error ? error.stack : undefined,
+      })
+
       return "The agent stream failed. Please retry."
     },
     execute: async ({ writer }) => {

@@ -15,6 +15,13 @@
       "when": 1775020888007,
       "tag": "0001_smart_kulan_gath",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1775266284867,
+      "tag": "0002_happy_freak",
+      "breakpoints": true
     }
   ]
 }

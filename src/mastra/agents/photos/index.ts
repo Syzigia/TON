@@ -22,6 +22,7 @@ import { applyBlurTool } from "./tools/apply-blur"
 import { detectEdgesTool } from "./tools/detect-edges"
 import { applyLutTool } from "./tools/apply-lut"
 import { getWorkspace } from "../../workspace/context"
+import { createSubAgentLogging } from "../../lib/agent-step-logger"
 
 const photosPrimaryModel =
   process.env.PHOTOS_AGENT_MODEL?.trim() || gpt54MiniModelId
@@ -88,5 +89,8 @@ export const photosAgent = new Agent({
     applyLutTool,
   },
   inputProcessors: [new ToolCallFilter(), new TokenLimiterProcessor(120_000)],
+  defaultOptions: {
+    ...createSubAgentLogging("photosAgent", "gpt-5.4-mini"),
+  },
   memory: agentMemory,
 })

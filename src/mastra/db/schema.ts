@@ -103,3 +103,104 @@ export const chatToolApprovals = sqliteTable(
     ),
   ]
 )
+
+export const usageLogs = sqliteTable(
+  "usage_logs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull(),
+    projectId: text("project_id"),
+    chatId: text("chat_id"),
+    runId: text("run_id"),
+    agentName: text("agent_name").notNull(),
+    toolName: text("tool_name"),
+    modelUsed: text("model_used").notNull(),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cachedTokens: integer("cached_tokens").notNull().default(0),
+    durationMs: integer("duration_ms").notNull().default(0),
+    timestamp: text("timestamp")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => [
+    index("idx_usage_logs_user_id").on(table.userId),
+    index("idx_usage_logs_agent_name").on(table.agentName),
+    index("idx_usage_logs_project_id").on(table.projectId),
+    index("idx_usage_logs_timestamp").on(table.timestamp),
+    index("idx_usage_logs_user_timestamp").on(table.userId, table.timestamp),
+  ]
+)
+
+export const fileOperationLogs = sqliteTable(
+  "file_operation_logs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull(),
+    projectId: text("project_id"),
+    chatId: text("chat_id"),
+    runId: text("run_id"),
+    agentName: text("agent_name").notNull(),
+    operationType: text("operation_type").notNull(),
+    fileCount: integer("file_count").notNull().default(0),
+    totalFileSizeMb: text("total_file_size_mb").notNull().default("0"),
+    durationMs: integer("duration_ms").notNull().default(0),
+    timestamp: text("timestamp")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => [
+    index("idx_file_op_logs_user_id").on(table.userId),
+    index("idx_file_op_logs_operation_type").on(table.operationType),
+    index("idx_file_op_logs_timestamp").on(table.timestamp),
+    index("idx_file_op_logs_user_timestamp").on(table.userId, table.timestamp),
+  ]
+)
+
+export const sessionLogs = sqliteTable(
+  "session_logs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull(),
+    projectId: text("project_id"),
+    chatId: text("chat_id").notNull(),
+    runId: text("run_id").notNull(),
+    agentsUsed: text("agents_used"),
+    totalOperations: integer("total_operations").notNull().default(0),
+    totalInputTokens: integer("total_input_tokens").notNull().default(0),
+    totalOutputTokens: integer("total_output_tokens").notNull().default(0),
+    sessionDurationMinutes: text("session_duration_minutes").notNull().default("0"),
+    timestamp: text("timestamp")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => [
+    index("idx_session_logs_user_id").on(table.userId),
+    index("idx_session_logs_timestamp").on(table.timestamp),
+    index("idx_session_logs_user_timestamp").on(table.userId, table.timestamp),
+  ]
+)
+
+export const errorLogs = sqliteTable(
+  "error_logs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id"),
+    projectId: text("project_id"),
+    chatId: text("chat_id"),
+    runId: text("run_id"),
+    agentName: text("agent_name"),
+    toolName: text("tool_name"),
+    errorType: text("error_type").notNull(),
+    errorMessage: text("error_message").notNull(),
+    errorStack: text("error_stack"),
+    timestamp: text("timestamp")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => [
+    index("idx_error_logs_error_type").on(table.errorType),
+    index("idx_error_logs_timestamp").on(table.timestamp),
+    index("idx_error_logs_user_id").on(table.userId),
+  ]
+)

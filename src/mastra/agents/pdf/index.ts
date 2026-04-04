@@ -3,6 +3,7 @@ import { ToolCallFilter, TokenLimiterProcessor } from "@mastra/core/processors"
 import { agentMemory } from "../../memory"
 import { gpt54NanoModelId } from "../../models/azure-openai"
 import { getWorkspace } from "../../workspace/context"
+import { createSubAgentLogging } from "../../lib/agent-step-logger"
 
 import { pdfMergerTool } from "./tools/pdf-merger"
 import { pdfSplitterTool } from "./tools/pdf-splitter"
@@ -87,5 +88,8 @@ PDF tools run directly against the project workspace and save outputs back into 
     pdfTextExtractorTool,
   },
   inputProcessors: [new ToolCallFilter(), new TokenLimiterProcessor(120_000)],
+  defaultOptions: {
+    ...createSubAgentLogging("pdfAgent", "gpt-5.4-nano"),
+  },
   memory: agentMemory,
 })

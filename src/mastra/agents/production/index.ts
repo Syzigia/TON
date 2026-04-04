@@ -3,6 +3,7 @@ import { ToolCallFilter, TokenLimiterProcessor } from "@mastra/core/processors"
 import { agentMemory } from "../../memory"
 import { gpt54NanoModelId } from "../../models/azure-openai"
 import { getWorkspace } from "../../workspace/context"
+import { createSubAgentLogging } from "../../lib/agent-step-logger"
 
 import { convertToWebpTool } from "./tools/convertToWeb"
 import { backgroundRemoverTool } from "./tools/background-remover"
@@ -130,5 +131,8 @@ When the user asks to process:
     imageEnhancerTool,
   },
   inputProcessors: [new ToolCallFilter(), new TokenLimiterProcessor(120_000)],
+  defaultOptions: {
+    ...createSubAgentLogging("productionAgent", "gpt-5.4-nano"),
+  },
   memory: agentMemory,
 })

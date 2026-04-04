@@ -3,6 +3,7 @@ import { gpt54MiniModelId } from "../../models/azure-openai"
 import { agentMemory } from "../../memory"
 import { generateTrendingReportTool } from "./tools/generate-trending-report"
 import { getWorkspace } from "../../workspace/context"
+import { createSubAgentLogging } from "../../lib/agent-step-logger"
 
 export const creativeAgent = new Agent({
   id: "creative-agent",
@@ -62,5 +63,8 @@ The generated report will include:
   model: gpt54MiniModelId,
   workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: { generateTrendingReportTool },
+  defaultOptions: {
+    ...createSubAgentLogging("creativeAgent", "gpt-5.4-mini"),
+  },
   memory: agentMemory,
 })

@@ -3,6 +3,7 @@ import { ToolCallFilter, TokenLimiterProcessor } from "@mastra/core/processors"
 import { agentMemory } from "../../memory"
 import { gpt54MiniModelId } from "../../models/azure-openai"
 import { getWorkspace } from "../../workspace/context"
+import { createSubAgentLogging } from "../../lib/agent-step-logger"
 
 const audioVideoPrimaryModel =
   process.env.AUDIO_VIDEO_AGENT_MODEL?.trim() || gpt54MiniModelId
@@ -55,5 +56,8 @@ export const audioVideoAgent = new Agent({
     removeSilenceTool,
   },
   inputProcessors: [new ToolCallFilter(), new TokenLimiterProcessor(120_000)],
+  defaultOptions: {
+    ...createSubAgentLogging("audioVideoAgent", "gpt-5.4-mini"),
+  },
   memory: agentMemory,
 })
