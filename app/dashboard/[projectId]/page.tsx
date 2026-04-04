@@ -2210,22 +2210,108 @@ export default function ProjectPage() {
                             void openFilePreview(file)
                           }}
                           onMouseEnter={(e) =>
-                            hoverLiftEnter(e.currentTarget, {
-                              y: -4,
-                              scale: 1.02,
-                              shadow: "0 22px 44px rgba(0,0,0,0.45)",
-                            })
+                            isSelected
+                              ? hoverLiftEnter(e.currentTarget, {
+                                  y: -4,
+                                  scale: 1.06,
+                                  shadow:
+                                    "0 0 40px rgba(1,170,153,0.7), 0 0 80px rgba(1,170,153,0.35), 0 22px 44px rgba(0,0,0,0.4)",
+                                })
+                              : hoverLiftEnter(e.currentTarget, {
+                                  y: -4,
+                                  scale: 1.02,
+                                  shadow: "0 22px 44px rgba(0,0,0,0.45)",
+                                })
                           }
-                          onMouseLeave={(e) => hoverLiftLeave(e.currentTarget)}
+                          onMouseLeave={(e) =>
+                            isSelected
+                              ? hoverLiftLeave(e.currentTarget, {
+                                  shadow:
+                                    "0 0 20px rgba(1,170,153,0.6), 0 0 40px rgba(1,170,153,0.3), 0 8px 24px rgba(0,0,0,0.5)",
+                                })
+                              : hoverLiftLeave(e.currentTarget)
+                          }
                           data-workspace-card="true"
                           data-card-key={file.path}
                           className={cn(
-                            "group relative cursor-pointer overflow-hidden rounded-xl border bg-[#1b2025] shadow-[0_4px_20px_rgba(0,0,0,0.4)]",
+                            "group relative cursor-pointer overflow-hidden rounded-xl border bg-[#1b2025]",
+                            "transition-all duration-300 ease-out will-change-transform",
                             isSelected
-                              ? "border-[#01aa99]/65 ring-1 ring-[#01aa99]/30"
-                              : "border-white/10"
+                              ? "scale-[1.06] border-[#01aa99]"
+                              : "scale-100 border-white/10 shadow-[0_4px_20px_rgba(0,0,0,0.4)]"
                           )}
+                          style={
+                            isSelected
+                              ? {
+                                  boxShadow: `
+                                    inset 0 1px 0 0 rgba(255,255,255,0.5),
+                                    inset 0 -1px 0 0 rgba(1,170,153,0.3),
+                                    0 0 0 1px rgba(1,170,153,0.8),
+                                    0 0 20px rgba(1,170,153,0.6),
+                                    0 0 40px rgba(1,170,153,0.3),
+                                    0 8px 24px rgba(0,0,0,0.5)
+                                  `,
+                                }
+                              : undefined
+                          }
                         >
+                          {isSelected && (
+                            <>
+                              {/* Chrome crown - bright highlight at top */}
+                              <div
+                                className="pointer-events-none absolute top-0 right-0 left-0 z-30"
+                                style={{
+                                  height: "4px",
+                                  background: `linear-gradient(
+                                    180deg,
+                                    rgba(255,255,255,0.9) 0%,
+                                    rgba(255,255,255,0.6) 30%,
+                                    rgba(20,201,183,0.5) 60%,
+                                    transparent 100%
+                                  )`,
+                                }}
+                              />
+
+                              {/* Inner chrome sheen */}
+                              <div
+                                className="pointer-events-none absolute inset-0 z-30 rounded-xl"
+                                style={{
+                                  background: `linear-gradient(
+                                    180deg,
+                                    rgba(255,255,255,0.15) 0%,
+                                    rgba(20,201,183,0.1) 20%,
+                                    transparent 50%
+                                  )`,
+                                }}
+                              />
+
+                              {/* Bright top bezel line */}
+                              <div
+                                className="pointer-events-none absolute top-0 right-2 left-2 z-30"
+                                style={{
+                                  height: "1px",
+                                  background: `linear-gradient(
+                                    90deg,
+                                    transparent 0%,
+                                    rgba(255,255,255,0.8) 15%,
+                                    rgba(255,255,255,1) 50%,
+                                    rgba(255,255,255,0.8) 85%,
+                                    transparent 100%
+                                  )`,
+                                }}
+                              />
+
+                              {/* Inner ring glow */}
+                              <div
+                                className="pointer-events-none absolute inset-[2px] z-30 rounded-lg"
+                                style={{
+                                  boxShadow:
+                                    "inset 0 0 20px rgba(1,170,153,0.2)",
+                                }}
+                              />
+                            </>
+                          )}
+
                           <div className="absolute top-2 left-2 z-20 inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-black/40 px-2 py-1 text-[10px] text-[#d3dee3]">
                             <FileTypeIcon className="size-3" />
                             {getFileTypeLabel(file.kind)}
