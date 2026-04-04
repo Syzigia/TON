@@ -31,6 +31,7 @@ import {
   setupColumnParallax,
 } from "@/hooks/use-gsap-dashboard"
 import { ChatDock } from "@/components/workspace/chat-dock"
+import { BugReportButton } from "@/components/bug-report/bug-report-button"
 import type {
   ChatRecord,
   Project,
@@ -1781,7 +1782,11 @@ export default function ProjectPage() {
         )
       }
       // Onboarding: advance to select-files step after first upload
-      if (onboarding.active && onboarding.stepName === "upload-files" && uploadedCount > 0) {
+      if (
+        onboarding.active &&
+        onboarding.stepName === "upload-files" &&
+        uploadedCount > 0
+      ) {
         onboarding.nextStep()
       }
     } catch (error) {
@@ -2435,6 +2440,17 @@ export default function ProjectPage() {
         file={fullscreenVideoFile ?? null}
         open={Boolean(videoFullscreenPath)}
         onClose={handleCloseFullscreenVideo}
+      />
+
+      <BugReportButton
+        projectId={projectId}
+        chatId={activeChat?.id}
+        messages={messages}
+        selectedFiles={selectedFiles.map((f) => ({
+          path: f.path,
+          name: f.name,
+          kind: f.kind,
+        }))}
       />
     </div>
   )

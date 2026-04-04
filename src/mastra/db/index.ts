@@ -1,7 +1,17 @@
 import { createClient } from "@libsql/client"
 import { drizzle } from "drizzle-orm/libsql"
 import { and, desc, eq, gt, inArray, lt, sql, sum, count } from "drizzle-orm"
-import { chatToolApprovals, chats, projects, workspaceEvents, usageLogs, fileOperationLogs, sessionLogs, errorLogs } from "./schema"
+import {
+  chatToolApprovals,
+  chats,
+  projects,
+  workspaceEvents,
+  usageLogs,
+  fileOperationLogs,
+  sessionLogs,
+  errorLogs,
+  bugReports,
+} from "./schema"
 
 const databaseUrl = process.env.DATABASE_URL
 const databaseToken = process.env.DATABASE_TOKEN
@@ -565,11 +575,8 @@ export async function getUsageByAgent(
     .limit(500)
 }
 
-export async function getUsageSummary(
-  dateFrom?: string,
-  dateTo?: string
-) {
-  const conditions: typeof usageLogs.timestamp[] = []
+export async function getUsageSummary(dateFrom?: string, dateTo?: string) {
+  const conditions: (typeof usageLogs.timestamp)[] = []
   if (dateFrom) conditions.push(gt(usageLogs.timestamp, dateFrom) as any)
   if (dateTo) conditions.push(lt(usageLogs.timestamp, dateTo) as any)
 
@@ -613,8 +620,9 @@ export async function getFileOperationsSummary(
   dateFrom?: string,
   dateTo?: string
 ) {
-  const conditions: typeof fileOperationLogs.timestamp[] = []
-  if (dateFrom) conditions.push(gt(fileOperationLogs.timestamp, dateFrom) as any)
+  const conditions: (typeof fileOperationLogs.timestamp)[] = []
+  if (dateFrom)
+    conditions.push(gt(fileOperationLogs.timestamp, dateFrom) as any)
   if (dateTo) conditions.push(lt(fileOperationLogs.timestamp, dateTo) as any)
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined
@@ -651,11 +659,8 @@ export async function getSessionsByUser(
     .limit(200)
 }
 
-export async function getSessionSummary(
-  dateFrom?: string,
-  dateTo?: string
-) {
-  const conditions: typeof sessionLogs.timestamp[] = []
+export async function getSessionSummary(dateFrom?: string, dateTo?: string) {
+  const conditions: (typeof sessionLogs.timestamp)[] = []
   if (dateFrom) conditions.push(gt(sessionLogs.timestamp, dateFrom) as any)
   if (dateTo) conditions.push(lt(sessionLogs.timestamp, dateTo) as any)
 
@@ -681,7 +686,7 @@ export async function getErrors(
   dateTo?: string,
   limitCount: number = 100
 ) {
-  const conditions: typeof errorLogs.timestamp[] = []
+  const conditions: (typeof errorLogs.timestamp)[] = []
   if (dateFrom) conditions.push(gt(errorLogs.timestamp, dateFrom) as any)
   if (dateTo) conditions.push(lt(errorLogs.timestamp, dateTo) as any)
 
@@ -695,11 +700,8 @@ export async function getErrors(
     .limit(limitCount)
 }
 
-export async function getErrorSummary(
-  dateFrom?: string,
-  dateTo?: string
-) {
-  const conditions: typeof errorLogs.timestamp[] = []
+export async function getErrorSummary(dateFrom?: string, dateTo?: string) {
+  const conditions: (typeof errorLogs.timestamp)[] = []
   if (dateFrom) conditions.push(gt(errorLogs.timestamp, dateFrom) as any)
   if (dateTo) conditions.push(lt(errorLogs.timestamp, dateTo) as any)
 
@@ -714,4 +716,104 @@ export async function getErrorSummary(
     .from(errorLogs)
     .where(whereClause)
     .groupBy(errorLogs.errorType, errorLogs.agentName)
+}
+
+// --- Bug Reports ---
+
+export async function createBugReport(params: {
+  userId: string
+  projectId: string
+  chatId?: string
+  description: string
+  category: string
+  severity: string
+  context?: Record<string, unknown>
+  browserInfo?: Record<string, unknown>
+}) {
+  const [report] = await db
+    .insert(bugReports)
+    .values({
+      id: crypto.randomUUID(),
+      userId: params.userId,
+      projectId: params.projectId,
+      chatId: params.chatId ?? null,
+      description: params.description,
+      category: params.category,
+      severity: params.severity,
+      context: params.context ? JSON.stringify(params.context) : null,
+      browserInfo: params.browserInfo
+        ? JSON.stringify(params.browserInfo)
+        : null,
+    })
+    .returning()
+  return report
+}
+
+export async function getBugReportsByUser(userId: string) {
+  return db
+    .select()
+    .from(bugReports)
+    .where(eq(bugReports.userId, userId))
+    .orderBy(desc(bugReports.createdAt))
+    .limit(100)
+}
+
+export async function getBugReportsByProject(projectId: string) {
+  return db
+    .select()
+    .from(bugReports)
+    .where(eq(bugReports.projectId, projectId))
+    .orderBy(desc(bugReports.createdAt))
+    .limit(100)
+}
+
+export async function getRecentBugReports(limitCount: number = 50) {
+  return db
+    .select()
+    .from(bugReports)
+    .orderBy(desc(bugReports.createdAt))
+    .limit(limitCount)
+}
+
+export async function getBugReportContext(params: {
+  projectId: string
+  chatId?: string
+  limit?: number
+}) {
+  const limit = params.limit ?? 20
+
+  const recentUsage = params.chatId
+    ? await db
+        .select({
+          agentName: usageLogs.agentName,
+          toolName: usageLogs.toolName,
+          modelUsed: usageLogs.modelUsed,
+          durationMs: usageLogs.durationMs,
+          timestamp: usageLogs.timestamp,
+        })
+        .from(usageLogs)
+        .where(
+          and(
+            eq(usageLogs.projectId, params.projectId),
+            eq(usageLogs.chatId, params.chatId)
+          )
+        )
+        .orderBy(desc(usageLogs.timestamp))
+        .limit(limit)
+    : []
+
+  const recentErrors = await db
+    .select({
+      errorType: errorLogs.errorType,
+      errorMessage: errorLogs.errorMessage,
+      agentName: errorLogs.agentName,
+      toolName: errorLogs.toolName,
+      timestamp: errorLogs.timestamp,
+    })
+    .from(errorLogs)
+    .where(eq(errorLogs.projectId, params.projectId))
+    .orderBy(desc(errorLogs.timestamp))
+    .limit(5)
+
+  return { recentUsage, recentErrors }
 }

@@ -169,7 +169,9 @@ export const sessionLogs = sqliteTable(
     totalOperations: integer("total_operations").notNull().default(0),
     totalInputTokens: integer("total_input_tokens").notNull().default(0),
     totalOutputTokens: integer("total_output_tokens").notNull().default(0),
-    sessionDurationMinutes: text("session_duration_minutes").notNull().default("0"),
+    sessionDurationMinutes: text("session_duration_minutes")
+      .notNull()
+      .default("0"),
     timestamp: text("timestamp")
       .notNull()
       .default(sql`(datetime('now'))`),
@@ -178,6 +180,36 @@ export const sessionLogs = sqliteTable(
     index("idx_session_logs_user_id").on(table.userId),
     index("idx_session_logs_timestamp").on(table.timestamp),
     index("idx_session_logs_user_timestamp").on(table.userId, table.timestamp),
+  ]
+)
+
+export const bugReports = sqliteTable(
+  "bug_reports",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    chatId: text("chat_id"),
+    description: text("description").notNull(),
+    category: text("category").notNull().default("other"),
+    severity: text("severity").notNull().default("medium"),
+    context: text("context"),
+    browserInfo: text("browser_info"),
+    status: text("status").notNull().default("open"),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => [
+    index("idx_bug_reports_user_id").on(table.userId),
+    index("idx_bug_reports_project_id").on(table.projectId),
+    index("idx_bug_reports_status").on(table.status),
+    index("idx_bug_reports_timestamp").on(table.createdAt),
   ]
 )
 

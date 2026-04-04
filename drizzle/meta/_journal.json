@@ -22,6 +22,13 @@
       "when": 1775266284867,
       "tag": "0002_happy_freak",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1775338943329,
+      "tag": "0003_acoustic_talon",
+      "breakpoints": true
     }
   ]
 }
