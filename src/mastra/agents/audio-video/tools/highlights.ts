@@ -75,6 +75,19 @@ Examples:
       .describe(
         'Optional BCP-47 locale for transcription (e.g. "en-US", "es-ES"). Auto-detected if omitted.'
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe(
+        "Optional destination folder. Defaults to service standard folder if omitted."
+      ),
+    emitWorkspaceEvent: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "Whether to emit workspace events for generated files (default: true)"
+      ),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -103,7 +116,14 @@ Examples:
     ),
   }),
   execute: async (
-    { files, clipCount = 3, clipDuration = 60, locale },
+    {
+      files,
+      clipCount = 3,
+      clipDuration = 60,
+      locale,
+      outputFolder,
+      emitWorkspaceEvent = true,
+    },
     context: ToolExecutionContext
   ) => {
     const resolved = resolveApiBase(context)
@@ -131,6 +151,7 @@ Examples:
           clipCount,
           clipDuration,
           ...(locale ? { locale } : {}),
+          ...(outputFolder ? { outputPath: outputFolder } : {}),
         }),
       })
     } catch (err: any) {
@@ -171,7 +192,7 @@ Examples:
       .filter((r) => r.error)
       .map((r) => ({ file: r.input, error: r.error }))
 
-    if (results.length > 0) {
+    if (emitWorkspaceEvent && results.length > 0) {
       const outputPaths = results.flatMap((r) =>
         (r.clips as { output: string }[]).map((c) => c.output)
       )

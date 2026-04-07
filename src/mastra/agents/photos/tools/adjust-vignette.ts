@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -152,6 +153,10 @@ Output: "vignette_adjustment/landscape_vignette75.jpg", "vignette_adjustment/mov
       .describe(
         "Vignette intensity from 0 (no effect) to 100 (strong dark edges). 30-50 is soft, 60-80 moderate, 90-100 strong."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to vignette_adjustment"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -173,7 +178,7 @@ Output: "vignette_adjustment/landscape_vignette75.jpg", "vignette_adjustment/mov
       })
     ),
   }),
-  execute: async ({ files, intensity }, context) => {
+  execute: async ({ files, intensity, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<vignetteChangeResult> = []
     const errors: Array<errorResult> = []
@@ -206,7 +211,11 @@ Output: "vignette_adjustment/landscape_vignette75.jpg", "vignette_adjustment/mov
               : ""
             const baseName = fileName.replace(ext, "")
             const outputFileName = `${baseName}_vignette${intensity}${ext}`
-            const outputPath = `vignette_adjustment/${outputFileName}`
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "vignette_adjustment"
+            )
+            const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({
               file,

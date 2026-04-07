@@ -1,10 +1,33 @@
 import { getProjectByS3Prefix, createWorkspaceEvent } from "@/src/mastra/db"
+import { AsyncLocalStorage } from "node:async_hooks"
 
 type EventPayload = {
   paths?: string[]
   folders?: string[]
   source?: string
   [key: string]: unknown
+}
+
+const INTERNAL_PATH_PREFIXES = ["_pipeline/"]
+const workspaceEventSuppression = new AsyncLocalStorage<boolean>()
+
+function shouldSuppressWorkspaceEvents(): boolean {
+  return workspaceEventSuppression.getStore() === true
+}
+
+export async function runWithWorkspaceEventsSuppressed<T>(
+  runner: () => Promise<T>
+): Promise<T> {
+  return workspaceEventSuppression.run(true, runner)
+}
+
+export function isInternalWorkspacePath(filePath: string): boolean {
+  const normalized = filePath.replace(/^\.?\//, "").trim()
+  if (!normalized) {
+    return false
+  }
+
+  return INTERNAL_PATH_PREFIXES.some((prefix) => normalized.startsWith(prefix))
 }
 
 export type WorkspaceEventType =
@@ -52,6 +75,9 @@ const pendingDeletes = new Map<string, PendingBatch>()
 export function deriveFolders(paths: string[]): string[] {
   const folders = new Set<string>()
   for (const p of paths) {
+    if (isInternalWorkspacePath(p)) {
+      continue
+    }
     const idx = p.indexOf("/")
     if (idx > 0) folders.add(p.slice(0, idx))
   }
@@ -104,6 +130,8 @@ function scheduleFlush(
  */
 export function trackFileWrite(s3Prefix: string, filePath: string) {
   if (!s3Prefix || !filePath) return
+  if (shouldSuppressWorkspaceEvents()) return
+  if (isInternalWorkspacePath(filePath)) return
 
   let batch = pendingWrites.get(s3Prefix)
   if (!batch) {
@@ -119,6 +147,8 @@ export function trackFileWrite(s3Prefix: string, filePath: string) {
  */
 export function trackFileDelete(s3Prefix: string, filePath: string) {
   if (!s3Prefix || !filePath) return
+  if (shouldSuppressWorkspaceEvents()) return
+  if (isInternalWorkspacePath(filePath)) return
 
   let batch = pendingDeletes.get(s3Prefix)
   if (!batch) {

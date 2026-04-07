@@ -4,6 +4,7 @@ import z from "zod"
 import pLimit from "p-limit"
 import { getFilesystem } from "../../../workspace/context"
 import type { errorResult } from "./types"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -69,6 +70,10 @@ export const changeGammaTool = createTool({
     gamma: z
       .enum([gammaValue.APPLE, gammaValue.SRGB, gammaValue.BROADCAST])
       .describe("Gamma curve to apply (apple: 1.8, srgb: 2.2, broadcast: 2.4)"),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to gamma_correction"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -94,7 +99,7 @@ export const changeGammaTool = createTool({
       })
     ),
   }),
-  execute: async ({ files, gamma }, context) => {
+  execute: async ({ files, gamma, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<{
       file: string
@@ -130,7 +135,14 @@ export const changeGammaTool = createTool({
               ? `.${fileName.split(".").pop()}`
               : ""
             const baseName = fileName.replace(ext, "")
-            const outputPath = `gamma_correction/${baseName}_gamma_${gamma}${ext}`
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "gamma_correction"
+            )
+            const outputPath = buildOutputPath(
+              folder,
+              `${baseName}_gamma_${gamma}${ext}`
+            )
             await fs.writeFile(outputPath, result)
             results.push({ file, value: gamma, outputPath })
           } else {

@@ -37,6 +37,7 @@ const highRiskTools = new Set([
   "transcribe",
   "remove-silence",
   "normalize-audio",
+  "audio-pipeline",
 ])
 
 const criticalTools = new Set<string>([])

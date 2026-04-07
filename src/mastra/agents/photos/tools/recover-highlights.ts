@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -92,6 +93,10 @@ Examples:
       .describe(
         "Highlight recovery strength from 0 to 100. Higher values recover more detail but may darken the image too much."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to highlight_recovery"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -113,7 +118,7 @@ Examples:
       })
     ),
   }),
-  execute: async ({ files, value }, context) => {
+  execute: async ({ files, value, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<highlightRecoveryResult> = []
     const errors: Array<errorResult> = []
@@ -145,7 +150,14 @@ Examples:
               ? `.${fileName.split(".").pop()}`
               : ""
             const baseName = fileName.replace(ext, "")
-            const outputPath = `highlight_recovery/${baseName}_highlights_${value}${ext}`
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "highlight_recovery"
+            )
+            const outputPath = buildOutputPath(
+              folder,
+              `${baseName}_highlights_${value}${ext}`
+            )
             await fs.writeFile(outputPath, result)
             results.push({
               file,

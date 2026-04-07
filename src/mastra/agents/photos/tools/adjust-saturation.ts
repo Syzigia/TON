@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -78,6 +79,10 @@ Output: "saturation_adjustment/landscape_saturation140.jpg", "saturation_adjustm
       .describe(
         "Saturation value from 0 (black and white) to 200 (highly saturated). 100 is the original."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to saturation_adjustment"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -99,7 +104,7 @@ Output: "saturation_adjustment/landscape_saturation140.jpg", "saturation_adjustm
       })
     ),
   }),
-  execute: async ({ files, value }, context) => {
+  execute: async ({ files, value, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<saturationChangeResult> = []
     const errors: Array<errorResult> = []
@@ -132,7 +137,11 @@ Output: "saturation_adjustment/landscape_saturation140.jpg", "saturation_adjustm
               : ""
             const baseName = fileName.replace(ext, "")
             const outputFileName = `${baseName}_saturation${value}${ext}`
-            const outputPath = `saturation_adjustment/${outputFileName}`
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "saturation_adjustment"
+            )
+            const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({
               file,

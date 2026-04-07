@@ -55,6 +55,19 @@ Examples:
       .describe(
         "Array of relative paths to audio/video files in the workspace"
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe(
+        "Optional destination folder. Defaults to service standard folder if omitted."
+      ),
+    emitWorkspaceEvent: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "Whether to emit workspace events for generated files (default: true)"
+      ),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -74,7 +87,10 @@ Examples:
       })
     ),
   }),
-  execute: async ({ files }, context: ToolExecutionContext) => {
+  execute: async (
+    { files, outputFolder, emitWorkspaceEvent = true },
+    context: ToolExecutionContext
+  ) => {
     const resolved = resolveApiBase(context)
     if (!resolved) {
       return {
@@ -95,7 +111,10 @@ Examples:
     try {
       res = await audioServiceFetch(`/${apiBase}/normalize`, {
         method: "POST",
-        body: JSON.stringify({ files }),
+        body: JSON.stringify({
+          files,
+          ...(outputFolder ? { outputPath: outputFolder } : {}),
+        }),
       })
     } catch (err: any) {
       return {
@@ -135,7 +154,7 @@ Examples:
       .filter((r) => r.error)
       .map((r) => ({ file: r.input, error: r.error }))
 
-    if (results.length > 0) {
+    if (emitWorkspaceEvent && results.length > 0) {
       const outputPaths = results.map((r) => r.output)
       void emitWorkspaceEventByPrefix({
         s3Prefix,

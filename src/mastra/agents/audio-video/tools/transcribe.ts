@@ -59,6 +59,19 @@ Examples:
       .describe(
         'Optional BCP-47 locale code for transcription language (e.g. "en-US", "es-ES"). Auto-detected if omitted.'
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe(
+        "Optional destination folder for transcripts. Defaults to service standard folder if omitted."
+      ),
+    emitWorkspaceEvent: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "Whether to emit workspace events for generated files (default: true)"
+      ),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -80,7 +93,10 @@ Examples:
       })
     ),
   }),
-  execute: async ({ files, locale }, context: ToolExecutionContext) => {
+  execute: async (
+    { files, locale, outputFolder, emitWorkspaceEvent = true },
+    context: ToolExecutionContext
+  ) => {
     const resolved = resolveApiBase(context)
     if (!resolved) {
       return {
@@ -104,6 +120,7 @@ Examples:
         body: JSON.stringify({
           files,
           ...(locale ? { locale } : {}),
+          ...(outputFolder ? { outputPath: outputFolder } : {}),
         }),
       })
     } catch (err: any) {
@@ -146,7 +163,7 @@ Examples:
       .filter((r) => r.error)
       .map((r) => ({ file: r.input, error: r.error }))
 
-    if (results.length > 0) {
+    if (emitWorkspaceEvent && results.length > 0) {
       const outputPaths = results.map((r) => r.output)
       void emitWorkspaceEventByPrefix({
         s3Prefix,

@@ -21,6 +21,7 @@ import { applySharpenTool } from "./tools/apply-sharpen"
 import { applyBlurTool } from "./tools/apply-blur"
 import { detectEdgesTool } from "./tools/detect-edges"
 import { applyLutTool } from "./tools/apply-lut"
+import { photoPipelineTool } from "./tools/photo-pipeline"
 import { getWorkspace } from "../../workspace/context"
 import { createSubAgentLogging } from "../../lib/agent-step-logger"
 
@@ -32,7 +33,8 @@ const photosFallbackModel =
 export const photosAgent = new Agent({
   id: "photos-agent",
   name: "Photos Agent",
-  description: "Photo editing specialist: color grading, filters, LUT, brightness/contrast, sharpen/blur, edge detection, and batch photo adjustments.",
+  description:
+    "Photo editing specialist: color grading, filters, LUT, brightness/contrast, sharpen/blur, edge detection, and batch photo adjustments.",
   instructions: `You are a photo editing specialist. Apply photo adjustments using your available tools.
 
 ## Default values — use these when the user gives direction but no specific number:
@@ -61,7 +63,11 @@ export const photosAgent = new Agent({
 - Present a final combined summary after all batches complete
 - If user asks to find/list/discover files as part of an edit request, do discovery and then execute tools in the same run (do not stop at listing)
 - For LUT requests without explicit paths: discover .cube files and target images first, then call apply-lut with concrete file arrays
-- Never claim LUT processing is unavailable when apply-lut exists; execute apply-lut once paths are resolved`,
+- Never claim LUT processing is unavailable when apply-lut exists; execute apply-lut once paths are resolved
+- When a request asks for 2 or more adjustments on the same source image, prefer photo-pipeline so the edits are sequential and the final result is a single output
+- Use individual tools when the user explicitly asks for variants/options/versions
+- For photo-pipeline operations, map intent to operation types: brightness, contrast, saturation, temperature, tint, sharpen, blur, gamma, recover-highlights, recover-shadows, vignette, grain, grayscale, sepia, negative, threshold
+`,
   model: [
     { model: photosPrimaryModel, maxRetries: 1 },
     { model: photosFallbackModel, maxRetries: 1 },
@@ -87,6 +93,7 @@ export const photosAgent = new Agent({
     applyBlurTool,
     detectEdgesTool,
     applyLutTool,
+    photoPipelineTool,
   },
   inputProcessors: [new ToolCallFilter(), new TokenLimiterProcessor(120_000)],
   defaultOptions: {

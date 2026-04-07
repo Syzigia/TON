@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -100,6 +101,10 @@ Output: "temperature_adjustment/winter_cold45.jpg", "temperature_adjustment/snow
       .describe(
         "Temperature value from -100 (cold/blue) to 100 (warm/yellow)."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to temperature_adjustment"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -121,7 +126,7 @@ Output: "temperature_adjustment/winter_cold45.jpg", "temperature_adjustment/snow
       })
     ),
   }),
-  execute: async ({ files, value }, context) => {
+  execute: async ({ files, value, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<temperatureChangeResult> = []
     const errors: Array<errorResult> = []
@@ -156,7 +161,11 @@ Output: "temperature_adjustment/winter_cold45.jpg", "temperature_adjustment/snow
             const tempLabel =
               value >= 0 ? `warm${value}` : `cold${Math.abs(value)}`
             const outputFileName = `${baseName}_${tempLabel}${ext}`
-            const outputPath = `temperature_adjustment/${outputFileName}`
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "temperature_adjustment"
+            )
+            const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({
               file,

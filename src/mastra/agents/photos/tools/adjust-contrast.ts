@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -68,6 +69,10 @@ export const changeContrastTool = createTool({
       .describe(
         "A number between -100 and 100 representing the contrast adjustment. Positive values increase contrast, negative values decrease contrast."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to contrast_adjustment"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -89,7 +94,7 @@ export const changeContrastTool = createTool({
       })
     ),
   }),
-  execute: async ({ files, value }, context) => {
+  execute: async ({ files, value, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<contrastChangeResult> = []
     const errors: Array<errorResult> = []
@@ -123,7 +128,14 @@ export const changeContrastTool = createTool({
             const baseName = fileName.replace(ext, "")
             const sign = value >= 0 ? "plus" : "minus"
             const amount = Math.abs(value)
-            const outputPath = `contrast_adjustment/${baseName}_contrast_${sign}${amount}${ext}`
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "contrast_adjustment"
+            )
+            const outputPath = buildOutputPath(
+              folder,
+              `${baseName}_contrast_${sign}${amount}${ext}`
+            )
             await fs.writeFile(outputPath, result)
             results.push({
               file,

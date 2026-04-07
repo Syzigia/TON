@@ -45,6 +45,13 @@ Examples:
       .string()
       .optional()
       .describe("Optional output folder name (default: backgroundRemoved)"),
+    emitWorkspaceEvent: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "Whether to emit workspace events for generated files (default: true)"
+      ),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -64,7 +71,7 @@ Examples:
     ),
   }),
   execute: async (
-    { files, model = "medium", outputFolder },
+    { files, model = "medium", outputFolder, emitWorkspaceEvent = true },
     context: ToolExecutionContext
   ) => {
     const projectCtx = getProjectContext(context)
@@ -125,7 +132,7 @@ Examples:
       .filter((r) => r.error)
       .map((r) => ({ file: r.input, error: r.error }))
 
-    if (results.length > 0) {
+    if (emitWorkspaceEvent && results.length > 0) {
       const outputPaths = results.map((r) => r.outputPath)
       void emitWorkspaceEventByPrefix({
         s3Prefix,

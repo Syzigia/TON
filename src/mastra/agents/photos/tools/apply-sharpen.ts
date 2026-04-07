@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -122,6 +123,10 @@ Output: "sharpen/portrait_sharpen0.8.jpg"
       .describe(
         "Jagged edge sharpening control (0-1). Optional. Higher = sharper edges."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to sharpen"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -145,7 +150,7 @@ Output: "sharpen/portrait_sharpen0.8.jpg"
       })
     ),
   }),
-  execute: async ({ files, sigma, flat, jagged }, context) => {
+  execute: async ({ files, sigma, flat, jagged, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<sharpenResult> = []
     const errors: Array<errorResult> = []
@@ -187,7 +192,8 @@ Output: "sharpen/portrait_sharpen0.8.jpg"
             const baseName = fileName.replace(ext, "")
             const sigmaStr = effectiveSigma.toString().replace(".", "_")
             const outputFileName = `${baseName}_sharpen${sigmaStr}${ext}`
-            const outputPath = `sharpen/${outputFileName}`
+            const folder = normalizeOutputFolder(outputFolder, "sharpen")
+            const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({
               file,

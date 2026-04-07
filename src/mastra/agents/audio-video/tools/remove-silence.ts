@@ -70,6 +70,19 @@ Examples:
       .describe(
         "dB level below which audio is considered silence (default: -50). Higher values (e.g. -40) remove more audio."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe(
+        "Optional destination folder. Defaults to service standard folder if omitted."
+      ),
+    emitWorkspaceEvent: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "Whether to emit workspace events for generated files (default: true)"
+      ),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -90,7 +103,13 @@ Examples:
     ),
   }),
   execute: async (
-    { files, silenceDuration = 2, threshold = -50 },
+    {
+      files,
+      silenceDuration = 2,
+      threshold = -50,
+      outputFolder,
+      emitWorkspaceEvent = true,
+    },
     context: ToolExecutionContext
   ) => {
     const resolved = resolveApiBase(context)
@@ -113,7 +132,12 @@ Examples:
     try {
       res = await audioServiceFetch(`/${apiBase}/remove-silence`, {
         method: "POST",
-        body: JSON.stringify({ files, silenceDuration, threshold }),
+        body: JSON.stringify({
+          files,
+          silenceDuration,
+          threshold,
+          ...(outputFolder ? { outputPath: outputFolder } : {}),
+        }),
       })
     } catch (err: any) {
       return {
@@ -153,7 +177,7 @@ Examples:
       .filter((r) => r.error)
       .map((r) => ({ file: r.input, error: r.error }))
 
-    if (results.length > 0) {
+    if (emitWorkspaceEvent && results.length > 0) {
       const outputPaths = results.map((r) => r.output)
       void emitWorkspaceEventByPrefix({
         s3Prefix,

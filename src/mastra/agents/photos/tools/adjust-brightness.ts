@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -67,6 +68,10 @@ export const changeBrightnessTool = createTool({
       .describe(
         "A number representing the percentage by which to adjust the brightness."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to brightness_adjustment"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -88,7 +93,7 @@ export const changeBrightnessTool = createTool({
       })
     ),
   }),
-  execute: async ({ files, increase, percentage }, context) => {
+  execute: async ({ files, increase, percentage, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<brightnessChangeResult> = []
     const errors: Array<errorResult> = []
@@ -121,7 +126,14 @@ export const changeBrightnessTool = createTool({
               : ""
             const baseName = fileName.replace(ext, "")
             const delta = increase ? `plus${percentage}` : `minus${percentage}`
-            const outputPath = `brightness_adjustment/${baseName}_brightness_${delta}${ext}`
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "brightness_adjustment"
+            )
+            const outputPath = buildOutputPath(
+              folder,
+              `${baseName}_brightness_${delta}${ext}`
+            )
             await fs.writeFile(outputPath, result)
             results.push({
               file,

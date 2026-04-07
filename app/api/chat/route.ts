@@ -21,7 +21,11 @@ import {
 import { executeWithPolicy } from "@/src/mastra/agents/tool-execution"
 import { NextResponse } from "next/server"
 import { activeStreams } from "./state"
-import { logApiUsage, logSession, logError } from "@/src/mastra/lib/usage-logger"
+import {
+  logApiUsage,
+  logSession,
+  logError,
+} from "@/src/mastra/lib/usage-logger"
 import { requestStore } from "@/src/mastra/lib/request-store"
 
 type StreamLike = Parameters<typeof toAISdkStream>[0] & {
@@ -87,10 +91,12 @@ const FILE_OPERATION_TOOLS = new Set([
   "apply-blur",
   "detect-edges",
   "apply-lut",
+  "photo-pipeline",
   "transcribe",
   "extract-highlights",
   "normalize-audio",
   "remove-silence",
+  "audio-pipeline",
   "pdf-merger",
   "pdf-splitter",
   "pdf-to-images",
@@ -452,136 +458,147 @@ export async function POST(req: Request) {
 
   const streamResult = await requestStore.run(
     { userId, projectId: projectId!, chatId: chatId!, runId },
-    () => executeWithPolicy<unknown>({
-    run: () =>
-      agent.stream(enrichedMessages, {
-        ...options,
-        runId,
-        abortSignal: controller.signal,
-        ...(shouldRequireApproval && {
-          requireToolApproval: true,
-          toolCallConcurrency: 1,
-        }),
-        onStepFinish: (event: unknown) => {
-          const parsed = asStepEvent(event)
-          const toolCalls = parsed.toolCalls
-          const toolNames = toolCalls
-            ?.map((tc) => tc.toolName)
-            .filter((name): name is string => typeof name === "string")
-          const firstToolCallId = toolCalls?.[0]?.toolCallId
-          const joinedNames = toolNames?.join(", ")
+    () =>
+      executeWithPolicy<unknown>({
+        run: () =>
+          agent.stream(enrichedMessages, {
+            ...options,
+            runId,
+            abortSignal: controller.signal,
+            ...(shouldRequireApproval && {
+              requireToolApproval: true,
+              toolCallConcurrency: 1,
+            }),
+            onStepFinish: (event: unknown) => {
+              const parsed = asStepEvent(event)
+              const toolCalls = parsed.toolCalls
+              const toolNames = toolCalls
+                ?.map((tc) => tc.toolName)
+                .filter((name): name is string => typeof name === "string")
+              const firstToolCallId = toolCalls?.[0]?.toolCallId
+              const joinedNames = toolNames?.join(", ")
 
-          if (joinedNames) {
-            console.log(`[${agentId}] step:finish`, {
-              runId,
-              toolCallId: firstToolCallId,
-              tools: joinedNames,
-              usage: parsed.usage,
-            })
+              if (joinedNames) {
+                console.log(`[${agentId}] step:finish`, {
+                  runId,
+                  toolCallId: firstToolCallId,
+                  tools: joinedNames,
+                  usage: parsed.usage,
+                })
 
-            sessionTotalOps += toolNames!.length
-            for (const tn of toolNames!) {
-              if (FILE_OPERATION_TOOLS.has(tn)) {
-                sessionAgents.add(agentId)
+                sessionTotalOps += toolNames!.length
+                for (const tn of toolNames!) {
+                  if (FILE_OPERATION_TOOLS.has(tn)) {
+                    sessionAgents.add(agentId)
+                  }
+                }
               }
-            }
-          }
 
-          const usage = parsed.usage as
-            | Record<string, number | undefined>
-            | undefined
+              const usage = parsed.usage as
+                | Record<string, number | undefined>
+                | undefined
 
-          if (usage) {
-            const inputTokens =
-              usage.inputTokens ?? usage.promptTokens ?? usage.prompt_tokens ?? 0
-            const outputTokens =
-              usage.outputTokens ?? usage.completionTokens ?? usage.completion_tokens ?? 0
-            const cachedTokens =
-              usage.cachedInputTokens ?? usage.cachedTokens ?? usage.cached_tokens ?? 0
+              if (usage) {
+                const inputTokens =
+                  usage.inputTokens ??
+                  usage.promptTokens ??
+                  usage.prompt_tokens ??
+                  0
+                const outputTokens =
+                  usage.outputTokens ??
+                  usage.completionTokens ??
+                  usage.completion_tokens ??
+                  0
+                const cachedTokens =
+                  usage.cachedInputTokens ??
+                  usage.cachedTokens ??
+                  usage.cached_tokens ??
+                  0
 
-            sessionTotalInputTokens += inputTokens
-            sessionTotalOutputTokens += outputTokens
+                sessionTotalInputTokens += inputTokens
+                sessionTotalOutputTokens += outputTokens
 
-            const stepStart = sessionStart
-            const stepDuration = Date.now() - stepStart
+                const stepStart = sessionStart
+                const stepDuration = Date.now() - stepStart
 
-            logApiUsage({
-              userId,
-              projectId,
-              chatId,
-              runId,
-              agentName: agentId,
-              toolName: joinedNames ?? undefined,
-              modelUsed: AGENT_MODEL_MAP[agentId] ?? "unknown",
-              inputTokens,
-              outputTokens,
-              cachedTokens,
-              durationMs: stepDuration,
-            })
-          }
+                logApiUsage({
+                  userId,
+                  projectId,
+                  chatId,
+                  runId,
+                  agentName: agentId,
+                  toolName: joinedNames ?? undefined,
+                  modelUsed: AGENT_MODEL_MAP[agentId] ?? "unknown",
+                  inputTokens,
+                  outputTokens,
+                  cachedTokens,
+                  durationMs: stepDuration,
+                })
+              }
+            },
+            onFinish: (event: unknown) => {
+              const parsed = asFinishEvent(event)
+              console.log(`[${agentId}] stream:finish`, {
+                chatId,
+                runId,
+                totalUsage: parsed.totalUsage,
+                steps: parsed.steps?.length,
+              })
+
+              const totalUsage = parsed.totalUsage as
+                | Record<string, number | undefined>
+                | undefined
+
+              if (totalUsage) {
+                const finishInput =
+                  totalUsage.inputTokens ?? totalUsage.promptTokens ?? 0
+                const finishOutput =
+                  totalUsage.outputTokens ?? totalUsage.completionTokens ?? 0
+
+                // Use totalUsage if it's larger (it includes sub-agent tokens)
+                if (finishInput > sessionTotalInputTokens) {
+                  sessionTotalInputTokens = finishInput
+                }
+                if (finishOutput > sessionTotalOutputTokens) {
+                  sessionTotalOutputTokens = finishOutput
+                }
+              }
+
+              logSession({
+                userId,
+                projectId,
+                chatId: chatId!,
+                runId,
+                agentsUsed: [...sessionAgents],
+                totalOperations: sessionTotalOps,
+                totalInputTokens: sessionTotalInputTokens,
+                totalOutputTokens: sessionTotalOutputTokens,
+                sessionDurationMs: Date.now() - sessionStart,
+              })
+            },
+            onAbort: () => {
+              console.log(`[${agentId}] stream:aborted`, { chatId, runId })
+
+              logSession({
+                userId,
+                projectId,
+                chatId: chatId!,
+                runId,
+                agentsUsed: [...sessionAgents],
+                totalOperations: sessionTotalOps,
+                totalInputTokens: sessionTotalInputTokens,
+                totalOutputTokens: sessionTotalOutputTokens,
+                sessionDurationMs: Date.now() - sessionStart,
+              })
+            },
+          }),
+        options: {
+          timeoutMs: 60_000,
+          retries: 1,
+          concurrencyKey: `agent-stream:${chatId}`,
         },
-        onFinish: (event: unknown) => {
-          const parsed = asFinishEvent(event)
-          console.log(`[${agentId}] stream:finish`, {
-            chatId,
-            runId,
-            totalUsage: parsed.totalUsage,
-            steps: parsed.steps?.length,
-          })
-
-          const totalUsage = parsed.totalUsage as
-            | Record<string, number | undefined>
-            | undefined
-
-          if (totalUsage) {
-            const finishInput =
-              totalUsage.inputTokens ?? totalUsage.promptTokens ?? 0
-            const finishOutput =
-              totalUsage.outputTokens ?? totalUsage.completionTokens ?? 0
-
-            // Use totalUsage if it's larger (it includes sub-agent tokens)
-            if (finishInput > sessionTotalInputTokens) {
-              sessionTotalInputTokens = finishInput
-            }
-            if (finishOutput > sessionTotalOutputTokens) {
-              sessionTotalOutputTokens = finishOutput
-            }
-          }
-
-          logSession({
-            userId,
-            projectId,
-            chatId: chatId!,
-            runId,
-            agentsUsed: [...sessionAgents],
-            totalOperations: sessionTotalOps,
-            totalInputTokens: sessionTotalInputTokens,
-            totalOutputTokens: sessionTotalOutputTokens,
-            sessionDurationMs: Date.now() - sessionStart,
-          })
-        },
-        onAbort: () => {
-          console.log(`[${agentId}] stream:aborted`, { chatId, runId })
-
-          logSession({
-            userId,
-            projectId,
-            chatId: chatId!,
-            runId,
-            agentsUsed: [...sessionAgents],
-            totalOperations: sessionTotalOps,
-            totalInputTokens: sessionTotalInputTokens,
-            totalOutputTokens: sessionTotalOutputTokens,
-            sessionDurationMs: Date.now() - sessionStart,
-          })
-        },
-      }),
-    options: {
-      timeoutMs: 60_000,
-      retries: 1,
-      concurrencyKey: `agent-stream:${chatId}`,
-    },
-  }))
+      })
+  )
 
   if (!streamResult.success || !streamResult.data) {
     activeStreams.delete(chatId)

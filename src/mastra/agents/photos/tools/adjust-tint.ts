@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -99,6 +100,10 @@ Output: "tint_adjustment/forest_tint45.jpg", "tint_adjustment/nature_tint45.png"
       .describe(
         "Tint value from -100 (magenta) to 100 (green). Negative values remove green/add magenta, positive values add green."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to tint_adjustment"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -120,7 +125,7 @@ Output: "tint_adjustment/forest_tint45.jpg", "tint_adjustment/nature_tint45.png"
       })
     ),
   }),
-  execute: async ({ files, value }, context) => {
+  execute: async ({ files, value, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<tintChangeResult> = []
     const errors: Array<errorResult> = []
@@ -154,7 +159,11 @@ Output: "tint_adjustment/forest_tint45.jpg", "tint_adjustment/nature_tint45.png"
             const baseName = fileName.replace(ext, "")
             const tintLabel = value >= 0 ? `tint${value}` : `tint${value}`
             const outputFileName = `${baseName}_${tintLabel}${ext}`
-            const outputPath = `tint_adjustment/${outputFileName}`
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "tint_adjustment"
+            )
+            const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({
               file,

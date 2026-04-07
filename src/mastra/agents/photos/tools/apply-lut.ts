@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -256,6 +257,10 @@ Output: "lut_applied/raw_lut_film-emulation.jpg"
     lutFile: z
       .string()
       .describe("Path to the .cube LUT file to apply to the images."),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to lut_applied"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -277,7 +282,7 @@ Output: "lut_applied/raw_lut_film-emulation.jpg"
       })
     ),
   }),
-  execute: async ({ files, lutFile }, context) => {
+  execute: async ({ files, lutFile, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<lutResult> = []
     const errors: Array<errorResult> = []
@@ -351,7 +356,8 @@ Output: "lut_applied/raw_lut_film-emulation.jpg"
               : ""
             const baseName = fileName.replace(ext, "")
             const outputFileName = `${baseName}_lut_${lutName}${ext}`
-            const outputPath = `lut_applied/${outputFileName}`
+            const folder = normalizeOutputFolder(outputFolder, "lut_applied")
+            const outputPath = buildOutputPath(folder, outputFileName)
 
             // Reconstruct image with original format
             const outputBuffer = await sharp(result, {

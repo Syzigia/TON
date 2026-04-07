@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -80,6 +81,10 @@ Output: "blur/background_blur10.jpg"
       .describe(
         "Blur radius from 0.3 (subtle) to 100 (extreme). Recommended: 1-5 for light, 5-15 for moderate, 15+ for strong."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to blur"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -101,7 +106,7 @@ Output: "blur/background_blur10.jpg"
       })
     ),
   }),
-  execute: async ({ files, sigma }, context) => {
+  execute: async ({ files, sigma, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<blurResult> = []
     const errors: Array<errorResult> = []
@@ -135,7 +140,8 @@ Output: "blur/background_blur10.jpg"
             const baseName = fileName.replace(ext, "")
             const sigmaStr = sigma.toString().replace(".", "_")
             const outputFileName = `${baseName}_blur${sigmaStr}${ext}`
-            const outputPath = `blur/${outputFileName}`
+            const folder = normalizeOutputFolder(outputFolder, "blur")
+            const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({
               file,

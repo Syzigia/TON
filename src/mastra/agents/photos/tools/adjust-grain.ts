@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -158,6 +159,10 @@ Output: "grain_adjustment/night-photo_grain85.jpg"
       .describe(
         "Grain intensity from 0 (no effect) to 100 (strong high-ISO film). 20-40 is subtle, 50-70 moderate, 80-100 strong."
       ),
+    outputFolder: z
+      .string()
+      .optional()
+      .describe("Optional output folder. Defaults to grain_adjustment"),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -179,7 +184,7 @@ Output: "grain_adjustment/night-photo_grain85.jpg"
       })
     ),
   }),
-  execute: async ({ files, intensity }, context) => {
+  execute: async ({ files, intensity, outputFolder }, context) => {
     const fs = getFilesystem(context)
     const results: Array<grainChangeResult> = []
     const errors: Array<errorResult> = []
@@ -212,7 +217,11 @@ Output: "grain_adjustment/night-photo_grain85.jpg"
               : ""
             const baseName = fileName.replace(ext, "")
             const outputFileName = `${baseName}_grain${intensity}${ext}`
-            const outputPath = `grain_adjustment/${outputFileName}`
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "grain_adjustment"
+            )
+            const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({
               file,

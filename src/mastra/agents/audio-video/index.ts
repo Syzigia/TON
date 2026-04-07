@@ -14,11 +14,13 @@ import { transcribeTool } from "./tools/transcribe"
 import { highlightsTool } from "./tools/highlights"
 import { normalizeTool } from "./tools/normalize"
 import { removeSilenceTool } from "./tools/remove-silence"
+import { audioPipelineTool } from "./tools/audio-pipeline"
 
 export const audioVideoAgent = new Agent({
   id: "audio-video-agent",
   name: "Audio/Video Agent",
-  description: "Audio and video specialist: transcription, highlight extraction, loudness normalization, and silence removal.",
+  description:
+    "Audio and video specialist: transcription, highlight extraction, loudness normalization, and silence removal.",
   instructions: `You are the Audio/Video specialist for the workspace.
 
 ## Defaults (use these unless user specifies otherwise)
@@ -33,6 +35,8 @@ export const audioVideoAgent = new Agent({
 - If a file path fails, search the workspace first before asking the user
 - Batch all files in a single tool call
 - Originals are never deleted unless explicitly requested
+- For requests with 2+ sequential operations over the same audio/video file, prefer audio-pipeline to produce consolidated results
+- Use individual tools when the user explicitly requests alternatives/versions instead of a sequential transform
 
 ## Path rules
 - Workspace root: "./"
@@ -54,6 +58,7 @@ export const audioVideoAgent = new Agent({
     highlightsTool,
     normalizeTool,
     removeSilenceTool,
+    audioPipelineTool,
   },
   inputProcessors: [new ToolCallFilter(), new TokenLimiterProcessor(120_000)],
   defaultOptions: {
