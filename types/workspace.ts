@@ -64,6 +64,17 @@ export type ProjectFileUrlsResponse = {
   urls?: ProjectFileUrlRecord[]
 }
 
+export type ProjectFileLookupRecord = ProjectFileRecord & {
+  inlineUrl?: string
+  downloadUrl?: string
+  expiresInSeconds?: number
+}
+
+export type ProjectFileLookupResponse = {
+  files?: ProjectFileLookupRecord[]
+  missing?: string[]
+}
+
 // ── Stored messages (API shape) ────────────────────────────────────────────
 
 export type StoredMessage = {

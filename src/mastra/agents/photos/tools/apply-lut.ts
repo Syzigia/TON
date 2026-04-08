@@ -1,5 +1,5 @@
 import sharp from "sharp"
-import { errorResult } from "./types"
+import { errorResult, toErrorResult } from "./types"
 import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
@@ -37,9 +37,14 @@ interface CubeLUT {
   data: [number, number, number][]
 }
 
+type WorkspaceFilesystem = ReturnType<typeof getFilesystem>
+
 // Parse .cube LUT file from filesystem
-async function parseCubeLUT(filePath: string, fs: any): Promise<CubeLUT> {
-  const rawContent = await fs.readFile(filePath, "utf8")
+async function parseCubeLUT(
+  filePath: string,
+  fs: WorkspaceFilesystem
+): Promise<CubeLUT> {
+  const rawContent = await fs.readFile(filePath)
   // Ensure content is a string (filesystem may return Buffer)
   const content = Buffer.isBuffer(rawContent)
     ? rawContent.toString("utf8")
@@ -208,10 +213,7 @@ async function applyLUTToBuffer(
     // Return as raw buffer that can be converted back to original format
     return output
   } catch (error) {
-    return {
-      file: "buffer",
-      error,
-    }
+    return toErrorResult("buffer", error)
   }
 }
 

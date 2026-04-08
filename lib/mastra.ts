@@ -6,6 +6,7 @@ export const validMastraAgentIds = [
   "coordinatorAgent",
   "photosAgent",
   "pdfAgent",
+  "audioVideoAgent",
   "projectExamplesAgent",
   "visualInspirationAgent",
   "industryShowcaseAgent",

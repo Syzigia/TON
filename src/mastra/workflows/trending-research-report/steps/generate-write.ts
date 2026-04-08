@@ -5,6 +5,11 @@ import { writerAgent } from "../agent"
 export const generateWriteStep = createStep({
   id: "generate-write",
   inputSchema: z.object({
+    topic: z.string().optional(),
+    projectType: z.string().optional(),
+    industryName: z.string().optional(),
+    goals: z.string().optional(),
+    targetAudience: z.string().optional(),
     projects: z.string(),
     visual: z.string(),
     industry: z.string(),
@@ -12,46 +17,73 @@ export const generateWriteStep = createStep({
   }),
   outputSchema: z.object({
     topic: z.string(),
+    projectType: z.string().optional(),
+    industry: z.string().optional(),
+    projects: z.string(),
+    visual: z.string(),
     subtitles: z.array(z.string()),
     contents: z.array(z.string()),
   }),
   execute: async ({ inputData, getInitData }) => {
-    const { topic } = getInitData<{ topic: string }>()
+    const initData = getInitData<{
+      topic: string
+      projectType?: string
+      industry?: string
+      goals?: string
+      targetAudience?: string
+    }>()
+    const topic = initData.topic
+
+    const contextStr = [
+      topic,
+      initData.projectType ? `tipo de proyecto: ${initData.projectType}` : "",
+      initData.industry ? `industria: ${initData.industry}` : "",
+      initData.goals ? `objetivo: ${initData.goals}` : "",
+      initData.targetAudience ? `audiencia: ${initData.targetAudience}` : "",
+    ]
+      .filter(Boolean)
+      .join(", ")
 
     const prompt = `
-        You are an expert writer. Your job is to write a new, well-crafted document.
+        Eres un curador de inspiración creativa. Vas a sintetizar investigación de diseño en un documento inspirador.
 
-        You are provided with 4 texts as SOURCES OF INFORMATION, not as content to copy.
-        Read them, understand the information they contain, and then write from scratch.
+        CONTEXTO DEL PROYECTO:
+        ${contextStr}
 
-        The document should be about: ${topic}
-
-        --- SOURCE 1 (Projects & Case Studies) ---
+        --- FUENTE 1: PROYECTOS INSPIRADORES ---
         ${inputData.projects}
 
-        --- SOURCE 2 (Visual Inspiration) ---
+        --- FUENTE 2: INSPIRACIÓN VISUAL ---
         ${inputData.visual}
 
-        --- SOURCE 3 (Industry Examples) ---
+        --- FUENTE 3: EJEMPLOS DEL SECTOR ---
         ${inputData.industry}
 
-        --- SOURCE 4 (Creative Directions) ---
+        --- FUENTE 4: DIRECCIONES CREATIVAS ---
         ${inputData.directions}
 
-        Your task:
-        - Extract important ideas, data, and concepts from the 4 sources
-        - Define between 3 and 6 topics that structure the document well
-        - For each topic, WRITE new content in your own words
-        - The text should flow naturally, as if written by an expert human
-        - Do not copy phrases from the sources. Use the information, not the words
-        - Each section should have sufficient development (minimum 3-4 sentences)
-        - Consider design trends and practical applications for designers
+        TU TAREA:
+        Crea entre 4 y 6 secciones que organicen esta inspiración de forma útil para un diseñador.
 
-        Respond ONLY with valid JSON, without backticks or extra text:
+        Cada sección debe:
+        - Tener un título atractivo que invite a leer
+        - Explicar de forma coloquial y entusiasta lo encontrado
+        - Conectar la inspiración con el contexto del proyecto
+        - Sugerir aplicaciones prácticas
+        - Mantener un tono conversacional, como compartir hallazgos con un colega
+
+        IMPORTANTE:
+        - NO copies frases textualmente de las fuentes
+        - Usa la información para escribir contenido nuevo
+        - Enfócate en ideas prácticas y aplicables
+        - Ayuda al diseñador a ver posibilidades, no solo datos
+        - Mantén secciones sustanciales (3-4 oraciones mínimo)
+
+        Responde ÚNICAMENTE con JSON válido, sin backticks ni texto extra:
 
         {
-        "subtitles": ["Section title 1", "Section title 2", ...],
-        "contents": ["Newly written text for section 1...", "Newly written text for section 2...", ...]
+        "subtitles": ["Título sección 1", "Título sección 2", ...],
+        "contents": ["Contenido redactado sección 1...", "Contenido redactado sección 2...", ...]
         }
         `.trim()
 
@@ -59,23 +91,54 @@ export const generateWriteStep = createStep({
 
     try {
       const jsonMatch = result.text.match(/\{[\s\S]*\}/)
-      if (!jsonMatch) {
-        throw new Error("No JSON found in the response")
-      }
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]) as {
+          subtitles?: string[]
+          contents?: string[]
+        }
 
-      const parsed = JSON.parse(jsonMatch[0])
-
-      return {
-        topic,
-        subtitles: parsed.subtitles,
-        contents: parsed.contents,
+        if (
+          Array.isArray(parsed.subtitles) &&
+          parsed.subtitles.length > 0 &&
+          Array.isArray(parsed.contents) &&
+          parsed.contents.length > 0
+        ) {
+          return {
+            topic,
+            projectType: initData.projectType,
+            industry: initData.industry,
+            projects: inputData.projects,
+            visual: inputData.visual,
+            subtitles: parsed.subtitles,
+            contents: parsed.contents,
+          }
+        }
       }
     } catch (error) {
-      const errorMessage =
+      console.error(
+        "[trending-report] Failed to parse writer response:",
         error instanceof Error ? error.message : String(error)
-      throw new Error(
-        `Failed to parse JSON from writerAgent response: ${errorMessage}. Original response: ${result.text}`
       )
+    }
+
+    return {
+      topic,
+      projectType: initData.projectType,
+      industry: initData.industry,
+      projects: inputData.projects,
+      visual: inputData.visual,
+      subtitles: [
+        "Proyectos Inspiradores",
+        "Tendencias Visuales",
+        "Ejemplos del Sector",
+        "Direcciones Creativas",
+      ],
+      contents: [
+        inputData.projects.slice(0, 800),
+        inputData.visual.slice(0, 800),
+        inputData.industry.slice(0, 800),
+        inputData.directions.slice(0, 800),
+      ],
     }
   },
 })

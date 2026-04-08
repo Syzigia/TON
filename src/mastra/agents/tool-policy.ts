@@ -1,4 +1,8 @@
-type ToolRiskLevel = "low" | "moderate" | "high" | "critical"
+import {
+  getToolSemantics,
+  type ToolRiskLevel,
+} from "../tools/tool-semantics"
+
 type ToolPolicyAction = "allow" | "ask" | "deny"
 
 export type ToolPolicyDecision = {
@@ -10,37 +14,6 @@ const defaultDecision: ToolPolicyDecision = {
   action: "allow",
   riskLevel: "low",
 }
-
-const lowRiskReadOnlyTools = new Set([
-  "preflight-checker",
-  "blurred-photos-detector",
-])
-
-const approvalByDefaultTools = new Set([
-  // External paid AI upscaling
-  "image-enhancer",
-  // Long-running AI clip selection/cutting
-  "extract-highlights",
-  // Overwrites the original PDF metadata in place
-  "pdf-metadata-editor",
-])
-
-const highRiskTools = new Set([
-  "background-remover",
-  "pdf-merger",
-  "pdf-splitter",
-  "pdf-compressor",
-  "pdf-to-images",
-  "images-to-pdf",
-  "audio-converter",
-  "image-vectorizer",
-  "transcribe",
-  "remove-silence",
-  "normalize-audio",
-  "audio-pipeline",
-])
-
-const criticalTools = new Set<string>([])
 
 export function getToolPolicyForAgent(params: {
   agentId: string
@@ -57,10 +30,7 @@ export function getToolPolicyForAgent(params: {
 }
 
 export function classifyToolRisk(toolName: string): ToolRiskLevel {
-  if (criticalTools.has(toolName)) return "critical"
-  if (highRiskTools.has(toolName)) return "high"
-  if (lowRiskReadOnlyTools.has(toolName)) return "low"
-  return "moderate"
+  return getToolSemantics(toolName)?.riskLevel ?? "moderate"
 }
 
 export function resolvePolicyActionForTool(params: {
@@ -71,11 +41,14 @@ export function resolvePolicyActionForTool(params: {
     return "ask"
   }
 
-  if (approvalByDefaultTools.has(params.toolName)) {
+  const semantics = getToolSemantics(params.toolName)
+  if (semantics?.approvalByDefault) {
     return "ask"
   }
 
-  const risk = classifyToolRisk(params.toolName)
-  if (risk === "critical") return "ask"
+  if (semantics?.riskLevel === "critical") {
+    return "ask"
+  }
+
   return params.basePolicy.action
 }

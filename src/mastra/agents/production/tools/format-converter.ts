@@ -13,6 +13,10 @@ const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
 const OUTPUT_FORMATS = ["jpg", "jpeg", "png", "webp", "tiff"] as const
 
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 function getOutputExtension(format: string): string {
   return format.toLowerCase() === "jpg" ? ".jpeg" : `.${format.toLowerCase()}`
 }
@@ -155,8 +159,8 @@ Examples:
             outputPath,
             format: outputFormat,
           })
-        } catch (err: any) {
-          errors.push({ file: inputPath, error: err.message })
+        } catch (err) {
+          errors.push({ file: inputPath, error: getErrorMessage(err) })
         }
       })
     )

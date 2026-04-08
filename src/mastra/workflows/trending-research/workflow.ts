@@ -7,6 +7,22 @@ import {
   creativeDirectionsAgent,
 } from "./agent"
 
+async function generateWithFallback(params: {
+  label: string
+  run: () => Promise<{ text: string }>
+}) {
+  try {
+    const result = await params.run()
+    return result.text
+  } catch (error) {
+    console.warn(
+      `[search-trending] ${params.label} failed:`,
+      error instanceof Error ? error.message : String(error)
+    )
+    return ""
+  }
+}
+
 const projectsStep = createStep({
   id: "projects-research",
   inputSchema: z.object({
@@ -18,13 +34,18 @@ const projectsStep = createStep({
     projects: z.string(),
   }),
   execute: async ({ inputData }) => {
-    const result = await projectExamplesAgent.generate(
-      `Busca proyectos de diseño inspiradores sobre "${inputData.topic}". ${inputData.projectType ? `Enfócate en ${inputData.projectType}.` : ""} ${inputData.industry ? `Prioriza ejemplos del sector ${inputData.industry}.` : ""}
-      
+    const projects = await generateWithFallback({
+      label: "projects-research",
+      run: () =>
+        projectExamplesAgent.generate(
+          `Busca proyectos de diseño inspiradores sobre "${inputData.topic}". ${inputData.projectType ? `Enfócate en ${inputData.projectType}.` : ""} ${inputData.industry ? `Prioriza ejemplos del sector ${inputData.industry}.` : ""}
+
 Busca proyectos reales con resultados, case studies en Behance, Dribbble, Awwwards.
 Describe qué hace especial a cada proyecto y da ideas prácticas aplicables.`
-    )
-    return { projects: result.text }
+        ),
+    })
+
+    return { projects }
   },
 })
 
@@ -38,13 +59,18 @@ const visualStep = createStep({
     visual: z.string(),
   }),
   execute: async ({ inputData }) => {
-    const result = await visualInspirationAgent.generate(
-      `Descubre tendencias visuales actuales para "${inputData.topic}". ${inputData.projectType ? `Aplica a ${inputData.projectType}.` : ""}
-      
+    const visual = await generateWithFallback({
+      label: "visual-research",
+      run: () =>
+        visualInspirationAgent.generate(
+          `Descubre tendencias visuales actuales para "${inputData.topic}". ${inputData.projectType ? `Aplica a ${inputData.projectType}.` : ""}
+
 Busca paletas de colores, tipografías, estilos visuales y layouts innovadores.
 Describe los elementos de forma evocadora y sugerente.`
-    )
-    return { visual: result.text }
+        ),
+    })
+
+    return { visual }
   },
 })
 
@@ -58,12 +84,17 @@ const industryStep = createStep({
     industry: z.string(),
   }),
   execute: async ({ inputData }) => {
-    const result = await industryShowcaseAgent.generate(
-      `Investiga ejemplos del sector sobre "${inputData.topic}". ${inputData.industry ? `Enfócate en ${inputData.industry}.` : ""}
-      
+    const industry = await generateWithFallback({
+      label: "industry-research",
+      run: () =>
+        industryShowcaseAgent.generate(
+          `Investiga ejemplos del sector sobre "${inputData.topic}". ${inputData.industry ? `Enfócate en ${inputData.industry}.` : ""}
+
 Busca rediseños exitosos, benchmarking competitivo y oportunidades de diferenciación.`
-    )
-    return { industry: result.text }
+        ),
+    })
+
+    return { industry }
   },
 })
 
@@ -78,12 +109,17 @@ const directionsStep = createStep({
     directions: z.string(),
   }),
   execute: async ({ inputData }) => {
-    const result = await creativeDirectionsAgent.generate(
-      `Propón 3-4 direcciones creativas distintas para "${inputData.topic}". ${inputData.projectType ? `Considerando ${inputData.projectType}.` : ""} ${inputData.industry ? `Para ${inputData.industry}.` : ""}
-      
+    const directions = await generateWithFallback({
+      label: "directions-research",
+      run: () =>
+        creativeDirectionsAgent.generate(
+          `Propón 3-4 direcciones creativas distintas para "${inputData.topic}". ${inputData.projectType ? `Considerando ${inputData.projectType}.` : ""} ${inputData.industry ? `Para ${inputData.industry}.` : ""}
+
 Cada dirección debe incluir concepto, elementos visuales clave, ventajas/riesgos.`
-    )
-    return { directions: result.text }
+        ),
+    })
+
+    return { directions }
   },
 })
 

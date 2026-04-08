@@ -4,10 +4,16 @@ import { useRef } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { UserButton } from "@clerk/nextjs"
-import { gsap, ScrollTrigger, useGSAP } from "@/hooks/use-gsap-dashboard"
-import { OnboardingProvider } from "@/components/onboarding/onboarding-provider"
-import { OnboardingOverlay } from "@/components/onboarding/onboarding-overlay"
+
 import { OnboardingManual } from "@/components/onboarding/onboarding-manual"
+import { OnboardingOverlay } from "@/components/onboarding/onboarding-overlay"
+import { OnboardingProvider } from "@/components/onboarding/onboarding-provider"
+import {
+  gsap,
+  prefersReducedMotion,
+  ScrollTrigger,
+  useGSAP,
+} from "@/hooks/use-gsap-dashboard"
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const headerRef = useRef<HTMLElement>(null)
@@ -19,34 +25,30 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     const main = mainRef.current
     if (!header || !main) return
 
-    // ── Dynamic header: glass blur + border + height react to scroll ──
-    ScrollTrigger.create({
-      trigger: main,
-      scroller: main,
-      start: "top top",
-      end: "50px top",
-      scrub: 0.3,
-      onUpdate: (self) => {
-        const progress = self.progress
-        // Backdrop blur: 8px -> 20px
-        const blur = 8 + progress * 12
-        // Border opacity: 0 -> 1
-        const borderOpacity = progress
-        // Height: 3.5rem (56px) -> 3rem (48px)
-        const height = 56 - progress * 8
+    const reducedMotion = prefersReducedMotion()
 
-        gsap.set(header, {
-          backdropFilter: `blur(${blur}px)`,
-          WebkitBackdropFilter: `blur(${blur}px)`,
-          borderBottomColor: `rgba(255, 255, 255, ${borderOpacity * 0.1})`,
-          height: `${height}px`,
-        })
-      },
-    })
+    if (!reducedMotion) {
+      ScrollTrigger.create({
+        trigger: main,
+        scroller: main,
+        start: "top top",
+        end: "56px top",
+        scrub: 0.22,
+        onUpdate: (self) => {
+          const progress = self.progress
 
-    // ── Logo entrance animation ──
+          gsap.set(header, {
+            y: progress * -2,
+            height: `${56 - progress * 6}px`,
+            backgroundColor: `rgba(36, 39, 42, ${0.78 + progress * 0.14})`,
+            borderBottomColor: `rgba(255, 255, 255, ${0.03 + progress * 0.09})`,
+          })
+        },
+      })
+    }
+
     const logo = logoRef.current
-    if (logo) {
+    if (logo && !reducedMotion) {
       gsap.from(logo, {
         x: -12,
         opacity: 0,
@@ -63,7 +65,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(1400px_480px_at_52%_-120px,rgba(0,169,152,0.15),transparent_70%),radial-gradient(700px_380px_at_85%_100%,rgba(0,169,152,0.1),transparent_75%),linear-gradient(180deg,#1e2124_0%,#14181b_42%,#101214_100%)]" />
         <header
           ref={headerRef}
-          className="sticky top-0 z-30 shrink-0 border-b border-transparent bg-[#24272a]/85 backdrop-blur-[8px]"
+          className="sticky top-0 z-30 shrink-0 border-b border-white/[0.03] bg-[#24272a]/80 backdrop-blur-[12px] will-change-transform"
         >
           <div className="mx-auto flex h-full w-full max-w-[1800px] items-center justify-between px-4 sm:px-6">
             <Link

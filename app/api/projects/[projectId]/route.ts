@@ -12,7 +12,11 @@ export async function GET(_req: Request, { params }: Params) {
   if (!project || project.userId !== userId) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
-  return NextResponse.json(project);
+  return NextResponse.json(project, {
+    headers: {
+      "Cache-Control": "private, max-age=10, stale-while-revalidate=60",
+    },
+  });
 }
 
 export async function DELETE(_req: Request, { params }: Params) {

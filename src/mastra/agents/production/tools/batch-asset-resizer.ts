@@ -12,6 +12,10 @@ import {
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
 
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 const SOCIAL_PRESETS: Record<
   string,
   Array<{ name: string; width: number; height: number }>
@@ -233,10 +237,10 @@ Examples:
                 width: size.width,
                 height: size.height,
               })
-            } catch (err: any) {
+            } catch (err) {
               errors.push({
                 file: relFile,
-                error: `Failed to create ${size.name}: ${err.message}`,
+                error: `Failed to create ${size.name}: ${getErrorMessage(err)}`,
               })
             }
           }
@@ -244,8 +248,8 @@ Examples:
           if (fileResults.length > 0) {
             results.push({ original: relFile, variants: fileResults })
           }
-        } catch (err: any) {
-          errors.push({ file, error: err.message })
+        } catch (err) {
+          errors.push({ file, error: getErrorMessage(err) })
         }
       })
     )

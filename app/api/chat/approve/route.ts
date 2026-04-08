@@ -1,5 +1,3 @@
-import { createUIMessageStream, createUIMessageStreamResponse } from "ai"
-import { toAISdkStream } from "@mastra/ai-sdk"
 import { getUserId } from "@/lib/auth"
 import {
   createProjectContext,
@@ -7,8 +5,6 @@ import {
   isMastraAgentId,
 } from "@/lib/mastra"
 import {
-  createChatToolApproval,
-  expirePendingApprovalsForChat,
   getChat,
   getChatToolApprovalByRunAndToolForUser,
   getLatestChatToolApprovalByRun,
@@ -20,29 +16,28 @@ import {
   finalizeChatExecutionState,
   loadChatExecutionState,
 } from "@/src/mastra/chat/chat-execution-state"
-import { extractFinalArtifactsFromSteps } from "@/src/mastra/chat/extract-final-artifacts"
 import {
-  classifyToolRisk,
   getToolPolicyForAgent,
-  resolvePolicyActionForTool,
 } from "@/src/mastra/agents/tool-policy"
-import { getRecentFinalOutputPaths } from "@/src/mastra/agents/coordinator/orchestration"
-import { executeWithPolicy } from "@/src/mastra/agents/tool-execution"
 import { NextResponse } from "next/server"
 import { activeStreams } from "../state"
-import { requestStore } from "@/src/mastra/lib/request-store"
-import { sanitizeStreamForAISdk } from "@/src/mastra/lib/safe-ai-sdk-stream"
 import {
   applyTurnExecutionContext,
   buildTurnDefaultOutputFolder,
 } from "@/src/mastra/workspace/context"
 import type { ToolExecutionMode } from "@/src/mastra/tools/tool-semantics"
-
-type StreamLike = Parameters<typeof toAISdkStream>[0] & {
-  runId: string
-  finishReason: Promise<string | undefined>
-  suspendPayload: Promise<unknown>
-}
+import {
+  createMastraStreamResponse,
+  parseSuspendPayload,
+  type StreamLike,
+} from "@/src/mastra/chat/stream-runtime"
+import { persistPendingToolApproval } from "@/src/mastra/chat/approval-service"
+import { resumeAgentStream } from "@/src/mastra/chat/resume-agent-stream"
+import {
+  collectCompletionArtifacts,
+  createSessionMetrics,
+  handleSessionStep,
+} from "@/src/mastra/chat/session-metrics"
 
 export const maxDuration = 300
 const APPROVAL_TTL_MINUTES = 30
@@ -52,27 +47,6 @@ const TOOL_EXECUTION_MODES: ToolExecutionMode[] = [
   "analysis",
   "research",
 ]
-
-function parseSuspendPayload(payload: unknown): {
-  toolCallId: string
-  toolName: string
-  suspendPayload: Record<string, unknown> | undefined
-} {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    return {
-      toolCallId: "",
-      toolName: "unknown",
-      suspendPayload: undefined,
-    }
-  }
-
-  const record = payload as Record<string, unknown>
-  return {
-    toolCallId: typeof record.toolCallId === "string" ? record.toolCallId : "",
-    toolName: typeof record.toolName === "string" ? record.toolName : "unknown",
-    suspendPayload: record,
-  }
-}
 
 export async function POST(req: Request) {
   const userId = await getUserId() // ensure authenticated
@@ -202,7 +176,7 @@ export async function POST(req: Request) {
   })
   const shouldRequireApproval =
     resolved.requireApproval || basePolicy.action === "ask"
-  const usedToolIds = new Set<string>()
+  const sessionMetrics = createSessionMetrics(resolved.agentId)
   let completedFinalPaths: string[] = []
   let executionState = await loadChatExecutionState(chatId)
   const persistedMode = executionState?.lastMode
@@ -238,105 +212,37 @@ export async function POST(req: Request) {
     }),
   }
 
-  // Resume execution: approve runs the tool, decline skips it
-  const streamResult = await requestStore.run(
-    {
-      userId,
-      projectId: project.id,
-      chatId,
-      runId: resolved.runId,
+  const streamResult = await resumeAgentStream({
+    userId,
+    projectId: project.id,
+    chatId,
+    runId: resolved.runId,
+    decision,
+    agent,
+    timeoutMs: 45_000,
+    retries: 1,
+    concurrencyKey: `agent-approval:${chatId}`,
+    options: {
+      ...resumeOptions,
+      onStepFinish: (event: unknown) => {
+        handleSessionStep({
+          metrics: sessionMetrics,
+          event,
+          userId,
+          projectId: project.id,
+          chatId,
+          runId: resolved.runId,
+        })
+      },
+      onFinish: (event: unknown) => {
+        completedFinalPaths = collectCompletionArtifacts({
+          metrics: sessionMetrics,
+          event,
+          runId: resolved.runId,
+        })
+      },
     },
-    () =>
-      executeWithPolicy<unknown>({
-        run: () =>
-          decision === "approve"
-            ? agent.approveToolCall({
-                ...resumeOptions,
-                onStepFinish: (event: unknown) => {
-                  const toolCalls = (event as { toolCalls?: unknown[] })
-                    .toolCalls
-                  if (!Array.isArray(toolCalls)) {
-                    return
-                  }
-
-                  for (const toolCall of toolCalls) {
-                    const toolName =
-                      toolCall &&
-                      typeof toolCall === "object" &&
-                      typeof (toolCall as { toolName?: unknown }).toolName ===
-                        "string"
-                        ? ((toolCall as { toolName: string }).toolName as string)
-                        : ""
-                    if (toolName) {
-                      usedToolIds.add(toolName)
-                    }
-                  }
-                },
-                onFinish: (event: unknown) => {
-                  const parsed = event as { steps?: unknown[] }
-                  const extracted = extractFinalArtifactsFromSteps(parsed.steps)
-                  const orchestrationFinalPaths =
-                    getRecentFinalOutputPaths(resolved.runId)
-
-                  completedFinalPaths =
-                    orchestrationFinalPaths.length > 0
-                      ? orchestrationFinalPaths
-                      : extracted.artifacts.finalPaths.length > 0
-                        ? extracted.artifacts.finalPaths
-                        : extracted.artifacts.displayPaths
-
-                  for (const toolId of extracted.toolIds) {
-                    usedToolIds.add(toolId)
-                  }
-                },
-              })
-            : agent.declineToolCall({
-                ...resumeOptions,
-                onStepFinish: (event: unknown) => {
-                  const toolCalls = (event as { toolCalls?: unknown[] })
-                    .toolCalls
-                  if (!Array.isArray(toolCalls)) {
-                    return
-                  }
-
-                  for (const toolCall of toolCalls) {
-                    const toolName =
-                      toolCall &&
-                      typeof toolCall === "object" &&
-                      typeof (toolCall as { toolName?: unknown }).toolName ===
-                        "string"
-                        ? ((toolCall as { toolName: string }).toolName as string)
-                        : ""
-                    if (toolName) {
-                      usedToolIds.add(toolName)
-                    }
-                  }
-                },
-                onFinish: (event: unknown) => {
-                  const parsed = event as { steps?: unknown[] }
-                  const extracted = extractFinalArtifactsFromSteps(parsed.steps)
-                  const orchestrationFinalPaths =
-                    getRecentFinalOutputPaths(resolved.runId)
-
-                  completedFinalPaths =
-                    orchestrationFinalPaths.length > 0
-                      ? orchestrationFinalPaths
-                      : extracted.artifacts.finalPaths.length > 0
-                        ? extracted.artifacts.finalPaths
-                        : extracted.artifacts.displayPaths
-
-                  for (const toolId of extracted.toolIds) {
-                    usedToolIds.add(toolId)
-                  }
-                },
-              }),
-        options: {
-          timeoutMs: 45_000,
-          retries: 1,
-          concurrencyKey: `agent-approval:${chatId}`,
-        },
-      })
-  )
+  })
 
   if (!streamResult.success || !streamResult.data) {
     activeStreams.delete(chatId)
@@ -357,16 +263,12 @@ export async function POST(req: Request) {
     toolCallId: effectiveToolCallId,
   })
 
-  const safeStream = sanitizeStreamForAISdk(stream, {
+  return createMastraStreamResponse({
+    stream,
     agentId: resolved.agentId,
     chatId,
     runId: resolved.runId,
-  })
-  const sdkStream = toAISdkStream(safeStream, { from: "agent" })
-  const reader = sdkStream.getReader()
-
-  const uiMessageStream = createUIMessageStream({
-    onError: (error) => {
+    onStreamError: (error) => {
       const message = error instanceof Error ? error.message : String(error)
       console.error(`[${resolved.agentId}] approval:stream:error`, {
         chatId,
@@ -376,80 +278,61 @@ export async function POST(req: Request) {
       })
       return "The resumed agent stream failed. Please retry."
     },
-    execute: async ({ writer }) => {
-      let streamBridgeFailed = false
+    onSuspended: async (suspendPayload) => {
+      const {
+        toolCallId: suspendedToolCallId,
+        toolName,
+        suspendPayload: serializedSuspendPayload,
+      } = parseSuspendPayload(suspendPayload)
+      const { policyAction, riskLevel } = await persistPendingToolApproval({
+        chatId,
+        projectId: project.id,
+        userId,
+        runId: stream.runId,
+        toolCallId: suspendedToolCallId,
+        toolName,
+        agentId: resolved.agentId,
+        basePolicy,
+        suspendPayload: serializedSuspendPayload,
+        requireApproval: shouldRequireApproval,
+        ttlMinutes: APPROVAL_TTL_MINUTES,
+      })
+
+      console.log(`[${resolved.agentId}] approval:pending`, {
+        chatId,
+        runId: stream.runId,
+        toolCallId: suspendedToolCallId,
+        toolName,
+        riskLevel,
+        policyAction,
+      })
+    },
+    onCompleted: async () => {
       try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          await writer.write(value as Parameters<typeof writer.write>[0])
-        }
-
-        // Agent may suspend again if there are more tool calls pending approval
-        const finishReason = await stream.finishReason
-        if (finishReason === "suspended") {
-          const suspendPayload = await stream.suspendPayload
-          const {
-            toolCallId: suspendedToolCallId,
-            toolName,
-            suspendPayload: serializedSuspendPayload,
-          } = parseSuspendPayload(suspendPayload)
-          const policyAction = resolvePolicyActionForTool({
-            toolName,
-            basePolicy,
-          })
-          const riskLevel = classifyToolRisk(toolName)
-
-          await expirePendingApprovalsForChat(chatId)
-          await createChatToolApproval({
-            chatId,
-            projectId: project.id,
-            userId,
-            runId: stream.runId,
-            toolCallId: suspendedToolCallId,
-            toolName,
-            agentId: resolved.agentId,
-            riskLevel,
-            policyAction,
-            suspendPayload: serializedSuspendPayload,
-            requireApproval: shouldRequireApproval,
-            ttlMinutes: APPROVAL_TTL_MINUTES,
-          })
-
-          console.log(`[${resolved.agentId}] approval:pending`, {
-            chatId,
-            runId: stream.runId,
-            toolCallId: suspendedToolCallId,
-            toolName,
-            riskLevel,
-            policyAction,
-          })
-        } else {
-          try {
-            executionState = await finalizeChatExecutionState({
-              state: executionState,
-              chatId,
-              projectId: project.id,
-              executionMode:
-                executionState?.lastMode === "variants" ||
-                executionState?.lastMode === "analysis" ||
-                executionState?.lastMode === "research"
-                  ? executionState.lastMode
-                  : "transform",
-              finalPaths: completedFinalPaths,
-              lastAgentId: resolved.agentId,
-              lastToolIds: [...usedToolIds],
-            })
-          } catch (error) {
-            console.warn("[chat/approve] failed to finalize execution state", {
-              chatId,
-              runId: resolved.runId,
-              error,
-            })
-          }
-        }
+        executionState = await finalizeChatExecutionState({
+          state: executionState,
+          chatId,
+          projectId: project.id,
+          executionMode:
+            executionState?.lastMode === "variants" ||
+            executionState?.lastMode === "analysis" ||
+            executionState?.lastMode === "research"
+              ? executionState.lastMode
+              : "transform",
+          finalPaths: completedFinalPaths,
+          lastAgentId: resolved.agentId,
+          lastToolIds: [...sessionMetrics.usedToolIds],
+        })
       } catch (error) {
-        streamBridgeFailed = true
+        console.warn("[chat/approve] failed to finalize execution state", {
+          chatId,
+          runId: resolved.runId,
+          error,
+        })
+      }
+    },
+    onBridgeError: async ({ error, writer }) => {
+      try {
         const message = error instanceof Error ? error.message : String(error)
 
         console.error(`[${resolved.agentId}] approval:stream:bridge_error`, {
@@ -482,41 +365,45 @@ export async function POST(req: Request) {
             writerError,
           })
         }
-      } finally {
-        if (streamBridgeFailed && executionState) {
-          try {
-            executionState = await finalizeChatExecutionState({
-              state: executionState,
-              chatId,
-              projectId: project.id,
-              executionMode:
-                executionState.lastMode === "variants" ||
-                executionState.lastMode === "analysis" ||
-                executionState.lastMode === "research"
-                  ? executionState.lastMode
-                  : "transform",
-              finalPaths: completedFinalPaths,
-              lastAgentId: resolved.agentId,
-              lastToolIds: [...usedToolIds],
-            })
-          } catch (error) {
-            console.warn(
-              "[chat/approve] failed to finalize execution state after bridge error",
-              {
-                chatId,
-                runId: resolved.runId,
-                error,
-              }
-            )
-          }
-        }
-
-        activeStreams.delete(chatId)
+      } catch (bridgeError) {
+        console.warn("[chat/approve] failed to handle bridge error", {
+          chatId,
+          runId: resolved.runId,
+          toolCallId: effectiveToolCallId,
+          bridgeError,
+        })
       }
     },
-  })
+    onFinally: async ({ streamBridgeFailed }) => {
+      if (streamBridgeFailed && executionState) {
+        try {
+          executionState = await finalizeChatExecutionState({
+            state: executionState,
+            chatId,
+            projectId: project.id,
+            executionMode:
+              executionState.lastMode === "variants" ||
+              executionState.lastMode === "analysis" ||
+              executionState.lastMode === "research"
+                ? executionState.lastMode
+                : "transform",
+            finalPaths: completedFinalPaths,
+            lastAgentId: resolved.agentId,
+            lastToolIds: [...sessionMetrics.usedToolIds],
+          })
+        } catch (error) {
+          console.warn(
+            "[chat/approve] failed to finalize execution state after bridge error",
+            {
+              chatId,
+              runId: resolved.runId,
+              error,
+            }
+          )
+        }
+      }
 
-  return createUIMessageStreamResponse({
-    stream: uiMessageStream,
+      activeStreams.delete(chatId)
+    },
   })
 }

@@ -15,8 +15,9 @@
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",
-    "db:push": "bunx drizzle-kit push",
-    "db:studio": "bunx drizzle-kit studio"
+    "eval:coordinator": "node scripts/eval-coordinator.mjs",
+    "db:push": "drizzle-kit push",
+    "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
     "@ai-sdk/azure": "^3.0.42",
@@ -33,12 +34,10 @@
     "@napi-rs/canvas": "^0.1.97",
     "@vercel/sandbox": "*",
     "ai": "^6.0.116",
-    "axios": "^1.13.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.1",
     "exa-js": "^2.10.2",
-    "form-data": "^4.0.2",
     "gsap": "^3.14.2",
     "lucide-react": "^0.577.0",
     "next": "16.1.7",
@@ -52,9 +51,7 @@
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-markdown": "^10.1.0",
-    "react-pdf": "^10.4.1",
     "remark-gfm": "^4.0.1",
-    "replicate": "^1.4.0",
     "shadcn": "^4.1.0",
     "sharp": "^0.34.5",
     "tailwind-merge": "^3.5.0",
@@ -66,7 +63,6 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4.2.1",
-    "@types/bun": "latest",
     "@types/node": "^25.5.0",
     "@types/pdfkit": "^0.17.5",
     "@types/react": "^19.2.14",

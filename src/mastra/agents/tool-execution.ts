@@ -16,6 +16,7 @@ type WrapOptions = {
   timeoutMs?: number
   retries?: number
   concurrencyKey?: string
+  concurrencySize?: number
 }
 
 const defaultTimeoutMs = 120_000
@@ -55,7 +56,7 @@ export async function executeWithPolicy<T>(params: {
   const timeoutMs = params.options?.timeoutMs ?? defaultTimeoutMs
   const retries = Math.max(0, params.options?.retries ?? 0)
   const limiter = params.options?.concurrencyKey
-    ? getLimiter(params.options.concurrencyKey)
+    ? getLimiter(params.options.concurrencyKey, params.options.concurrencySize)
     : null
 
   const start = Date.now()

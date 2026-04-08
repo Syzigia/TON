@@ -1,11 +1,8 @@
-import { Agent } from "@mastra/core/agent"
 import { gpt54MiniModelId } from "../../models/azure-openai"
-import { agentMemory } from "../../memory"
 import { generateTrendingReportTool } from "./tools/generate-trending-report"
-import { getWorkspace } from "../../workspace/context"
-import { createSubAgentLogging } from "../../lib/agent-step-logger"
+import { createWorkspaceAgent } from "../create-workspace-agent"
 
-export const creativeAgent = new Agent({
+export const creativeAgent = createWorkspaceAgent({
   id: "creative-agent",
   name: "Creative Agent",
   description: "Research and report generation specialist: investigates topics, trends, and subjects, producing comprehensive PDF reports.",
@@ -61,10 +58,8 @@ The generated report will include:
 - For simple factual questions (e.g., "what is WebP?"), you may answer directly without generating a full report
 - If the topic is ambiguous (e.g., "dime sobre Apple" could mean the company or the fruit), ask the user to clarify before proceeding`,
   model: gpt54MiniModelId,
-  workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: { generateTrendingReportTool },
-  defaultOptions: {
-    ...createSubAgentLogging("creativeAgent", "gpt-5.4-mini"),
-  },
-  memory: agentMemory,
+  includeToolCallFilter: false,
+  logAgentName: "creativeAgent",
+  logModelName: "gpt-5.4-mini",
 })

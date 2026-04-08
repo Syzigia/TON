@@ -2,6 +2,7 @@ import { Geist_Mono, Inter } from "next/font/google"
 import { ClerkProvider } from "@clerk/nextjs"
 
 import "./globals.css"
+import { WebVitals } from "@/components/app/web-vitals"
 import { ThemeProvider } from "@/components/theme-provider"
 import { cn } from "@/lib/utils"
 
@@ -38,6 +39,7 @@ export default function RootLayout({
         )}
       >
         <body>
+          <WebVitals />
           <ThemeProvider>{children}</ThemeProvider>
         </body>
       </html>

@@ -3,7 +3,7 @@
 import { memo, useCallback, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Download, Pause, Play } from "lucide-react"
-import { formatBytes, formatDuration } from "@/lib/format-utils"
+import { formatDuration } from "@/lib/format-utils"
 import type { ProjectFileWithUrls } from "@/types/workspace"
 
 export type AudioCardProps = {

@@ -12,11 +12,9 @@ import {
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
 
-const WatermarkPosition = {
-  CENTER: "center",
-  BOTTOM_RIGHT: "bottom-right",
-  TILE: "tile",
-} as const
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 const WatermarkConfigSchema = z.object({
   type: z.enum(["text", "image"]),
@@ -288,8 +286,8 @@ Examples:
             outputPath,
             watermark: config.content,
           })
-        } catch (err: any) {
-          errors.push({ file, error: err.message })
+        } catch (err) {
+          errors.push({ file, error: getErrorMessage(err) })
         }
       })
     )

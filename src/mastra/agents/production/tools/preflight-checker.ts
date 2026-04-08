@@ -18,11 +18,9 @@ const ImageIssueType = {
   FILE_SIZE: "file_size",
 } as const
 
-const ImageStatus = {
-  PASS: "pass",
-  WARNING: "warning",
-  ERROR: "error",
-} as const
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 export const preflightCheckerTool = createTool({
   id: "preflight-checker",
@@ -308,7 +306,7 @@ Examples:
               fileSizeMB: Math.round(fileSizeMB * 100) / 100,
             },
           })
-        } catch (err: any) {
+        } catch (err) {
           errors++
           results.push({
             file: relFile,
@@ -317,7 +315,7 @@ Examples:
               {
                 type: "processing_error",
                 severity: "critical",
-                message: `Failed to process: ${err.message}`,
+                message: `Failed to process: ${getErrorMessage(err)}`,
               },
             ],
             metadata: {

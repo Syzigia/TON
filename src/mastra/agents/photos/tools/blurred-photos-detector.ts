@@ -3,7 +3,7 @@ import sharp from "sharp"
 import z from "zod"
 import pLimit from "p-limit"
 import { getFilesystem } from "../../../workspace/context"
-import type { errorResult } from "./types"
+import { toErrorResult, type errorResult } from "./types"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000 // 4 min safety margin
@@ -47,10 +47,7 @@ async function detectBlur(
       isBlurred: variance < threshold,
     }
   } catch (error) {
-    return {
-      file: "buffer",
-      error: error,
-    }
+    return toErrorResult("buffer", error)
   }
 }
 

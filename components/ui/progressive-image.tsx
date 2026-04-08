@@ -22,6 +22,9 @@ export const ProgressiveImage = memo(function ProgressiveImage({
   imageClassName,
   onLoad,
   onError,
+  loading = "lazy",
+  decoding = "async",
+  fetchPriority = "auto",
   ...imgProps
 }: ProgressiveImageProps) {
   const [loaded, setLoaded] = useState(false)
@@ -39,6 +42,7 @@ export const ProgressiveImage = memo(function ProgressiveImage({
           alt=""
           aria-hidden
           decoding="async"
+          loading="lazy"
           className={cn(
             "absolute inset-0 h-full w-full scale-105 object-cover blur-xl transition-opacity duration-500",
             loaded ? "opacity-0" : "opacity-100",
@@ -52,6 +56,9 @@ export const ProgressiveImage = memo(function ProgressiveImage({
         {...imgProps}
         src={src}
         alt={alt}
+        loading={loading}
+        decoding={decoding}
+        fetchPriority={fetchPriority}
         className={cn(
           "h-full w-full transition-opacity duration-500",
           placeholderSrc

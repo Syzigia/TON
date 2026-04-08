@@ -1,11 +1,12 @@
 "use client"
 
 import { useRef } from "react"
-import gsap from "gsap"
-import { ScrollTrigger } from "gsap/ScrollTrigger"
-import { useGSAP } from "@gsap/react"
-
-gsap.registerPlugin(ScrollTrigger)
+import {
+  gsap,
+  prefersReducedMotion,
+  ScrollTrigger,
+  useGSAP,
+} from "@/hooks/use-gsap-dashboard"
 
 // Production Agent Component
 function ProductionAgentVisual() {
@@ -13,9 +14,7 @@ function ProductionAgentVisual() {
 
   useGSAP(
     () => {
-      const reducedMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)"
-      ).matches
+      const reducedMotion = prefersReducedMotion()
       const q = gsap.utils.selector(containerRef)
 
       // Assembly animation
@@ -217,9 +216,7 @@ function PhotoAgentVisual() {
 
   useGSAP(
     () => {
-      const reducedMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)"
-      ).matches
+      const reducedMotion = prefersReducedMotion()
       const q = gsap.utils.selector(containerRef)
 
       // Gallery entrance
@@ -402,49 +399,46 @@ export default function DomainAgentsSection() {
   useGSAP(
     () => {
       const q = gsap.utils.selector(sectionRef)
+      const reducedMotion = prefersReducedMotion()
 
-      // Header animation
-      gsap.fromTo(
-        q(".domain-header-title"),
-        { y: 50, opacity: 0 },
-        {
-          y: 0,
-          opacity: 1,
-          duration: 1,
-          ease: "power3.out",
-          scrollTrigger: {
-            trigger: headerRef.current,
-            start: "top 80%",
-            toggleActions: "play none none none",
+      const headerTimeline = gsap.timeline({
+        scrollTrigger: {
+          trigger: headerRef.current,
+          start: "top 80%",
+          toggleActions: "play none none none",
+        },
+      })
+
+      headerTimeline
+        .fromTo(
+          q(".domain-header-title"),
+          { y: reducedMotion ? 0 : 50, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 1,
+            ease: "power3.out",
+          }
+        )
+        .fromTo(
+          q(".domain-header-subtitle"),
+          { y: reducedMotion ? 0 : 30, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.8,
+            ease: "power3.out",
           },
-        }
-      )
+          "-=0.55"
+        )
 
-      gsap.fromTo(
-        q(".domain-header-subtitle"),
-        { y: 30, opacity: 0 },
-        {
-          y: 0,
-          opacity: 1,
-          duration: 0.8,
-          delay: 0.2,
-          ease: "power3.out",
-          scrollTrigger: {
-            trigger: headerRef.current,
-            start: "top 80%",
-            toggleActions: "play none none none",
-          },
-        }
-      )
-
-      // Agent cards animation
       gsap.utils
         .toArray<HTMLElement>(q(".domain-agent-card"))
         .forEach((card, i) => {
           gsap.fromTo(
             card,
             {
-              x: i % 2 === 0 ? -80 : 80,
+              x: reducedMotion ? 0 : i % 2 === 0 ? -80 : 80,
               opacity: 0,
             },
             {

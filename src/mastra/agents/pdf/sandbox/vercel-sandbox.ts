@@ -12,6 +12,28 @@ export { CONTAINER_WORK_DIR }
 
 let sandboxInstance: Sandbox | null = null
 
+type SandboxCommandError = {
+  message?: string
+  stack?: string
+  stdout?: () => Promise<string>
+  stderr?: () => Promise<string>
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function getErrorStack(error: unknown): string | undefined {
+  return error instanceof Error ? error.stack : undefined
+}
+
+function asSandboxCommandError(error: unknown): SandboxCommandError {
+  if (typeof error === "object" && error !== null) {
+    return error as SandboxCommandError
+  }
+  return {}
+}
+
 export function getSandbox(): Sandbox | null {
   return sandboxInstance
 }
@@ -30,6 +52,7 @@ export class VercelSandbox implements SandboxExecutor {
       runtime: "node22",
       timeout: 300000,
     })
+    sandboxInstance = this.sandbox
     console.log("[VercelSandbox] Sandbox created:", this.sandbox.sandboxId)
   }
 
@@ -52,10 +75,10 @@ export class VercelSandbox implements SandboxExecutor {
         "[VercelSandbox] poppler-utils install exit code:",
         sysResult.exitCode
       )
-    } catch (e: any) {
+    } catch (e) {
       console.log(
         "[VercelSandbox] Warning: Could not install poppler-utils:",
-        e?.message || e
+        getErrorMessage(e)
       )
     }
 
@@ -130,13 +153,14 @@ export class VercelSandbox implements SandboxExecutor {
       )
 
       console.log("[VercelSandbox] npm packages installed successfully")
-    } catch (e: any) {
+    } catch (e) {
+      const sandboxError = asSandboxCommandError(e)
       console.log(
         "[VercelSandbox] Warning: Could not install npm packages:",
-        e?.message || e
+        getErrorMessage(e)
       )
-      const errorOutput = e?.stdout ? await e.stdout() : ""
-      const errorStderr = e?.stderr ? await e.stderr() : ""
+      const errorOutput = sandboxError.stdout ? await sandboxError.stdout() : ""
+      const errorStderr = sandboxError.stderr ? await sandboxError.stderr() : ""
       console.log("[VercelSandbox] npm error stdout:", errorOutput)
       console.log("[VercelSandbox] npm error stderr:", errorStderr)
     }
@@ -224,8 +248,8 @@ export class VercelSandbox implements SandboxExecutor {
         error: exitCode !== 0 ? stderr : undefined,
         files: outputFileNames,
       }
-    } catch (error: any) {
-      const errorMessage = error?.message || ""
+    } catch (error) {
+      const errorMessage = getErrorMessage(error)
       console.error("[VercelSandbox] Error:", errorMessage)
 
       logger.error(
@@ -236,7 +260,7 @@ export class VercelSandbox implements SandboxExecutor {
           inputFiles: inputFiles.map((f) => path.basename(f)),
           outputFiles: outputFiles.map((f) => path.basename(f)),
         },
-        error?.stack
+        getErrorStack(error)
       )
 
       const isBadStateError =
@@ -264,14 +288,14 @@ export class VercelSandbox implements SandboxExecutor {
             outputFiles
           )
           return retryResult
-        } catch (retryError: any) {
-          const retryErrorMessage = retryError?.message || ""
+        } catch (retryError) {
+          const retryErrorMessage = getErrorMessage(retryError)
           console.error("[VercelSandbox] Retry also failed:", retryErrorMessage)
           logger.error(
             "VercelSandbox.execute.retry",
             retryErrorMessage,
             { originalError: errorMessage },
-            retryError?.stack
+            getErrorStack(retryError)
           )
           return {
             success: false,
@@ -282,7 +306,7 @@ export class VercelSandbox implements SandboxExecutor {
 
       return {
         success: false,
-        error: error.message || "Execution failed",
+        error: getErrorMessage(error) || "Execution failed",
       }
     }
   }
@@ -383,6 +407,7 @@ export class VercelSandbox implements SandboxExecutor {
         console.log("[VercelSandbox] Error stopping sandbox:", e)
       }
       this.sandbox = null
+      sandboxInstance = null
     }
   }
 }

@@ -36,6 +36,7 @@ interface BlackHoleThreeProps {
 
 interface QualityProfile {
   isLowPower: boolean
+  saveData: boolean
   targetFps: number
   maxPixelRatio: number
   starCount: number
@@ -54,20 +55,30 @@ function getQualityProfile(): QualityProfile {
   ).matches
   const isMobile = window.innerWidth < 820
   const hardwareThreads = navigator.hardwareConcurrency ?? 8
-  const isLowPower = reducedMotion || isMobile || hardwareThreads <= 4
+  const saveData =
+    "connection" in navigator &&
+    Boolean(
+      (
+        navigator as Navigator & {
+          connection?: { saveData?: boolean }
+        }
+      ).connection?.saveData
+    )
+  const isLowPower = reducedMotion || saveData || isMobile || hardwareThreads <= 4
 
   return {
     isLowPower,
-    targetFps: reducedMotion ? 24 : isLowPower ? 30 : 60,
-    maxPixelRatio: isLowPower ? 1.2 : 1.5,
-    starCount: isLowPower ? 1800 : 3200,
-    gravCount: isLowPower ? 180 : 320,
+    saveData,
+    targetFps: reducedMotion ? 24 : saveData ? 24 : isLowPower ? 30 : 60,
+    maxPixelRatio: saveData ? 1 : isLowPower ? 1.15 : 1.4,
+    starCount: saveData ? 1200 : isLowPower ? 1800 : 3200,
+    gravCount: saveData ? 120 : isLowPower ? 180 : 320,
     sphereSegments: isLowPower ? 36 : 52,
-    torusSegments: isLowPower ? 88 : 112,
-    diskSegments: isLowPower ? 72 : 112,
-    nebulaSegments: isLowPower ? 36 : 56,
-    bloomStrength: isLowPower ? 0.6 : 0.7,
-    bloomRadius: isLowPower ? 0.28 : 0.35,
+    torusSegments: saveData ? 72 : isLowPower ? 88 : 112,
+    diskSegments: saveData ? 56 : isLowPower ? 72 : 112,
+    nebulaSegments: saveData ? 24 : isLowPower ? 36 : 56,
+    bloomStrength: saveData ? 0.45 : isLowPower ? 0.6 : 0.7,
+    bloomRadius: saveData ? 0.18 : isLowPower ? 0.28 : 0.35,
   }
 }
 
@@ -265,7 +276,7 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
     camera.position.z = 6
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !quality.isLowPower,
       alpha: true,
       powerPreference: "high-performance",
     })
@@ -738,12 +749,12 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
     }
     document.addEventListener("visibilitychange", handleVisibilityChange)
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerMove = (e: PointerEvent) => {
       const rect = container.getBoundingClientRect()
       mouseRef.current.targetX = (e.clientX - rect.left) / rect.width
       mouseRef.current.targetY = 1 - (e.clientY - rect.top) / rect.height
     }
-    container.addEventListener("mousemove", handleMouseMove)
+    window.addEventListener("pointermove", handlePointerMove, { passive: true })
 
     const handleScroll = () => {
       const scrollHeight =
@@ -859,7 +870,7 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
       window.removeEventListener("resize", handleResize)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
       window.removeEventListener("scroll", handleScroll)
-      container.removeEventListener("mousemove", handleMouseMove)
+      window.removeEventListener("pointermove", handlePointerMove)
 
       gravGeo.dispose()
       starsGeometry.dispose()
@@ -904,7 +915,7 @@ export default function BlackHoleThree({ onReady }: BlackHoleThreeProps) {
         width: "100%",
         height: "100%",
         zIndex: 0,
-        pointerEvents: "auto",
+        pointerEvents: "none",
       }}
     />
   )

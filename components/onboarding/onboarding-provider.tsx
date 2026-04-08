@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react"
 
@@ -122,21 +123,28 @@ export function OnboardingProvider({
   const [manualOpen, setManualOpen] = useState(false)
   const [suggestedPrompt, setSuggestedPrompt] = useState<string | null>(null)
   const [hydrated, setHydrated] = useState(false)
+  const didHydrateRef = useRef(false)
 
   // Hydrate from localStorage on mount
   useEffect(() => {
-    const persisted = loadState()
-
-    // If user already has projects, auto-complete onboarding
-    if (hasExistingProjects && !persisted.completed) {
-      const next = { ...persisted, completed: true }
-      saveState(next)
-      setState(next)
-    } else {
-      setState(persisted)
+    if (didHydrateRef.current) {
+      return
     }
 
-    setHydrated(true)
+    didHydrateRef.current = true
+    const persisted = loadState()
+    const nextState =
+      hasExistingProjects && !persisted.completed
+        ? { ...persisted, completed: true }
+        : persisted
+
+    queueMicrotask(() => {
+      if (hasExistingProjects && !persisted.completed) {
+        saveState(nextState)
+      }
+      setState(nextState)
+      setHydrated(true)
+    })
   }, [hasExistingProjects])
 
   // Persist on every change (after hydration)

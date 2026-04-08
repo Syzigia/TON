@@ -1,5 +1,5 @@
 import sharp from "sharp"
-import { errorResult } from "./types"
+import { errorResult, toErrorResult } from "./types"
 import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
@@ -45,7 +45,7 @@ async function detectEdgesHorizontal(
     const outputBuffer = await pipeline.png().toBuffer()
     return outputBuffer
   } catch (error) {
-    return { file: "buffer", error }
+    return toErrorResult("buffer", error)
   }
 }
 
@@ -74,7 +74,7 @@ async function detectEdgesVertical(
     const outputBuffer = await pipeline.png().toBuffer()
     return outputBuffer
   } catch (error) {
-    return { file: "buffer", error }
+    return toErrorResult("buffer", error)
   }
 }
 
@@ -138,7 +138,7 @@ async function detectEdgesCombined(
     const outputBuffer = await pipeline.png().toBuffer()
     return outputBuffer
   } catch (error) {
-    return { file: "buffer", error }
+    return toErrorResult("buffer", error)
   }
 }
 

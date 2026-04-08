@@ -13,6 +13,18 @@ import {
 
 const MODES = ["default", "graphic"] as const
 
+type ImageVectorizerApiResult = {
+  input: string
+  output?: string
+  mode?: string
+  error?: string
+}
+
+type ImageVectorizerApiResponse = {
+  error?: string
+  results?: ImageVectorizerApiResult[]
+}
+
 export const imageVectorizerTool = createTool({
   id: "image-vectorizer",
   requireApproval: false,
@@ -99,7 +111,9 @@ Examples:
             : {}),
         }),
       })
-    } catch (err: any) {
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Unknown network error"
       return {
         success: false,
         processed: 0,
@@ -107,12 +121,12 @@ Examples:
         results: [],
         errors: files.map((f) => ({
           file: f,
-          error: `Network error: ${err.message}`,
+          error: `Network error: ${message}`,
         })),
       }
     }
 
-    const data = await res.json()
+    const data = (await res.json()) as ImageVectorizerApiResponse
 
     if (!res.ok) {
       const msg = data.error ?? `API error ${res.status}`
@@ -125,16 +139,21 @@ Examples:
       }
     }
 
-    const apiResults: any[] = data.results ?? []
+    const apiResults = Array.isArray(data.results) ? data.results : []
     const results = apiResults
-      .filter((r) => !r.error)
+      .filter(
+        (r): r is ImageVectorizerApiResult & { output: string } =>
+          !r.error && typeof r.output === "string"
+      )
       .map((r) => ({
         original: r.input,
         outputPath: r.output,
         mode: r.mode ?? mode,
       }))
     const errors = apiResults
-      .filter((r) => r.error)
+      .filter((r): r is ImageVectorizerApiResult & { error: string } =>
+        typeof r.error === "string"
+      )
       .map((r) => ({ file: r.input, error: r.error }))
 
     if (results.length > 0) {

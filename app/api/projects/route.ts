@@ -5,7 +5,11 @@ import { createProject, getProjectsByUser } from "@/src/mastra/db";
 export async function GET() {
   const userId = await getUserId();
   const rows = await getProjectsByUser(userId);
-  return NextResponse.json(rows);
+  return NextResponse.json(rows, {
+    headers: {
+      "Cache-Control": "private, max-age=10, stale-while-revalidate=60",
+    },
+  });
 }
 
 export async function POST(req: Request) {

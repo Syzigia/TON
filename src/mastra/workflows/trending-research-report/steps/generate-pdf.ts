@@ -1,76 +1,94 @@
 import { createStep } from "@mastra/core/workflows"
 import z from "zod"
-import PDFDocument from "pdfkit"
-import * as fs from "fs"
-import * as path from "path"
+import { generatePdfTool } from "../../../tools/generate-pdf"
 
 export const generatePDFStep = createStep({
   id: "generate-pdf",
   inputSchema: z.object({
+    topic: z.string(),
     subtitles: z.array(z.string()),
     contents: z.array(z.string()),
+    images: z.array(
+      z.object({
+        id: z.string(),
+        url: z.string(),
+        caption: z.string(),
+        photographer: z.string(),
+        photographerUrl: z.string(),
+        color: z.string(),
+        placement: z.string(),
+        source: z.enum(["unsplash", "exa"]),
+      })
+    ),
   }),
   outputSchema: z.object({
     success: z.boolean(),
+    topic: z.string(),
+    subtitles: z.array(z.string()),
+    contents: z.array(z.string()),
     pdfPath: z.string().optional(),
     error: z.string().optional(),
   }),
-  execute: async ({ inputData }) => {
+  execute: async ({ inputData, requestContext }) => {
     try {
-      const timestamp = new Date().toISOString().replace(/[:.]/g, "-")
-      const filename = `trending-research-report-${timestamp}.pdf`
-      const outputPath = path.join(process.cwd(), "output", filename)
-
-      // Ensure output directory exists
-      const outputDir = path.dirname(outputPath)
-      if (!fs.existsSync(outputDir)) {
-        fs.mkdirSync(outputDir, { recursive: true })
+      const safeTopic = inputData.topic.replace(/[^a-zA-Z0-9-_]/g, "-")
+      const executePdf = generatePdfTool.execute
+      if (!executePdf) {
+        return {
+          success: false,
+          topic: inputData.topic,
+          subtitles: inputData.subtitles,
+          contents: inputData.contents,
+          error: "PDF generation tool is not available",
+        }
       }
 
-      // Generate PDF
-      const doc = new PDFDocument({ margin: 72 })
-      const stream = fs.createWriteStream(outputPath)
-      doc.pipe(stream)
+      const pdfResult = await executePdf(
+        {
+          filename: `inspiracion-${safeTopic}`,
+          title: `Reporte de Inspiración: ${inputData.topic}`,
+          subtitles: inputData.subtitles,
+          contents: inputData.contents,
+          images: inputData.images,
+        },
+        { requestContext }
+      )
 
-      // Add title
-      doc
-        .font("Times-Bold")
-        .fontSize(24)
-        .text("Trending Research Report", { align: "center" })
+      if ("error" in pdfResult && !("success" in pdfResult)) {
+        return {
+          success: false,
+          topic: inputData.topic,
+          subtitles: inputData.subtitles,
+          contents: inputData.contents,
+          error: String(pdfResult.error),
+        }
+      }
 
-      doc.moveDown(2)
-
-      // Add content sections
-      inputData.subtitles.forEach((subtitle, index) => {
-        doc.font("Times-Bold").fontSize(18).text(subtitle, { underline: true })
-
-        doc.moveDown(0.5)
-
-        doc
-          .font("Times-Roman")
-          .fontSize(12)
-          .text(inputData.contents[index], { align: "justify" })
-
-        doc.moveDown(1.5)
-      })
-
-      doc.end()
-
-      // Wait for file to be written
-      await new Promise<void>((resolve, reject) => {
-        stream.on("finish", resolve)
-        stream.on("error", reject)
-      })
+      if (!pdfResult.success) {
+        return {
+          success: false,
+          topic: inputData.topic,
+          subtitles: inputData.subtitles,
+          contents: inputData.contents,
+          error: pdfResult.error ?? "PDF generation failed",
+        }
+      }
 
       return {
         success: true,
-        pdfPath: outputPath,
+        topic: inputData.topic,
+        subtitles: inputData.subtitles,
+        contents: inputData.contents,
+        pdfPath: pdfResult.filePath,
       }
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : String(error)
       return {
         success: false,
+        topic: inputData.topic,
+        subtitles: inputData.subtitles,
+        contents: inputData.contents,
         error: errorMessage,
       }
     }

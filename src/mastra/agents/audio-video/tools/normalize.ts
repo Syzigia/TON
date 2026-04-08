@@ -12,6 +12,18 @@ import {
   deriveFolders,
 } from "../../../workspace/events"
 
+type NormalizeApiResultItem = {
+  input: string
+  output?: string
+  mediaType?: string
+  error?: string
+}
+
+type NormalizeApiResponse = {
+  error?: string
+  results?: NormalizeApiResultItem[]
+}
+
 function resolveApiBase(context?: ToolExecutionContext): {
   apiBase: string
   s3Prefix: string
@@ -126,7 +138,9 @@ Examples:
             : {}),
         }),
       })
-    } catch (err: any) {
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unknown network error"
       return {
         success: false,
         processed: 0,
@@ -134,12 +148,12 @@ Examples:
         results: [],
         errors: files.map((f) => ({
           file: f,
-          error: `Network error: ${err.message}`,
+          error: `Network error: ${message}`,
         })),
       }
     }
 
-    const data = await res.json()
+    const data = (await res.json()) as NormalizeApiResponse
 
     if (!res.ok) {
       const msg = data.error ?? `API error ${res.status}`
@@ -152,16 +166,21 @@ Examples:
       }
     }
 
-    const apiResults: any[] = data.results ?? []
+    const apiResults = Array.isArray(data.results) ? data.results : []
     const results = apiResults
-      .filter((r) => !r.error)
+      .filter(
+        (r): r is NormalizeApiResultItem & { output: string } =>
+          !r.error && typeof r.output === "string"
+      )
       .map((r) => ({
         input: r.input,
         output: r.output,
-        mediaType: r.mediaType,
+        mediaType: r.mediaType ?? "unknown",
       }))
     const errors = apiResults
-      .filter((r) => r.error)
+      .filter((r): r is NormalizeApiResultItem & { error: string } =>
+        typeof r.error === "string"
+      )
       .map((r) => ({ file: r.input, error: r.error }))
 
     if (emitWorkspaceEvent && results.length > 0) {

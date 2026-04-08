@@ -1,9 +1,5 @@
-import { Agent } from "@mastra/core/agent"
-import { ToolCallFilter, TokenLimiterProcessor } from "@mastra/core/processors"
-import { agentMemory } from "../../memory"
 import { gpt54NanoModelId } from "../../models/azure-openai"
-import { getWorkspace } from "../../workspace/context"
-import { createSubAgentLogging } from "../../lib/agent-step-logger"
+import { createWorkspaceAgent } from "../create-workspace-agent"
 
 import { pdfMergerTool } from "./tools/pdf-merger"
 import { pdfSplitterTool } from "./tools/pdf-splitter"
@@ -13,7 +9,7 @@ import { pdfCompressorTool } from "./tools/pdf-compressor"
 import { pdfMetadataEditorTool } from "./tools/pdf-metadata-editor"
 import { pdfTextExtractorTool } from "./tools/pdf-text-extractor"
 
-export const pdfAgent = new Agent({
+export const pdfAgent = createWorkspaceAgent({
   id: "pdf-agent",
   name: "PDF Agent",
   description:
@@ -77,7 +73,6 @@ PDF tools run directly against the project workspace and save outputs back into 
 3. Original files are never deleted unless explicitly requested
 4. Some tools overwrite or create files in place, so always explain the output path clearly`,
   model: gpt54NanoModelId,
-  workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: {
     pdfMergerTool,
     pdfSplitterTool,
@@ -87,9 +82,6 @@ PDF tools run directly against the project workspace and save outputs back into 
     pdfMetadataEditorTool,
     pdfTextExtractorTool,
   },
-  inputProcessors: [new ToolCallFilter(), new TokenLimiterProcessor(120_000)],
-  defaultOptions: {
-    ...createSubAgentLogging("pdfAgent", "gpt-5.4-nano"),
-  },
-  memory: agentMemory,
+  logAgentName: "pdfAgent",
+  logModelName: "gpt-5.4-nano",
 })

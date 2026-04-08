@@ -1,9 +1,5 @@
-import { Agent } from "@mastra/core/agent"
-import { ToolCallFilter, TokenLimiterProcessor } from "@mastra/core/processors"
-import { agentMemory } from "../../memory"
 import { gpt54NanoModelId } from "../../models/azure-openai"
-import { getWorkspace } from "../../workspace/context"
-import { createSubAgentLogging } from "../../lib/agent-step-logger"
+import { createWorkspaceAgent } from "../create-workspace-agent"
 
 import { convertToWebpTool } from "./tools/convertToWeb"
 import { backgroundRemoverTool } from "./tools/background-remover"
@@ -16,7 +12,7 @@ import { preflightCheckerTool } from "./tools/preflight-checker"
 import { watermarkProoferTool } from "./tools/watermark-proofer"
 import { imageEnhancerTool } from "./tools/image-enhancer"
 
-export const productionAgent = new Agent({
+export const productionAgent = createWorkspaceAgent({
   id: "production-agent",
   name: "Production Agent",
   description:
@@ -117,7 +113,6 @@ When the user asks to process:
 - "all PNGs" → list, filter .png files, pass to the array
 - a specific file → pass it directly in the array`,
   model: gpt54NanoModelId,
-  workspace: ({ requestContext }) => getWorkspace({ requestContext }),
   tools: {
     convertToWebpTool,
     backgroundRemoverTool,
@@ -130,9 +125,6 @@ When the user asks to process:
     watermarkProoferTool,
     imageEnhancerTool,
   },
-  inputProcessors: [new ToolCallFilter(), new TokenLimiterProcessor(120_000)],
-  defaultOptions: {
-    ...createSubAgentLogging("productionAgent", "gpt-5.4-nano"),
-  },
-  memory: agentMemory,
+  logAgentName: "productionAgent",
+  logModelName: "gpt-5.4-nano",
 })

@@ -14,6 +14,16 @@ import {
 const AUDIO_FORMATS = ["mp3", "wav", "flac", "m4a", "aac", "ogg"] as const
 const BITRATES = ["128k", "192k", "256k", "320k"] as const
 
+type AudioConverterApiResult = {
+  output?: string
+  error?: string
+}
+
+type AudioConverterApiResponse = {
+  error?: string
+  results?: AudioConverterApiResult[]
+}
+
 export const audioConverterTool = createTool({
   id: "audio-converter",
   requireApproval: false,
@@ -90,16 +100,17 @@ Examples:
             : {}),
         }),
       })
-    } catch (err: any) {
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unknown network error"
       return {
         success: false,
         inputPath,
         outputPath: "",
-        message: `Network error: ${err.message}`,
+        message: `Network error: ${message}`,
       }
     }
 
-    const data = await res.json()
+    const data = (await res.json()) as AudioConverterApiResponse
 
     if (!res.ok) {
       return {

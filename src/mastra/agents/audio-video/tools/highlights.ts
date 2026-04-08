@@ -12,6 +12,26 @@ import {
   deriveFolders,
 } from "../../../workspace/events"
 
+type HighlightClip = {
+  output: string
+  start: number
+  end: number
+  duration: string
+  reason: string
+}
+
+type HighlightApiResultItem = {
+  input: string
+  mediaType?: string
+  clips?: HighlightClip[]
+  error?: string
+}
+
+type HighlightApiResponse = {
+  error?: string
+  results?: HighlightApiResultItem[]
+}
+
 function resolveApiBase(context?: ToolExecutionContext): {
   apiBase: string
   s3Prefix: string
@@ -164,7 +184,9 @@ Examples:
             : {}),
         }),
       })
-    } catch (err: any) {
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unknown network error"
       return {
         success: false,
         processed: 0,
@@ -172,12 +194,12 @@ Examples:
         results: [],
         errors: files.map((f) => ({
           file: f,
-          error: `Network error: ${err.message}`,
+          error: `Network error: ${message}`,
         })),
       }
     }
 
-    const data = await res.json()
+    const data = (await res.json()) as HighlightApiResponse
 
     if (!res.ok) {
       const msg = data.error ?? `API error ${res.status}`
@@ -190,16 +212,20 @@ Examples:
       }
     }
 
-    const apiResults: any[] = data.results ?? []
+    const apiResults = Array.isArray(data.results) ? data.results : []
     const results = apiResults
-      .filter((r) => !r.error)
+      .filter(
+        (r): r is HighlightApiResultItem & { clips: HighlightClip[] } => !r.error
+      )
       .map((r) => ({
         input: r.input,
-        mediaType: r.mediaType,
+        mediaType: r.mediaType ?? "unknown",
         clips: r.clips ?? [],
       }))
     const errors = apiResults
-      .filter((r) => r.error)
+      .filter((r): r is HighlightApiResultItem & { error: string } =>
+        typeof r.error === "string"
+      )
       .map((r) => ({ file: r.input, error: r.error }))
 
     if (emitWorkspaceEvent && results.length > 0) {

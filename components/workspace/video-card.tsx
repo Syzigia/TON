@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, useRef, useCallback } from "react"
+import { memo, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Download, Expand, Pause, Play } from "lucide-react"
 import { formatBytes, formatDuration } from "@/lib/format-utils"

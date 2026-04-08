@@ -17,6 +17,15 @@ export type ToolOperationType =
   | "conversion"
   | "research"
 
+export type ToolRiskLevel = "low" | "moderate" | "high" | "critical"
+
+export type ToolRuntimeProfile =
+  | "light"
+  | "standard"
+  | "heavy-cpu"
+  | "heavy-network"
+  | "workflow"
+
 export type NormalizedArtifactResult = {
   producedPaths: string[]
   finalPaths: string[]
@@ -33,6 +42,9 @@ export type ToolSemantics = {
   producesArtifacts: boolean
   defaultMode: ToolExecutionMode
   supportsSuppressIntermediateEvents: boolean
+  riskLevel: ToolRiskLevel
+  approvalByDefault: boolean
+  runtimeProfile: ToolRuntimeProfile
   extractArtifacts: (rawResult: unknown) => NormalizedArtifactResult
 }
 
@@ -59,6 +71,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "moderate",
+    approvalByDefault: false,
+    runtimeProfile: "standard",
   }),
   createSemantics({
     toolId: "background-remover",
@@ -68,6 +83,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: true,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-network",
   }),
   createSemantics({
     toolId: "format-converter",
@@ -77,6 +95,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "moderate",
+    approvalByDefault: false,
+    runtimeProfile: "standard",
   }),
   createSemantics({
     toolId: "image-resizer",
@@ -86,6 +107,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "moderate",
+    approvalByDefault: false,
+    runtimeProfile: "standard",
   }),
   createSemantics({
     toolId: "image-vectorizer",
@@ -95,6 +119,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: true,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-cpu",
   }),
   createSemantics({
     toolId: "audio-converter",
@@ -104,6 +131,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "standard",
     extractArtifacts: singlePathExtractor,
   }),
   createSemantics({
@@ -114,6 +144,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "variants",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "moderate",
+    approvalByDefault: false,
+    runtimeProfile: "standard",
   }),
   createSemantics({
     toolId: "preflight-checker",
@@ -123,6 +156,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: false,
     defaultMode: "analysis",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "low",
+    approvalByDefault: false,
+    runtimeProfile: "light",
   }),
   createSemantics({
     toolId: "watermark-proofer",
@@ -132,6 +168,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "moderate",
+    approvalByDefault: false,
+    runtimeProfile: "standard",
   }),
   createSemantics({
     toolId: "image-enhancer",
@@ -141,6 +180,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: true,
+    riskLevel: "high",
+    approvalByDefault: true,
+    runtimeProfile: "heavy-network",
   }),
   createSemantics({
     toolId: "blurred-photos-detector",
@@ -150,6 +192,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: false,
     defaultMode: "analysis",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "low",
+    approvalByDefault: false,
+    runtimeProfile: "light",
   }),
   ...[
     "change-brightness",
@@ -175,11 +220,14 @@ const catalogEntries: ToolSemantics[] = [
     createSemantics({
       toolId,
       domain: "photos",
-      operationType: toolId === "photo-pipeline" ? "transform" : "transform",
+      operationType: "transform",
       mutatesWorkspace: true,
       producesArtifacts: true,
       defaultMode: "transform",
       supportsSuppressIntermediateEvents: toolId === "photo-pipeline",
+      riskLevel: "moderate",
+      approvalByDefault: false,
+      runtimeProfile: toolId === "photo-pipeline" ? "heavy-cpu" : "standard",
     })
   ),
   createSemantics({
@@ -190,6 +238,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "analysis",
     supportsSuppressIntermediateEvents: true,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-network",
     extractArtifacts: nestedOutputExtractor,
   }),
   createSemantics({
@@ -200,6 +251,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "variants",
     supportsSuppressIntermediateEvents: true,
+    riskLevel: "high",
+    approvalByDefault: true,
+    runtimeProfile: "heavy-network",
     extractArtifacts: nestedOutputExtractor,
   }),
   createSemantics({
@@ -210,6 +264,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: true,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-cpu",
     extractArtifacts: nestedOutputExtractor,
   }),
   createSemantics({
@@ -220,6 +277,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: true,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-cpu",
     extractArtifacts: nestedOutputExtractor,
   }),
   createSemantics({
@@ -230,6 +290,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: true,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-cpu",
   }),
   createSemantics({
     toolId: "pdf-merger",
@@ -239,6 +302,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-cpu",
     extractArtifacts: singlePathExtractor,
   }),
   createSemantics({
@@ -249,6 +315,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "variants",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-cpu",
   }),
   createSemantics({
     toolId: "pdf-to-images",
@@ -258,6 +327,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-cpu",
   }),
   createSemantics({
     toolId: "images-to-pdf",
@@ -267,6 +339,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-cpu",
     extractArtifacts: singlePathExtractor,
   }),
   createSemantics({
@@ -277,6 +352,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "transform",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "heavy-cpu",
     extractArtifacts: singlePathExtractor,
   }),
   createSemantics({
@@ -287,6 +365,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "analysis",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "moderate",
+    approvalByDefault: true,
+    runtimeProfile: "light",
     extractArtifacts: singlePathExtractor,
   }),
   createSemantics({
@@ -297,6 +378,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "analysis",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "low",
+    approvalByDefault: false,
+    runtimeProfile: "light",
     extractArtifacts: singlePathExtractor,
   }),
   createSemantics({
@@ -307,6 +391,9 @@ const catalogEntries: ToolSemantics[] = [
     producesArtifacts: true,
     defaultMode: "research",
     supportsSuppressIntermediateEvents: false,
+    riskLevel: "high",
+    approvalByDefault: true,
+    runtimeProfile: "workflow",
   }),
 ]
 

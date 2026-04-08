@@ -13,80 +13,27 @@ import {
   getAgentCapabilityRegistry,
 } from "../registry"
 import {
+  buildEarlyStopFeedback,
   buildPendingIntentFeedback,
   buildSequentialInputHint,
-  coordinatorOrchestrationInstructions,
   extractWorkspacePathsFromDelegationResult,
   getRecentFinalOutputPaths,
   registerDelegationIntentProgress,
   registerDelegationOutputs,
+  registerIntentSignalsFromMessages,
   registerIntentSignalsFromPrompt,
   summarizeDelegationErrorMessage,
   touchRun,
   validateDelegationOrder,
 } from "./orchestration"
+import { buildCoordinatorInstructions } from "./instructions"
 
 const coordinatorGuardrailModel =
   process.env.COORDINATOR_GUARDRAIL_MODEL?.trim() || "openai/gpt-4o-mini"
 
 const coordinatorRoutingGuidance = buildCoordinatorRoutingGuidance()
-
-const coordinatorInstructions = `You are the brain of the system. You delegate tasks to specialized domain agents.
-Your only job is to understand the user's intent and delegate it to the correct agent.
-DO NOT invent paths, DO NOT transform filenames — pass exactly what the user says.
-
-## When to delegate to each agent:
-${coordinatorRoutingGuidance}
-
-## Important rules
-
-0. **Routing priority**:
-   - Use capability-accurate delegation by operation, not by broad domain wording.
-   - Background removal ALWAYS belongs to production-agent.
-   - Photo enhancement (color/contrast/sharpen/LUT/etc.) belongs to photos-agent.
-   - For mixed requests on the same image (e.g., remove background + enhance), split into sequential delegations in the SAME run and let dependency order drive execution.
-   - Do this even when the user also asks to "find/list files" first.
-
-1. **Paths**: Always pass paths EXACTLY as the user writes them.
-   - If the user says "wild_project.mp4", pass "wild_project.mp4" — DO NOT add folders or prefixes.
-   - NEVER invent absolute paths like /foo, /tmp, etc.
-
-2. **Workspace tool arguments**: NEVER send null for optional tool fields.
-   - If an optional field is not needed, omit it entirely.
-   - Applies especially to list/search filters such as exclude, extension, and pattern.
-
-3. **Filesystem-first resolution**: If a file path is missing, ambiguous, or a delegated tool reports "file not found", ALWAYS run a workspace discovery pass before concluding failure.
-   - Delegate to the SAME specialist agent to list/search the workspace and find matching candidates.
-   - Retry delegation with the resolved exact path when possible.
-   - Only ask the user to choose when multiple valid candidates remain.
-
-4. **Relative resize phrasing**: When the user asks to resize an image using relative language, preserve that intent in the delegation.
-   - Examples: "al doble", "a la mitad", "al 150%", "2x", "0.5x"
-   - Delegate to production-agent in a way that clearly implies scale or percent, not guessed pixel dimensions.
-
-5. **Sequential transforms default**: For chained edit requests on the same file, produce one final deliverable unless user explicitly asks for variants/options.
-   - Photos: prefer photos-agent photo-pipeline for multi-adjustment sequences.
-   - Audio/video: prefer audio-video-agent audio-pipeline for multi-step audio/video sequences.
-   - Pass outputFolder only if user specifies destination. Otherwise keep root-level naming defaults.
-
-## Error Recovery Protocol
-
-When a delegation fails with "file not found" or similar path errors:
-1. NEVER ask the user for the correct path immediately.
-2. ALWAYS delegate to the SAME specialist agent with: "list the workspace to find [filename]".
-3. If found: retry the original task with the resolved path.
-4. If multiple matches: present ONLY the candidates to the user.
-5. If not found: THEN ask the user.
-
-## Example recovery flow:
-- User: "convierte foto.jpg a webp"
-- Delegate to production-agent: convert-to-webp with "foto.jpg"
-- Tool returns: "File not found"
-- Delegate to production-agent: "list workspace to find foto.jpg"
-- Found: "photos/foto.jpg"
-- Retry: convert-to-webp with "photos/foto.jpg"
-- Success: report result to user
-${coordinatorOrchestrationInstructions}`
+const coordinatorInstructions =
+  buildCoordinatorInstructions(coordinatorRoutingGuidance)
 
 export const coordinatorAgent = new Agent({
   id: "coordinator-agent",
@@ -118,14 +65,22 @@ export const coordinatorAgent = new Agent({
     new TokenLimiterProcessor(120_000),
   ],
   defaultOptions: {
-    maxSteps: 12,
+    maxSteps: 8,
+    onIterationComplete: ({ messages, runId }) => {
+      registerIntentSignalsFromMessages(runId, messages)
+
+      const earlyStopFeedback = buildEarlyStopFeedback(runId)
+      if (!earlyStopFeedback) {
+        return
+      }
+
+      return {
+        continue: false,
+        feedback: earlyStopFeedback,
+      }
+    },
     delegation: {
-      onDelegationStart: ({
-        primitiveId,
-        prompt,
-        iteration,
-        runId,
-      }) => {
+      onDelegationStart: ({ primitiveId, prompt, iteration, runId }) => {
         if (typeof runId === "string" && runId) {
           touchRun(runId)
           registerIntentSignalsFromPrompt(runId, prompt)
@@ -150,7 +105,7 @@ export const coordinatorAgent = new Agent({
           agent: primitiveId,
           iteration,
           runId,
-          prompt: prompt.length > 150 ? prompt.slice(0, 150) + "..." : prompt,
+          prompt: prompt.length > 150 ? `${prompt.slice(0, 150)}...` : prompt,
         })
 
         if (typeof runId === "string" && runId) {
@@ -195,9 +150,10 @@ export const coordinatorAgent = new Agent({
 
         const producedPaths = extractWorkspacePathsFromDelegationResult(result)
         if (typeof runId === "string" && runId) {
-          if (producedPaths.length > 0) {
-            registerDelegationOutputs(runId, producedPaths)
-          }
+          const hasNewOutputs =
+            producedPaths.length > 0
+              ? registerDelegationOutputs(runId, producedPaths)
+              : false
 
           registerDelegationIntentProgress({
             runId,
@@ -205,6 +161,7 @@ export const coordinatorAgent = new Agent({
             prompt,
             outputPaths: producedPaths,
             resultText: result?.text,
+            hasNewOutputs,
           })
         }
 
@@ -249,7 +206,9 @@ export const coordinatorAgent = new Agent({
             content && typeof content === "object" && !Array.isArray(content)
               ? ((content as { parts?: unknown }).parts ?? null)
               : null
+
           if (!Array.isArray(parts)) return true
+
           return !parts.every(
             (p) =>
               p &&
@@ -258,8 +217,8 @@ export const coordinatorAgent = new Agent({
                 ((p as { type?: unknown }).type ?? null) === "tool-result")
           )
         })
-        // Creative agent benefits from more context for research tasks
-        const limit = primitiveId === "creative-agent" ? 20 : 10
+
+        const limit = primitiveId === "creative-agent" ? 12 : 8
         return cleaned.slice(-limit)
       },
     },

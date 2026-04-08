@@ -16,6 +16,7 @@ import {
 import { photosAgent } from "./agents/photos"
 import { pdfAgent } from "./agents/pdf"
 import { creativeAgent } from "./agents/creative"
+import { audioVideoAgent } from "./agents/audio-video"
 import { searchTrending } from "./workflows/trending-research/workflow"
 import {
   projectExamplesAgent,
@@ -23,7 +24,7 @@ import {
   industryShowcaseAgent,
   creativeDirectionsAgent,
 } from "./workflows/trending-research/agent"
-import { trandingResearchReportWorkflow } from "./workflows/trending-research-report/workflow"
+import { trendingResearchReportWorkflow } from "./workflows/trending-research-report/workflow"
 import { writerAgent } from "./workflows/trending-research-report/agent"
 import {
   CloudExporter,
@@ -77,8 +78,9 @@ export const mastra = new Mastra({
     creativeDirectionsAgent,
     writerAgent,
     creativeAgent,
+    audioVideoAgent,
   },
-  workflows: { searchTrending, trandingResearchReportWorkflow },
+  workflows: { searchTrending, trendingResearchReportWorkflow },
   gateways: {
     azureOpenAI: new MultiResourceAzureGateway({
       defaultResourceName: azureResourceName,

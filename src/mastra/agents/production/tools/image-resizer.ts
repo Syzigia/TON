@@ -12,6 +12,10 @@ import {
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
 
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 export const imageResizerTool = createTool({
   id: "image-resizer",
   description: `Resize an image to specified dimensions.
@@ -252,8 +256,8 @@ Examples:
             width: outputWidth,
             height: outputHeight,
           })
-        } catch (err: any) {
-          errors.push({ file: inputPath, error: err.message })
+        } catch (err) {
+          errors.push({ file: inputPath, error: getErrorMessage(err) })
         }
       })
     )

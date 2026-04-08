@@ -11,6 +11,14 @@ if (typeof window !== "undefined") {
 
 export { gsap, ScrollTrigger, useGSAP }
 
+export function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false
+  }
+
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+}
+
 // ---------------------------------------------------------------------------
 // pulseGlow – pulsing teal glow for "just added" items (3 pulses, ~2.5s)
 // ---------------------------------------------------------------------------
@@ -19,6 +27,11 @@ export function pulseGlow(
   options?: { color?: string; onComplete?: () => void }
 ) {
   const { color = "rgba(1, 170, 153, 0.38)", onComplete } = options ?? {}
+
+  if (prefersReducedMotion()) {
+    onComplete?.()
+    return null
+  }
 
   const tl = gsap.timeline({ onComplete })
 
@@ -71,6 +84,10 @@ export function hoverLiftEnter(
     shadow = "0 22px 44px rgba(0,0,0,0.45)",
   } = options ?? {}
 
+  if (prefersReducedMotion()) {
+    return
+  }
+
   gsap.to(el, {
     y,
     scale,
@@ -92,6 +109,10 @@ export function hoverLiftLeave(
   const { duration = 0.25, shadow = "0 18px 36px rgba(0,0,0,0.34)" } =
     options ?? {}
 
+  if (prefersReducedMotion()) {
+    return
+  }
+
   gsap.to(el, {
     y: 0,
     scale: 1,
@@ -111,6 +132,10 @@ export function setupColumnParallax(
   columns: (HTMLElement | null)[],
   options?: { intensity?: number; maxOffset?: number }
 ) {
+  if (prefersReducedMotion()) {
+    return () => {}
+  }
+
   const { intensity = 0.012, maxOffset = 24 } = options ?? {}
   const valid = columns.filter((c): c is HTMLElement => c != null)
   if (valid.length < 2) return () => {}

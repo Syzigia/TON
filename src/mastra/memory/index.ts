@@ -1,8 +1,9 @@
 import { Memory } from "@mastra/memory"
 import { LibSQLStore } from "@mastra/libsql"
+import { gpt5MiniModelId } from "../models/azure-openai"
 
 const observationalMemoryModel =
-  process.env.OBSERVATIONAL_MEMORY_MODEL?.trim() || "openai/gpt-4o-mini"
+  process.env.OBSERVATIONAL_MEMORY_MODEL?.trim() || gpt5MiniModelId
 const enableObservationalMemory =
   process.env.ENABLE_OBSERVATIONAL_MEMORY?.trim() === "1"
 // Tool-call working memory is optional; keep it off by default until the
@@ -43,12 +44,16 @@ export const coordinatorMemory = new Memory({
       ? {
           observationalMemory: {
             model: observationalMemoryModel,
+            scope: "thread",
             observation: {
-              messageTokens: 30_000,
+              messageTokens: 18_000,
+              previousObserverTokens: 2_000,
+              bufferTokens: 0.25,
             },
             reflection: {
-              observationTokens: 40_000,
+              observationTokens: 28_000,
             },
+            shareTokenBudget: false,
           },
         }
       : {}),

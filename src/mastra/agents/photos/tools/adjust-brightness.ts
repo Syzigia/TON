@@ -1,5 +1,5 @@
 import sharp from "sharp"
-import { errorResult } from "./types"
+import { errorResult, toErrorResult } from "./types"
 import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
@@ -29,10 +29,7 @@ async function changeBrightness(
 
     return outpuBuffer
   } catch (error) {
-    return {
-      file: "buffer",
-      error,
-    }
+    return toErrorResult("buffer", error)
   }
 }
 

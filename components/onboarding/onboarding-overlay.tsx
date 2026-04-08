@@ -81,7 +81,7 @@ export function OnboardingOverlay() {
     useOnboarding()
 
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null)
-  const [visible, setVisible] = useState(false)
+  const [visibleStep, setVisibleStep] = useState<number | null>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
 
   const config = STEP_CONFIGS[stepName]
@@ -94,15 +94,19 @@ export function OnboardingOverlay() {
   }, [active, config.targetSelector])
 
   useEffect(() => {
+    const showTimer = setTimeout(
+      () => setVisibleStep(active ? currentStep : null),
+      active ? 150 : 0
+    )
+    let initialFrame: number | null = null
+
     if (!active) {
-      setVisible(false)
-      return
+      return () => clearTimeout(showTimer)
     }
 
-    // Small delay for entrance animation
-    const showTimer = setTimeout(() => setVisible(true), 150)
-
-    updateRect()
+    initialFrame = window.requestAnimationFrame(() => {
+      updateRect()
+    })
     const interval = setInterval(updateRect, 400)
 
     const handleResize = () => updateRect()
@@ -111,20 +115,17 @@ export function OnboardingOverlay() {
 
     return () => {
       clearTimeout(showTimer)
+      if (initialFrame !== null) {
+        window.cancelAnimationFrame(initialFrame)
+      }
       clearInterval(interval)
       window.removeEventListener("resize", handleResize)
       window.removeEventListener("scroll", handleResize, true)
     }
-  }, [active, updateRect])
-
-  // Reset visibility on step change for animation
-  useEffect(() => {
-    setVisible(false)
-    const timer = setTimeout(() => setVisible(true), 100)
-    return () => clearTimeout(timer)
-  }, [currentStep])
+  }, [active, currentStep, updateRect])
 
   if (!active) return null
+  const visible = visibleStep === currentStep
 
   const isLastStep = stepName === "complete"
   const spotlightPadding = 8

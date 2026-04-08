@@ -1,24 +1,30 @@
 import type { ToolExecutionContext } from "@mastra/core/tools"
+import { executeWithPolicy } from "../agents/tool-execution"
+import { getToolRuntimePolicy } from "../tools/tool-runtime-policy"
 import { getProjectContext } from "../workspace/context"
 import { logFileOperation } from "./usage-logger"
 
-type AnyTool = {
+type ToolWithExecute = {
   id?: string
-  execute?: (...args: any[]) => Promise<any>
+  execute?: (
+    input: unknown,
+    context: ToolExecutionContext
+  ) => Promise<unknown>
   [key: string]: unknown
 }
 
-type ToolsMap = Record<string, AnyTool>
+type ToolCollection = Record<string, unknown>
 
-export function wrapToolsWithLogging(
-  tools: Record<string, any>,
+export function wrapToolsWithLogging<T extends ToolCollection>(
+  tools: T,
   agentName: string
-): Record<string, any> {
-  const wrapped: Record<string, any> = {}
+): T {
+  const wrapped: ToolCollection = {}
 
-  for (const [key, tool] of Object.entries(tools)) {
+  for (const [key, rawTool] of Object.entries(tools)) {
+    const tool = rawTool as ToolWithExecute
     if (!tool || typeof tool.execute !== "function") {
-      wrapped[key] = tool
+      wrapped[key] = rawTool
       continue
     }
 
@@ -27,12 +33,27 @@ export function wrapToolsWithLogging(
 
     wrapped[key] = {
       ...tool,
-      execute: async (input: any, context: ToolExecutionContext) => {
+      execute: async (input: unknown, context: ToolExecutionContext) => {
         const start = Date.now()
+        const runtimePolicy = getToolRuntimePolicy(toolId)
 
         try {
-          const result = await originalExecute(input, context)
-          const durationMs = Date.now() - start
+          const execution = await executeWithPolicy({
+            run: () => originalExecute(input, context),
+            options: {
+              timeoutMs: runtimePolicy.timeoutMs,
+              retries: runtimePolicy.retries,
+              concurrencyKey: runtimePolicy.concurrencyKey,
+              concurrencySize: runtimePolicy.concurrencySize,
+            },
+          })
+
+          if (!execution.success) {
+            throw new Error(execution.message)
+          }
+
+          const result = execution.data
+          const durationMs = execution.meta.durationMs
 
           const fileCount = extractFileCount(input, result)
           const totalFileSizeMb = extractTotalSizeMb(input, result)
@@ -52,7 +73,7 @@ export function wrapToolsWithLogging(
           }
 
           return result
-        } catch (err) {
+        } catch (error) {
           const durationMs = Date.now() - start
           const projectCtx = getProjectContext(context)
 
@@ -70,38 +91,54 @@ export function wrapToolsWithLogging(
             })
           }
 
-          throw err
+          throw error
         }
       },
     }
   }
 
-  return wrapped
+  return wrapped as T
 }
 
-function extractFileCount(input: any, result: any): number {
-  if (Array.isArray(input?.files)) return input.files.length
-  if (typeof input?.files === "string") return 1
-  if (typeof result?.processed === "number") return result.processed
-  if (typeof result?.converted === "number") return result.converted
-  if (Array.isArray(result?.results)) return result.results.length
-  if (typeof input?.inputPath === "string") return 1
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null
+  }
+
+  return value as Record<string, unknown>
+}
+
+function extractFileCount(input: unknown, result: unknown): number {
+  const inputRecord = asRecord(input)
+  const resultRecord = asRecord(result)
+
+  if (Array.isArray(inputRecord?.files)) return inputRecord.files.length
+  if (typeof inputRecord?.files === "string") return 1
+  if (typeof resultRecord?.processed === "number") return resultRecord.processed
+  if (typeof resultRecord?.converted === "number") return resultRecord.converted
+  if (Array.isArray(resultRecord?.results)) return resultRecord.results.length
+  if (typeof inputRecord?.inputPath === "string") return 1
   return 0
 }
 
-function extractTotalSizeMb(input: any, result: any): number {
+function extractTotalSizeMb(input: unknown, result: unknown): number {
+  const inputRecord = asRecord(input)
+  const resultRecord = asRecord(result)
   let totalBytes = 0
 
-  if (Array.isArray(result?.results)) {
-    for (const r of result.results) {
-      if (typeof r.sizeOriginal === "number") totalBytes += r.sizeOriginal
-      else if (typeof r.sizeWebp === "number") totalBytes += r.sizeWebp
-      else if (typeof r.size === "number") totalBytes += r.size
+  if (Array.isArray(resultRecord?.results)) {
+    for (const item of resultRecord.results) {
+      const record = asRecord(item)
+      if (!record) continue
+
+      if (typeof record.sizeOriginal === "number") totalBytes += record.sizeOriginal
+      else if (typeof record.sizeWebp === "number") totalBytes += record.sizeWebp
+      else if (typeof record.size === "number") totalBytes += record.size
     }
   }
 
-  if (typeof result?.sizeOriginal === "number") totalBytes += result.sizeOriginal
-  if (typeof input?.fileSize === "number") totalBytes += input.fileSize
+  if (typeof resultRecord?.sizeOriginal === "number") totalBytes += resultRecord.sizeOriginal
+  if (typeof inputRecord?.fileSize === "number") totalBytes += inputRecord.fileSize
 
   return totalBytes / (1024 * 1024)
 }

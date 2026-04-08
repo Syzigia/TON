@@ -3,7 +3,7 @@ import sharp from "sharp"
 import z from "zod"
 import pLimit from "p-limit"
 import { getFilesystem } from "../../../workspace/context"
-import type { errorResult } from "./types"
+import { toErrorResult, type errorResult } from "./types"
 import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
@@ -32,10 +32,7 @@ async function changeGamma(
 
     return outputBuffer
   } catch (error) {
-    return {
-      file: "buffer",
-      error,
-    }
+    return toErrorResult("buffer", error)
   }
 }
 

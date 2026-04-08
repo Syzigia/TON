@@ -1,7 +1,6 @@
 "use client"
 
 import { memo, useCallback, useEffect, useState } from "react"
-import { FileText } from "lucide-react"
 import { formatBytes } from "@/lib/format-utils"
 import { FileActionButtons } from "@/components/workspace/file-action-buttons"
 import type { ProjectFileWithUrls } from "@/types/workspace"
@@ -26,7 +25,6 @@ export const TextCard = memo(function TextCard({
 
   useEffect(() => {
     if (!file.inlineUrl) {
-      setFailed(true)
       return
     }
 
@@ -53,6 +51,8 @@ export const TextCard = memo(function TextCard({
     }
   }, [file.inlineUrl])
 
+  const previewUnavailable = !file.inlineUrl || failed
+
   return (
     <div className="flex flex-col">
       {/* Text preview area */}
@@ -60,12 +60,12 @@ export const TextCard = memo(function TextCard({
         className="relative w-full overflow-hidden bg-[#0f1317]"
         style={{ maxHeight: 280 }}
       >
-        {failed || preview === null ? (
+        {previewUnavailable || preview === null ? (
           <div
             className="flex w-full items-center justify-center"
             style={{ minHeight: 120 }}
           >
-            {failed ? (
+            {previewUnavailable ? (
               <div className="text-sm text-[#6f8088]">
                 Preview not available
               </div>

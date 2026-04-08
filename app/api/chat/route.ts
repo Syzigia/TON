@@ -1,5 +1,3 @@
-import { createUIMessageStream, createUIMessageStreamResponse } from "ai"
-import { toAISdkStream } from "@mastra/ai-sdk"
 import type { MessageListInput } from "@mastra/core/agent/message-list"
 import { getUserId } from "@/lib/auth"
 import {
@@ -13,8 +11,6 @@ import {
   type MastraAgentId,
 } from "@/lib/mastra"
 import {
-  createChatToolApproval,
-  expirePendingApprovalsForChat,
   getChat,
 } from "@/src/mastra/db"
 import {
@@ -26,31 +22,26 @@ import {
   resolveTurnContext,
   type SelectedFileInfo,
 } from "@/src/mastra/chat/resolve-turn-context"
-import { extractFinalArtifactsFromSteps } from "@/src/mastra/chat/extract-final-artifacts"
 import {
-  classifyToolRisk,
   getToolPolicyForAgent,
-  resolvePolicyActionForTool,
 } from "@/src/mastra/agents/tool-policy"
-import { getRecentFinalOutputPaths } from "@/src/mastra/agents/coordinator/orchestration"
-import { executeWithPolicy } from "@/src/mastra/agents/tool-execution"
-import { getMutableToolIds } from "@/src/mastra/tools/tool-semantics"
 import { NextResponse } from "next/server"
 import { activeStreams } from "./state"
-import {
-  logApiUsage,
-  logSession,
-  logError,
-} from "@/src/mastra/lib/usage-logger"
-import { requestStore } from "@/src/mastra/lib/request-store"
-import { sanitizeStreamForAISdk } from "@/src/mastra/lib/safe-ai-sdk-stream"
+import { logError } from "@/src/mastra/lib/usage-logger"
 import { applyTurnExecutionContext } from "@/src/mastra/workspace/context"
-
-type StreamLike = Parameters<typeof toAISdkStream>[0] & {
-  runId: string
-  finishReason: Promise<string | undefined>
-  suspendPayload: Promise<unknown>
-}
+import {
+  createMastraStreamResponse,
+  parseSuspendPayload,
+  type StreamLike,
+} from "@/src/mastra/chat/stream-runtime"
+import { persistPendingToolApproval } from "@/src/mastra/chat/approval-service"
+import { runAgentStream } from "@/src/mastra/chat/run-agent-stream"
+import {
+  collectCompletionArtifacts,
+  createSessionMetrics,
+  handleSessionStep,
+  logSessionSummary,
+} from "@/src/mastra/chat/session-metrics"
 
 type ChatRequestBody = {
   messages?: unknown
@@ -70,68 +61,12 @@ type ChatRequestBody = {
 export const maxDuration = 300
 const APPROVAL_TTL_MINUTES = 30
 
-const AGENT_MODEL_MAP: Record<string, string> = {
-  coordinatorAgent: "gpt-5.3-chat",
-  productionAgent: "gpt-5.4-nano",
-  photosAgent: "gpt-5.4-mini",
-  pdfAgent: "gpt-5.4-nano",
-  audioVideoAgent: "gpt-5.4-mini",
-  creativeAgent: "gpt-5.4-mini",
-}
-
-const FILE_OPERATION_TOOLS = new Set(getMutableToolIds())
-
 const enabledAgents = new Set<MastraAgentId>([
   "coordinatorAgent",
   "productionAgent",
   "photosAgent",
   "pdfAgent",
 ])
-
-type StepEvent = {
-  toolCalls?: Array<{ toolName?: string; toolCallId?: string }>
-  usage?: unknown
-}
-
-type FinishEvent = {
-  totalUsage?: unknown
-  steps?: unknown[]
-}
-
-function asStepEvent(event: unknown): StepEvent {
-  if (!event || typeof event !== "object") {
-    return {}
-  }
-  return event as StepEvent
-}
-
-function asFinishEvent(event: unknown): FinishEvent {
-  if (!event || typeof event !== "object") {
-    return {}
-  }
-  return event as FinishEvent
-}
-
-function parseSuspendPayload(payload: unknown): {
-  toolCallId: string
-  toolName: string
-  suspendPayload: Record<string, unknown> | undefined
-} {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    return {
-      toolCallId: "",
-      toolName: "unknown",
-      suspendPayload: undefined,
-    }
-  }
-
-  const record = payload as Record<string, unknown>
-  return {
-    toolCallId: typeof record.toolCallId === "string" ? record.toolCallId : "",
-    toolName: typeof record.toolName === "string" ? record.toolName : "unknown",
-    suspendPayload: record,
-  }
-}
 
 function enrichMessagesWithExecutionContext(
   messages: unknown,
@@ -513,12 +448,7 @@ export async function POST(req: Request) {
   const shouldRequireApproval =
     requireApproval === true || basePolicy.action === "ask"
 
-  const sessionStart = Date.now()
-  const sessionAgents = new Set<string>([agentId])
-  let sessionTotalOps = 0
-  let sessionTotalInputTokens = 0
-  let sessionTotalOutputTokens = 0
-  const usedToolIds = new Set<string>()
+  const sessionMetrics = createSessionMetrics(agentId)
   let completedFinalPaths: string[] = []
 
   const previousExecutionState = await loadChatExecutionState(chatId)
@@ -554,164 +484,62 @@ export async function POST(req: Request) {
     resolvedTurnContext.ephemeralContextBlock
   ) as MessageListInput
 
-  const streamResult = await requestStore.run(
-    { userId, projectId: projectId!, chatId: chatId!, runId },
-    () =>
-      executeWithPolicy<unknown>({
-        run: () =>
-          agent.stream(enrichedMessages, {
-            ...options,
-            runId,
-            abortSignal: controller.signal,
-            ...(shouldRequireApproval && {
-              requireToolApproval: true,
-              toolCallConcurrency: 1,
-            }),
-            onStepFinish: (event: unknown) => {
-              const parsed = asStepEvent(event)
-              const toolCalls = parsed.toolCalls
-              const toolNames = toolCalls
-                ?.map((tc) => tc.toolName)
-                .filter((name): name is string => typeof name === "string")
-              const firstToolCallId = toolCalls?.[0]?.toolCallId
-              const joinedNames = toolNames?.join(", ")
+  const streamResult = await runAgentStream({
+    userId,
+    projectId,
+    chatId,
+    runId,
+    agent,
+    messages: enrichedMessages,
+    timeoutMs: 60_000,
+    retries: 1,
+    concurrencyKey: `agent-stream:${chatId}`,
+    options: {
+      ...options,
+      runId,
+      abortSignal: controller.signal,
+      ...(shouldRequireApproval && {
+        requireToolApproval: true,
+        toolCallConcurrency: 1,
+      }),
+      onStepFinish: (event: unknown) => {
+        handleSessionStep({
+          metrics: sessionMetrics,
+          event,
+          userId,
+          projectId,
+          chatId,
+          runId,
+        })
+      },
+      onFinish: (event: unknown) => {
+        completedFinalPaths = collectCompletionArtifacts({
+          metrics: sessionMetrics,
+          event,
+          runId,
+        })
 
-              if (joinedNames) {
-                console.log(`[${agentId}] step:finish`, {
-                  runId,
-                  toolCallId: firstToolCallId,
-                  tools: joinedNames,
-                  usage: parsed.usage,
-                })
+        logSessionSummary({
+          metrics: sessionMetrics,
+          userId,
+          projectId,
+          chatId,
+          runId,
+        })
+      },
+      onAbort: () => {
+        console.log(`[${agentId}] stream:aborted`, { chatId, runId })
 
-                sessionTotalOps += toolNames!.length
-                for (const tn of toolNames!) {
-                  usedToolIds.add(tn)
-                  if (FILE_OPERATION_TOOLS.has(tn)) {
-                    sessionAgents.add(agentId)
-                  }
-                }
-              }
-
-              const usage = parsed.usage as
-                | Record<string, number | undefined>
-                | undefined
-
-              if (usage) {
-                const inputTokens =
-                  usage.inputTokens ??
-                  usage.promptTokens ??
-                  usage.prompt_tokens ??
-                  0
-                const outputTokens =
-                  usage.outputTokens ??
-                  usage.completionTokens ??
-                  usage.completion_tokens ??
-                  0
-                const cachedTokens =
-                  usage.cachedInputTokens ??
-                  usage.cachedTokens ??
-                  usage.cached_tokens ??
-                  0
-
-                sessionTotalInputTokens += inputTokens
-                sessionTotalOutputTokens += outputTokens
-
-                const stepStart = sessionStart
-                const stepDuration = Date.now() - stepStart
-
-                logApiUsage({
-                  userId,
-                  projectId,
-                  chatId,
-                  runId,
-                  agentName: agentId,
-                  toolName: joinedNames ?? undefined,
-                  modelUsed: AGENT_MODEL_MAP[agentId] ?? "unknown",
-                  inputTokens,
-                  outputTokens,
-                  cachedTokens,
-                  durationMs: stepDuration,
-                })
-              }
-            },
-            onFinish: (event: unknown) => {
-              const parsed = asFinishEvent(event)
-              const extracted = extractFinalArtifactsFromSteps(parsed.steps)
-              const orchestrationFinalPaths = getRecentFinalOutputPaths(runId)
-
-              completedFinalPaths =
-                orchestrationFinalPaths.length > 0
-                  ? orchestrationFinalPaths
-                  : extracted.artifacts.finalPaths.length > 0
-                    ? extracted.artifacts.finalPaths
-                    : extracted.artifacts.displayPaths
-
-              for (const toolId of extracted.toolIds) {
-                usedToolIds.add(toolId)
-              }
-
-              console.log(`[${agentId}] stream:finish`, {
-                chatId,
-                runId,
-                totalUsage: parsed.totalUsage,
-                steps: parsed.steps?.length,
-              })
-
-              const totalUsage = parsed.totalUsage as
-                | Record<string, number | undefined>
-                | undefined
-
-              if (totalUsage) {
-                const finishInput =
-                  totalUsage.inputTokens ?? totalUsage.promptTokens ?? 0
-                const finishOutput =
-                  totalUsage.outputTokens ?? totalUsage.completionTokens ?? 0
-
-                // Use totalUsage if it's larger (it includes sub-agent tokens)
-                if (finishInput > sessionTotalInputTokens) {
-                  sessionTotalInputTokens = finishInput
-                }
-                if (finishOutput > sessionTotalOutputTokens) {
-                  sessionTotalOutputTokens = finishOutput
-                }
-              }
-
-              logSession({
-                userId,
-                projectId,
-                chatId: chatId!,
-                runId,
-                agentsUsed: [...sessionAgents],
-                totalOperations: sessionTotalOps,
-                totalInputTokens: sessionTotalInputTokens,
-                totalOutputTokens: sessionTotalOutputTokens,
-                sessionDurationMs: Date.now() - sessionStart,
-              })
-            },
-            onAbort: () => {
-              console.log(`[${agentId}] stream:aborted`, { chatId, runId })
-
-              logSession({
-                userId,
-                projectId,
-                chatId: chatId!,
-                runId,
-                agentsUsed: [...sessionAgents],
-                totalOperations: sessionTotalOps,
-                totalInputTokens: sessionTotalInputTokens,
-                totalOutputTokens: sessionTotalOutputTokens,
-                sessionDurationMs: Date.now() - sessionStart,
-              })
-            },
-          }),
-        options: {
-          timeoutMs: 60_000,
-          retries: 1,
-          concurrencyKey: `agent-stream:${chatId}`,
-        },
-      })
-  )
+        logSessionSummary({
+          metrics: sessionMetrics,
+          userId,
+          projectId,
+          chatId,
+          runId,
+        })
+      },
+    },
+  })
 
   if (!streamResult.success || !streamResult.data) {
     activeStreams.delete(chatId)
@@ -737,20 +565,17 @@ export async function POST(req: Request) {
 
   const stream = streamResult.data as StreamLike
 
-  const safeStream = sanitizeStreamForAISdk(stream, {
+  const originalMessages = typedMessages as Parameters<
+    typeof import("ai").createUIMessageStream
+  >[0]["originalMessages"]
+
+  return createMastraStreamResponse({
+    stream,
     agentId,
     chatId,
     runId,
-  })
-  const sdkStream = toAISdkStream(safeStream, { from: "agent" })
-  const reader = sdkStream.getReader()
-  const originalMessages = typedMessages as Parameters<
-    typeof createUIMessageStream
-  >[0]["originalMessages"]
-
-  const uiMessageStream = createUIMessageStream({
     originalMessages,
-    onError: (error) => {
+    onStreamError: (error) => {
       const message = error instanceof Error ? error.message : String(error)
       console.error(`[${agentId}] stream:error`, {
         chatId,
@@ -771,73 +596,53 @@ export async function POST(req: Request) {
 
       return "The agent stream failed. Please retry."
     },
-    execute: async ({ writer }) => {
-      let streamBridgeFailed = false
+    onSuspended: async (suspendPayloadRaw) => {
+      const { toolCallId, toolName, suspendPayload } =
+        parseSuspendPayload(suspendPayloadRaw)
+      const { policyAction, riskLevel } = await persistPendingToolApproval({
+        chatId,
+        projectId,
+        userId,
+        runId: stream.runId,
+        toolCallId,
+        toolName,
+        agentId,
+        basePolicy,
+        suspendPayload,
+        requireApproval: shouldRequireApproval,
+        ttlMinutes: APPROVAL_TTL_MINUTES,
+      })
+
+      console.log(`[${agentId}] approval:pending`, {
+        chatId,
+        runId: stream.runId,
+        toolCallId,
+        toolName,
+        riskLevel,
+        policyAction,
+      })
+    },
+    onCompleted: async () => {
       try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          await writer.write(value as Parameters<typeof writer.write>[0])
-        }
-
-        // If the stream was suspended (tool approval pending), store context
-        // so the /approve endpoint can resume execution.
-        const finishReason = await stream.finishReason
-        if (finishReason === "suspended") {
-          const suspendPayloadRaw = await stream.suspendPayload
-          const { toolCallId, toolName, suspendPayload } =
-            parseSuspendPayload(suspendPayloadRaw)
-          const policyAction = resolvePolicyActionForTool({
-            toolName,
-            basePolicy,
-          })
-          const riskLevel = classifyToolRisk(toolName)
-
-          await expirePendingApprovalsForChat(chatId)
-          await createChatToolApproval({
-            chatId,
-            projectId,
-            userId,
-            runId: stream.runId,
-            toolCallId,
-            toolName,
-            agentId,
-            riskLevel,
-            policyAction,
-            suspendPayload,
-            requireApproval: shouldRequireApproval,
-            ttlMinutes: APPROVAL_TTL_MINUTES,
-          })
-
-          console.log(`[${agentId}] approval:pending`, {
-            chatId,
-            runId: stream.runId,
-            toolCallId,
-            toolName,
-            riskLevel,
-            policyAction,
-          })
-        } else {
-          try {
-            executionState = await finalizeChatExecutionState({
-              state: executionState,
-              chatId,
-              projectId,
-              executionMode: resolvedTurnContext.executionMode,
-              finalPaths: completedFinalPaths,
-              lastAgentId: agentId,
-              lastToolIds: [...usedToolIds],
-            })
-          } catch (error) {
-            console.warn("[chat] failed to finalize execution state", {
-              chatId,
-              runId,
-              error,
-            })
-          }
-        }
+        executionState = await finalizeChatExecutionState({
+          state: executionState,
+          chatId,
+          projectId,
+          executionMode: resolvedTurnContext.executionMode,
+          finalPaths: completedFinalPaths,
+          lastAgentId: agentId,
+          lastToolIds: [...sessionMetrics.usedToolIds],
+        })
       } catch (error) {
-        streamBridgeFailed = true
+        console.warn("[chat] failed to finalize execution state", {
+          chatId,
+          runId,
+          error,
+        })
+      }
+    },
+    onBridgeError: async ({ error, writer }) => {
+      try {
         const message = error instanceof Error ? error.message : String(error)
 
         console.error(`[${agentId}] stream:bridge_error`, {
@@ -880,33 +685,36 @@ export async function POST(req: Request) {
             writerError,
           })
         }
-      } finally {
-        if (streamBridgeFailed && executionState) {
-          try {
-            executionState = await finalizeChatExecutionState({
-              state: executionState,
-              chatId,
-              projectId,
-              executionMode: resolvedTurnContext.executionMode,
-              finalPaths: completedFinalPaths,
-              lastAgentId: agentId,
-              lastToolIds: [...usedToolIds],
-            })
-          } catch (error) {
-            console.warn("[chat] failed to finalize execution state after bridge error", {
-              chatId,
-              runId,
-              error,
-            })
-          }
-        }
-
-        activeStreams.delete(chatId)
+      } catch (bridgeError) {
+        console.warn("[chat] failed to handle bridge error", {
+          chatId,
+          runId,
+          bridgeError,
+        })
       }
     },
-  })
+    onFinally: async ({ streamBridgeFailed }) => {
+      if (streamBridgeFailed && executionState) {
+        try {
+          executionState = await finalizeChatExecutionState({
+            state: executionState,
+            chatId,
+            projectId,
+            executionMode: resolvedTurnContext.executionMode,
+            finalPaths: completedFinalPaths,
+            lastAgentId: agentId,
+            lastToolIds: [...sessionMetrics.usedToolIds],
+          })
+        } catch (error) {
+          console.warn("[chat] failed to finalize execution state after bridge error", {
+            chatId,
+            runId,
+            error,
+          })
+        }
+      }
 
-  return createUIMessageStreamResponse({
-    stream: uiMessageStream,
+      activeStreams.delete(chatId)
+    },
   })
 }
