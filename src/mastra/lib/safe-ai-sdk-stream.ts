@@ -10,6 +10,7 @@ type StreamSanitizerContext = {
 
 type RecordLike = Record<string, unknown>
 type SanitizerState = {
+  seenNestedAgentRunIds: Set<string>
   seenTextIds: Set<string>
   seenToolCallIds: Set<string>
 }
@@ -294,6 +295,54 @@ function makeSyntheticToolCall(value: RecordLike, toolCallId: string): RecordLik
   }
 }
 
+function getNestedAgentOutput(value: RecordLike): RecordLike | null {
+  const payload = readPayloadRecord(value)
+  if (!payload || !isRecord(payload.output)) {
+    return null
+  }
+
+  const output = payload.output
+  return output.from === "AGENT" ? output : null
+}
+
+function getNestedAgentRunId(value: RecordLike): string | null {
+  const output = getNestedAgentOutput(value)
+  return output && typeof output.runId === "string" && output.runId
+    ? output.runId
+    : null
+}
+
+function getNestedAgentChunkType(value: RecordLike): string | null {
+  const output = getNestedAgentOutput(value)
+  return output && typeof output.type === "string" ? output.type : null
+}
+
+function makeSyntheticNestedAgentStart(
+  value: RecordLike,
+  runId: string
+): RecordLike | null {
+  const payload = readPayloadRecord(value)
+  if (!payload || !isRecord(payload.output)) {
+    return null
+  }
+
+  return {
+    ...value,
+    payload: {
+      ...payload,
+      output: {
+        ...payload.output,
+        from: "AGENT",
+        runId,
+        type: "start",
+        payload: {
+          id: runId,
+        },
+      },
+    },
+  }
+}
+
 function ensureChunkSequence(
   value: unknown,
   context: StreamSanitizerContext,
@@ -309,6 +358,33 @@ function ensureChunkSequence(
   }
 
   const chunks: RecordLike[] = []
+  const nestedAgentRunId = getNestedAgentRunId(value)
+  const nestedAgentType = getNestedAgentChunkType(value)
+
+  if (nestedAgentRunId && nestedAgentType) {
+    if (nestedAgentType === "start") {
+      state.seenNestedAgentRunIds.add(nestedAgentRunId)
+    } else if (
+      !state.seenNestedAgentRunIds.has(nestedAgentRunId) &&
+      (nestedAgentType === "text-delta" ||
+        nestedAgentType === "reasoning-delta" ||
+        nestedAgentType === "source" ||
+        nestedAgentType === "file" ||
+        nestedAgentType === "tool-call" ||
+        nestedAgentType === "finish")
+    ) {
+      const synthetic = makeSyntheticNestedAgentStart(value, nestedAgentRunId)
+      if (synthetic) {
+        state.seenNestedAgentRunIds.add(nestedAgentRunId)
+        logInjectedChunk(
+          context,
+          `missing nested agent start before ${nestedAgentType}`,
+          synthetic
+        )
+        chunks.push(synthetic)
+      }
+    }
+  }
 
   switch (type) {
     case "text-start": {
@@ -391,6 +467,7 @@ export function sanitizeStreamForAISdk(
   }
 
   const state: SanitizerState = {
+    seenNestedAgentRunIds: new Set<string>(),
     seenTextIds: new Set<string>(),
     seenToolCallIds: new Set<string>(),
   }
