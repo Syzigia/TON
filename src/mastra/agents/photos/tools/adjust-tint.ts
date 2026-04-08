@@ -161,7 +161,8 @@ Output: "tint_adjustment/forest_tint45.jpg", "tint_adjustment/nature_tint45.png"
             const outputFileName = `${baseName}_${tintLabel}${ext}`
             const folder = normalizeOutputFolder(
               outputFolder,
-              "tint_adjustment"
+              "tint_adjustment",
+              context
             )
             const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)

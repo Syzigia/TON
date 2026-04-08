@@ -2,7 +2,10 @@ import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import { audioServiceFetch } from "@/lib/audio-service"
-import { getProjectContext } from "../../../workspace/context"
+import {
+  getProjectContext,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import {
   emitWorkspaceEventByPrefix,
   deriveFolders,
@@ -87,6 +90,11 @@ Examples:
 
     const { s3Prefix } = projectCtx
     const apiBase = s3Prefix.replace(/^users\//, "")
+    const resolvedOutputFolder = resolveOutputFolder(
+      context,
+      outputFolder,
+      "backgroundRemoved"
+    )
 
     let res: Response
     try {
@@ -95,7 +103,9 @@ Examples:
         body: JSON.stringify({
           files,
           model,
-          ...(outputFolder ? { outputPath: outputFolder } : {}),
+          ...(resolvedOutputFolder
+            ? { outputPath: resolvedOutputFolder }
+            : {}),
         }),
       })
     } catch (err: any) {

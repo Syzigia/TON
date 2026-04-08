@@ -4,7 +4,10 @@ import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import pLimit from "p-limit"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -150,6 +153,7 @@ Examples:
     context: ToolExecutionContext
   ) => {
     const fs = getFilesystem(context)
+    const folder = resolveOutputFolder(context, undefined, "variants")
     const sizes = [...resolvePresets(presets), ...customSizes]
 
     if (sizes.length === 0) {
@@ -210,7 +214,9 @@ Examples:
             try {
               // Guardar en carpeta variants/
               const outputName = `${baseName}_${size.name}${ext}`
-              const outputPath = `variants/${outputName}`
+              const outputPath = folder
+                ? `${folder}/${outputName}`
+                : outputName
 
               const outputBuffer = await sharp(inputBuffer)
                 .resize(size.width, size.height, {

@@ -219,7 +219,8 @@ Output: "grain_adjustment/night-photo_grain85.jpg"
             const outputFileName = `${baseName}_grain${intensity}${ext}`
             const folder = normalizeOutputFolder(
               outputFolder,
-              "grain_adjustment"
+              "grain_adjustment",
+              context
             )
             const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)

@@ -4,7 +4,10 @@ import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import pLimit from "p-limit"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -72,6 +75,11 @@ Examples:
     context: ToolExecutionContext
   ) => {
     const fs = getFilesystem(context)
+    const folder = resolveOutputFolder(
+      context,
+      undefined,
+      outputFormat.toLowerCase()
+    )
     const results: Array<{
       original: string
       outputPath: string
@@ -107,7 +115,9 @@ Examples:
           const outputExt = getOutputExtension(outputFormat)
 
           // Guardar en carpeta según formato: webp/, png/, jpg/, tiff/
-          const outputPath = `${outputFormat.toLowerCase()}/${baseName}${outputExt}`
+          const outputPath = folder
+            ? `${folder}/${baseName}${outputExt}`
+            : `${baseName}${outputExt}`
 
           const inputBuffer = (await fs.readFile(relInput)) as Buffer
           let outputBuffer: Buffer

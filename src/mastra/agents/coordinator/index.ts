@@ -6,70 +6,36 @@ import {
   PIIDetector,
 } from "@mastra/core/processors"
 import { coordinatorMemory } from "../../memory"
-import { productionAgent } from "../production"
 import { gpt53ChatModelId } from "../../models/azure-openai"
-import { photosAgent } from "../photos"
-import { pdfAgent } from "../pdf"
-import { audioVideoAgent } from "../audio-video"
-import { creativeAgent } from "../creative"
+import { stripEphemeralContextProcessor } from "../../processors/strip-ephemeral-context"
 import {
+  buildCoordinatorRoutingGuidance,
+  getAgentCapabilityRegistry,
+} from "../registry"
+import {
+  buildPendingIntentFeedback,
+  buildSequentialInputHint,
   coordinatorOrchestrationInstructions,
   extractWorkspacePathsFromDelegationResult,
-} from "./orchestration"
-import {
-  buildSequentialInputHint,
-  buildPendingIntentFeedback,
   getRecentFinalOutputPaths,
   registerDelegationIntentProgress,
-  registerIntentSignalsFromMessages,
-  registerIntentSignalsFromPrompt,
   registerDelegationOutputs,
+  registerIntentSignalsFromPrompt,
   touchRun,
   validateDelegationOrder,
-} from "./run-orchestration-registry"
+} from "./orchestration"
 
 const coordinatorGuardrailModel =
   process.env.COORDINATOR_GUARDRAIL_MODEL?.trim() || "openai/gpt-4o-mini"
+
+const coordinatorRoutingGuidance = buildCoordinatorRoutingGuidance()
 
 const coordinatorInstructions = `You are the brain of the system. You delegate tasks to specialized domain agents.
 Your only job is to understand the user's intent and delegate it to the correct agent.
 DO NOT invent paths, DO NOT transform filenames — pass exactly what the user says.
 
 ## When to delegate to each agent:
-
-### production-agent
-- Convert images to WebP
-- Background removal, format conversion, image resizing, vectorization
-- Audio and video conversion
-- Batch asset resizing, preflight checking, watermarking, image enhancement
-- Any file conversion or asset processing task
-- NOT for LUT/color grading/photo look adjustments
-- Relative resize requests such as "al doble", "a la mitad", "al 150%", or "2x" also go to production-agent
-
-### audio-video-agent
-- Transcribe speech from audio or video files to text
-- Extract highlight clips from a video or audio using AI
-- Normalize audio loudness (broadcast standard -16 LUFS)
-- Remove silent pauses from recordings
-
-### photos-agent
-- Any task related to photo quality, color grading, or visual enhancement
-- Blur detection, brightness, contrast, temperature, tint, saturation
-- Vignette, grain, grayscale, sepia, negative, threshold filters
-- Shadow/highlight recovery, gamma, sharpen, blur, edge detection, LUT
-- Includes workspace discovery for image/LUT files needed to complete the task
-
-### pdf-agent
-- Merge, split, compress PDFs
-- Convert PDFs to images or images to PDF
-- Edit PDF metadata, extract text
-- Any PDF manipulation task
-
-### creative-agent
-- Research topics, trends, or any subject matter
-- Generate comprehensive reports on any topic
-- When user asks about "tendencias" (trends), "busca" (search), "investiga" (research), "dime sobre" (tell me about)
-- ANY research or information gathering request
+${coordinatorRoutingGuidance}
 
 ## Important rules
 
@@ -77,7 +43,7 @@ DO NOT invent paths, DO NOT transform filenames — pass exactly what the user s
    - Use capability-accurate delegation by operation, not by broad domain wording.
    - Background removal ALWAYS belongs to production-agent.
    - Photo enhancement (color/contrast/sharpen/LUT/etc.) belongs to photos-agent.
-   - For mixed requests on the same image (e.g., remove background + enhance), split into sequential delegations in the SAME run: production-agent first, then photos-agent using the generated path.
+   - For mixed requests on the same image (e.g., remove background + enhance), split into sequential delegations in the SAME run and let dependency order drive execution.
    - Do this even when the user also asks to "find/list files" first.
 
 1. **Paths**: Always pass paths EXACTLY as the user writes them.
@@ -126,14 +92,11 @@ export const coordinatorAgent = new Agent({
   name: "Coordinator Agent",
   instructions: coordinatorInstructions,
   model: gpt53ChatModelId,
-  agents: {
-    productionAgent,
-    photosAgent,
-    pdfAgent,
-    audioVideoAgent,
-    creativeAgent,
-  },
+  agents: Object.fromEntries(
+    getAgentCapabilityRegistry().map((entry) => [entry.id, entry.agent])
+  ),
   inputProcessors: [
+    stripEphemeralContextProcessor,
     new PromptInjectionDetector({
       model: coordinatorGuardrailModel,
       threshold: 0.8,
@@ -161,11 +124,9 @@ export const coordinatorAgent = new Agent({
         prompt,
         iteration,
         runId,
-        messages,
       }) => {
         if (typeof runId === "string" && runId) {
           touchRun(runId)
-          registerIntentSignalsFromMessages(runId, messages)
           registerIntentSignalsFromPrompt(runId, prompt)
 
           const order = validateDelegationOrder({
@@ -274,10 +235,21 @@ export const coordinatorAgent = new Agent({
       },
       messageFilter: ({ messages, primitiveId }) => {
         const cleaned = messages.filter((m) => {
-          const parts = (m as any).content?.parts
+          const content =
+            m && typeof m === "object"
+              ? ((m as { content?: unknown }).content ?? null)
+              : null
+          const parts =
+            content && typeof content === "object" && !Array.isArray(content)
+              ? ((content as { parts?: unknown }).parts ?? null)
+              : null
           if (!Array.isArray(parts)) return true
           return !parts.every(
-            (p: any) => p.type === "tool-invocation" || p.type === "tool-result"
+            (p) =>
+              p &&
+              typeof p === "object" &&
+              (((p as { type?: unknown }).type ?? null) === "tool-invocation" ||
+                ((p as { type?: unknown }).type ?? null) === "tool-result")
           )
         })
         // Creative agent benefits from more context for research tasks

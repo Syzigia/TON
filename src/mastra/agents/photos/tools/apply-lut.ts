@@ -356,7 +356,11 @@ Output: "lut_applied/raw_lut_film-emulation.jpg"
               : ""
             const baseName = fileName.replace(ext, "")
             const outputFileName = `${baseName}_lut_${lutName}${ext}`
-            const folder = normalizeOutputFolder(outputFolder, "lut_applied")
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "lut_applied",
+              context
+            )
             const outputPath = buildOutputPath(folder, outputFileName)
 
             // Reconstruct image with original format

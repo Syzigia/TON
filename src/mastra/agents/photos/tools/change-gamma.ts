@@ -137,7 +137,8 @@ export const changeGammaTool = createTool({
             const baseName = fileName.replace(ext, "")
             const folder = normalizeOutputFolder(
               outputFolder,
-              "gamma_correction"
+              "gamma_correction",
+              context
             )
             const outputPath = buildOutputPath(
               folder,

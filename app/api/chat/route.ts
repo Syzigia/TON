@@ -3,6 +3,10 @@ import { toAISdkStream } from "@mastra/ai-sdk"
 import type { MessageListInput } from "@mastra/core/agent/message-list"
 import { getUserId } from "@/lib/auth"
 import {
+  appendEphemeralContext,
+  stripEphemeralContext,
+} from "@/lib/chat-ephemeral-context"
+import {
   createProjectContext,
   getMastraInstance,
   isMastraAgentId,
@@ -14,11 +18,23 @@ import {
   getChat,
 } from "@/src/mastra/db"
 import {
+  finalizeChatExecutionState,
+  loadChatExecutionState,
+  persistResolvedChatExecutionState,
+} from "@/src/mastra/chat/chat-execution-state"
+import {
+  resolveTurnContext,
+  type SelectedFileInfo,
+} from "@/src/mastra/chat/resolve-turn-context"
+import { extractFinalArtifactsFromSteps } from "@/src/mastra/chat/extract-final-artifacts"
+import {
   classifyToolRisk,
   getToolPolicyForAgent,
   resolvePolicyActionForTool,
 } from "@/src/mastra/agents/tool-policy"
+import { getRecentFinalOutputPaths } from "@/src/mastra/agents/coordinator/orchestration"
 import { executeWithPolicy } from "@/src/mastra/agents/tool-execution"
+import { getMutableToolIds } from "@/src/mastra/tools/tool-semantics"
 import { NextResponse } from "next/server"
 import { activeStreams } from "./state"
 import {
@@ -27,6 +43,8 @@ import {
   logError,
 } from "@/src/mastra/lib/usage-logger"
 import { requestStore } from "@/src/mastra/lib/request-store"
+import { sanitizeStreamForAISdk } from "@/src/mastra/lib/safe-ai-sdk-stream"
+import { applyTurnExecutionContext } from "@/src/mastra/workspace/context"
 
 type StreamLike = Parameters<typeof toAISdkStream>[0] & {
   runId: string
@@ -61,51 +79,7 @@ const AGENT_MODEL_MAP: Record<string, string> = {
   creativeAgent: "gpt-5.4-mini",
 }
 
-const FILE_OPERATION_TOOLS = new Set([
-  "convert-to-webp",
-  "background-remover",
-  "format-converter",
-  "image-resizer",
-  "image-vectorizer",
-  "audio-converter",
-  "batch-asset-resizer",
-  "preflight-checker",
-  "watermark-proofer",
-  "image-enhancer",
-  "blurred-photos-detector",
-  "change-brightness",
-  "change-contrast",
-  "change-temperature",
-  "change-tint",
-  "change-saturation",
-  "adjust-vignette",
-  "adjust-grain",
-  "apply-grayscale",
-  "apply-sepia",
-  "apply-negative",
-  "apply-threshold",
-  "change-gamma",
-  "recover-highlights",
-  "recover-shadows",
-  "apply-sharpen",
-  "apply-blur",
-  "detect-edges",
-  "apply-lut",
-  "photo-pipeline",
-  "transcribe",
-  "extract-highlights",
-  "normalize-audio",
-  "remove-silence",
-  "audio-pipeline",
-  "pdf-merger",
-  "pdf-splitter",
-  "pdf-to-images",
-  "images-to-pdf",
-  "pdf-compressor",
-  "pdf-metadata-editor",
-  "pdf-text-extractor",
-  "generate-trending-report",
-])
+const FILE_OPERATION_TOOLS = new Set(getMutableToolIds())
 
 const enabledAgents = new Set<MastraAgentId>([
   "coordinatorAgent",
@@ -159,83 +133,13 @@ function parseSuspendPayload(payload: unknown): {
   }
 }
 
-type SelectedFileInfo = {
-  path?: string
-  name?: string
-  kind?: string
-  mimeType?: string
-  size?: number
-  modifiedAt?: string
-}
-
-function buildFileContextBlock(file: SelectedFileInfo): string | null {
-  const filePath = typeof file.path === "string" ? file.path.trim() : ""
-  if (!filePath) return null
-
-  const fileName =
-    (typeof file.name === "string" ? file.name.trim() : "") ||
-    filePath.split("/").pop() ||
-    filePath
-  const fileKind =
-    (typeof file.kind === "string" ? file.kind.trim() : "") || "file"
-  const fileMimeType =
-    typeof file.mimeType === "string" ? file.mimeType.trim() : ""
-  const fileSize =
-    typeof file.size === "number" && Number.isFinite(file.size)
-      ? file.size
-      : undefined
-  const fileModifiedAt =
-    typeof file.modifiedAt === "string" ? file.modifiedAt.trim() : ""
-
-  const lines = [
-    `- Path: ${filePath}`,
-    `- Name: ${fileName}`,
-    `- Kind: ${fileKind}`,
-  ]
-
-  if (fileMimeType) lines.push(`- MIME: ${fileMimeType}`)
-  if (typeof fileSize === "number") lines.push(`- Size (bytes): ${fileSize}`)
-  if (fileModifiedAt) lines.push(`- Last modified: ${fileModifiedAt}`)
-
-  return lines.join("\n")
-}
-
-function enrichMessagesWithSelectedFile(
+function enrichMessagesWithExecutionContext(
   messages: unknown,
-  selectedFile: SelectedFileInfo,
-  selectedFiles?: SelectedFileInfo[]
+  contextBlock: string
 ): unknown {
   if (!Array.isArray(messages)) {
     return messages
   }
-
-  // Build context block from multiple files or fall back to single file
-  const filesToProcess: SelectedFileInfo[] =
-    Array.isArray(selectedFiles) && selectedFiles.length > 0
-      ? selectedFiles
-      : [selectedFile]
-
-  const fileBlocks = filesToProcess
-    .map((file) => buildFileContextBlock(file))
-    .filter((block): block is string => block !== null)
-
-  if (fileBlocks.length === 0) {
-    return messages
-  }
-
-  const contextLines: string[] = []
-  if (fileBlocks.length === 1) {
-    contextLines.push("Selected file:")
-    contextLines.push(fileBlocks[0])
-  } else {
-    contextLines.push(`Selected files (${fileBlocks.length}):`)
-    fileBlocks.forEach((block, index) => {
-      contextLines.push(`\nFile ${index + 1}:`)
-      contextLines.push(block)
-    })
-  }
-
-  const contextBlock = `\n\n${contextLines.join("\n")}`
   const cloned = [...messages] as Array<Record<string, unknown>>
 
   for (let index = cloned.length - 1; index >= 0; index -= 1) {
@@ -266,7 +170,7 @@ function enrichMessagesWithSelectedFile(
 
         parts[partIndex] = {
           ...part,
-          text: `${part.text}${contextBlock}`,
+          text: appendEphemeralContext(part.text, contextBlock),
         }
 
         cloned[index] = {
@@ -293,9 +197,79 @@ function enrichMessagesWithSelectedFile(
     if (typeof messageWithParts.content === "string") {
       cloned[index] = {
         ...messageWithParts,
-        content: `${messageWithParts.content}${contextBlock}`,
+        content: appendEphemeralContext(messageWithParts.content, contextBlock),
       } as Record<string, unknown>
       return cloned
+    }
+
+    const contentValue = (messageWithParts as { content?: unknown }).content
+
+    if (Array.isArray(contentValue)) {
+      const content = [
+        ...(contentValue as Array<{
+          type?: string
+          text?: string
+          [key: string]: unknown
+        }>),
+      ]
+
+      for (
+        let contentIndex = content.length - 1;
+        contentIndex >= 0;
+        contentIndex -= 1
+      ) {
+        const part = content[contentIndex]
+        if (part?.type !== "text" || typeof part.text !== "string") {
+          continue
+        }
+
+        content[contentIndex] = {
+          ...part,
+          text: appendEphemeralContext(part.text, contextBlock),
+        }
+
+        cloned[index] = {
+          ...messageWithParts,
+          content,
+        } as Record<string, unknown>
+
+        return cloned
+      }
+    }
+
+    if (
+      contentValue &&
+      typeof contentValue === "object" &&
+      !Array.isArray(contentValue)
+    ) {
+      const contentRecord = { ...(contentValue as Record<string, unknown>) }
+      const nestedParts = Array.isArray(contentRecord.parts)
+        ? [...(contentRecord.parts as Array<Record<string, unknown>>)]
+        : []
+
+      for (
+        let partIndex = nestedParts.length - 1;
+        partIndex >= 0;
+        partIndex -= 1
+      ) {
+        const part = nestedParts[partIndex]
+        if (part?.type !== "text" || typeof part.text !== "string") {
+          continue
+        }
+
+        nestedParts[partIndex] = {
+          ...part,
+          text: appendEphemeralContext(part.text, contextBlock),
+        }
+
+        contentRecord.parts = nestedParts
+        cloned[index] = {
+          ...messageWithParts,
+          content: contentRecord,
+        } as Record<string, unknown>
+
+        return cloned
+      }
     }
 
     cloned[index] = {
@@ -306,6 +280,101 @@ function enrichMessagesWithSelectedFile(
   }
 
   return messages
+}
+
+function extractTextFromMessage(message: Record<string, unknown>): string {
+  if (Array.isArray(message.parts)) {
+    const text = message.parts
+      .map((part) => {
+        if (!part || typeof part !== "object") {
+          return ""
+        }
+
+        return (part as { type?: string; text?: string }).type === "text"
+          ? ((part as { text?: string }).text ?? "")
+          : ""
+      })
+      .filter(Boolean)
+      .join("\n")
+
+    if (text) {
+      return stripEphemeralContext(text)
+    }
+  }
+
+  const content = message.content
+  if (typeof content === "string") {
+    return stripEphemeralContext(content)
+  }
+
+  if (content && typeof content === "object" && !Array.isArray(content)) {
+    const record = content as Record<string, unknown>
+
+    if (typeof record.content === "string") {
+      return stripEphemeralContext(record.content)
+    }
+
+    const nestedParts = Array.isArray(record.parts)
+      ? record.parts
+      : Array.isArray(record.content)
+        ? record.content
+        : []
+
+    const text = nestedParts
+      .map((part) => {
+        if (!part || typeof part !== "object") {
+          return ""
+        }
+
+        return (part as { type?: string; text?: string }).type === "text"
+          ? ((part as { text?: string }).text ?? "")
+          : ""
+      })
+      .filter(Boolean)
+      .join("\n")
+
+    return stripEphemeralContext(text)
+  }
+
+  if (Array.isArray(content)) {
+    const text = content
+      .map((part) => {
+        if (!part || typeof part !== "object") {
+          return ""
+        }
+
+        return (part as { type?: string; text?: string }).type === "text"
+          ? ((part as { text?: string }).text ?? "")
+          : ""
+      })
+      .filter(Boolean)
+      .join("\n")
+
+    return stripEphemeralContext(text)
+  }
+
+  return ""
+}
+
+function getLastUserText(messages: MessageListInput): string {
+  if (!Array.isArray(messages)) {
+    return ""
+  }
+
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (!message || typeof message !== "object") {
+      continue
+    }
+
+    if ((message as { role?: unknown }).role !== "user") {
+      continue
+    }
+
+    return extractTextFromMessage(message as Record<string, unknown>)
+  }
+
+  return ""
 }
 
 export async function POST(req: Request) {
@@ -409,6 +478,15 @@ export async function POST(req: Request) {
   }
 
   const typedMessages = messages as MessageListInput
+  const currentUserText = getLastUserText(typedMessages)
+  const selectedFile: SelectedFileInfo = {
+    path: selectedFilePath,
+    name: selectedFileName,
+    kind: selectedFileKind,
+    mimeType: selectedFileMimeType,
+    size: selectedFileSize,
+    modifiedAt: selectedFileModifiedAt,
+  }
 
   options.memory = {
     thread: chat.threadId,
@@ -419,7 +497,6 @@ export async function POST(req: Request) {
   if (!ctx) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 })
   }
-  options.requestContext = ctx.requestContext
 
   // --- Abort: cancel any previous stream for this chat ---
   const prev = activeStreams.get(chatId)
@@ -441,19 +518,40 @@ export async function POST(req: Request) {
   let sessionTotalOps = 0
   let sessionTotalInputTokens = 0
   let sessionTotalOutputTokens = 0
+  const usedToolIds = new Set<string>()
+  let completedFinalPaths: string[] = []
+
+  const previousExecutionState = await loadChatExecutionState(chatId)
+  const resolvedTurnContext = resolveTurnContext({
+    chatId,
+    userText: currentUserText,
+    selectedFile,
+    selectedFiles,
+    previousState: previousExecutionState,
+  })
+  applyTurnExecutionContext(ctx.requestContext, {
+    lineId: resolvedTurnContext.lineId,
+    executionMode: resolvedTurnContext.executionMode,
+    defaultOutputFolder: resolvedTurnContext.defaultOutputFolder,
+  })
+  options.requestContext = ctx.requestContext
+  let executionState: Awaited<
+    ReturnType<typeof persistResolvedChatExecutionState>
+  > | null = await persistResolvedChatExecutionState({
+    chatId,
+    projectId,
+    lineId: resolvedTurnContext.lineId,
+    originalInputPaths: resolvedTurnContext.originalInputPaths,
+    resolvedBasePaths: resolvedTurnContext.resolvedBasePaths,
+    executionMode: resolvedTurnContext.executionMode,
+    jobKind: resolvedTurnContext.jobKind,
+    previousState: previousExecutionState,
+  })
 
   // --- Stream with abort signal, optional tool approval, and observability ---
-  const enrichedMessages = enrichMessagesWithSelectedFile(
+  const enrichedMessages = enrichMessagesWithExecutionContext(
     typedMessages,
-    {
-      path: selectedFilePath,
-      name: selectedFileName,
-      kind: selectedFileKind,
-      mimeType: selectedFileMimeType,
-      size: selectedFileSize,
-      modifiedAt: selectedFileModifiedAt,
-    },
-    selectedFiles
+    resolvedTurnContext.ephemeralContextBlock
   ) as MessageListInput
 
   const streamResult = await requestStore.run(
@@ -488,6 +586,7 @@ export async function POST(req: Request) {
 
                 sessionTotalOps += toolNames!.length
                 for (const tn of toolNames!) {
+                  usedToolIds.add(tn)
                   if (FILE_OPERATION_TOOLS.has(tn)) {
                     sessionAgents.add(agentId)
                   }
@@ -538,6 +637,20 @@ export async function POST(req: Request) {
             },
             onFinish: (event: unknown) => {
               const parsed = asFinishEvent(event)
+              const extracted = extractFinalArtifactsFromSteps(parsed.steps)
+              const orchestrationFinalPaths = getRecentFinalOutputPaths(runId)
+
+              completedFinalPaths =
+                orchestrationFinalPaths.length > 0
+                  ? orchestrationFinalPaths
+                  : extracted.artifacts.finalPaths.length > 0
+                    ? extracted.artifacts.finalPaths
+                    : extracted.artifacts.displayPaths
+
+              for (const toolId of extracted.toolIds) {
+                usedToolIds.add(toolId)
+              }
+
               console.log(`[${agentId}] stream:finish`, {
                 chatId,
                 runId,
@@ -624,7 +737,12 @@ export async function POST(req: Request) {
 
   const stream = streamResult.data as StreamLike
 
-  const sdkStream = toAISdkStream(stream, { from: "agent" })
+  const safeStream = sanitizeStreamForAISdk(stream, {
+    agentId,
+    chatId,
+    runId,
+  })
+  const sdkStream = toAISdkStream(safeStream, { from: "agent" })
   const reader = sdkStream.getReader()
   const originalMessages = typedMessages as Parameters<
     typeof createUIMessageStream
@@ -698,6 +816,24 @@ export async function POST(req: Request) {
             riskLevel,
             policyAction,
           })
+        } else {
+          try {
+            executionState = await finalizeChatExecutionState({
+              state: executionState,
+              chatId,
+              projectId,
+              executionMode: resolvedTurnContext.executionMode,
+              finalPaths: completedFinalPaths,
+              lastAgentId: agentId,
+              lastToolIds: [...usedToolIds],
+            })
+          } catch (error) {
+            console.warn("[chat] failed to finalize execution state", {
+              chatId,
+              runId,
+              error,
+            })
+          }
         }
       } finally {
         activeStreams.delete(chatId)

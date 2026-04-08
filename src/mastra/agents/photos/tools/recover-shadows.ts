@@ -150,7 +150,8 @@ Examples:
             const baseName = fileName.replace(ext, "")
             const folder = normalizeOutputFolder(
               outputFolder,
-              "shadow_recovery"
+              "shadow_recovery",
+              context
             )
             const outputPath = buildOutputPath(
               folder,

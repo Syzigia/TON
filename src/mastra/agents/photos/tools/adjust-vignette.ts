@@ -213,7 +213,8 @@ Output: "vignette_adjustment/landscape_vignette75.jpg", "vignette_adjustment/mov
             const outputFileName = `${baseName}_vignette${intensity}${ext}`
             const folder = normalizeOutputFolder(
               outputFolder,
-              "vignette_adjustment"
+              "vignette_adjustment",
+              context
             )
             const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)

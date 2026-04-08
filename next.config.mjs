@@ -11,6 +11,7 @@ const nextConfig = {
   serverExternalPackages: [
     "@napi-rs/canvas",
     "sharp",
+    "pdfjs-dist",
     "pdfkit",
     "fontkit",
     "@mastra/core",

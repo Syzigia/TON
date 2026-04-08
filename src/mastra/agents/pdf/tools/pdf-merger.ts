@@ -2,7 +2,10 @@ import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import { PDFDocument } from "pdf-lib"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import { getErrorMessage } from "../utils"
 
 export const pdfMergerTool = createTool({
@@ -60,7 +63,10 @@ Examples:
         ? `.${firstName.split(".").pop()}`
         : ".pdf"
       const baseName = firstName.replace(ext, "")
-      const outputPath = `merged/${baseName}_merged${ext}`
+      const folder = resolveOutputFolder(context, undefined, "merged")
+      const outputPath = folder
+        ? `${folder}/${baseName}_merged${ext}`
+        : `${baseName}_merged${ext}`
 
       await fs.writeFile(outputPath, outputBytes)
 

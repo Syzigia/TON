@@ -2,7 +2,10 @@ import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import { PDFDocument } from "pdf-lib"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import { getErrorMessage } from "../utils"
 
 export const pdfSplitterTool = createTool({
@@ -100,6 +103,7 @@ Examples:
         ? `.${fileName.split(".").pop()}`
         : ".pdf"
       const baseName = fileName.replace(ext, "")
+      const folder = resolveOutputFolder(context, undefined, "split")
 
       // Create one PDF per page
       const outputFiles: string[] = []
@@ -111,7 +115,9 @@ Examples:
 
         const pageBytes = await singlePagePdf.save()
         const pageNum = pageIndex + 1
-        const outputPath = `split/${baseName}_page${pageNum}${ext}`
+        const outputPath = folder
+          ? `${folder}/${baseName}_page${pageNum}${ext}`
+          : `${baseName}_page${pageNum}${ext}`
 
         await fs.writeFile(outputPath, pageBytes)
         outputFiles.push(outputPath)

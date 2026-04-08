@@ -1,8 +1,12 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import { getErrorMessage } from "../utils"
+import { loadPdfJs } from "./pdfjs-loader"
 
 const OUTPUT_FORMATS = ["png", "jpg"] as const
 
@@ -69,10 +73,7 @@ Examples:
     try {
       const buffer = (await wfs.readFile(inputPath)) as Buffer
 
-      // Dynamic imports for ESM modules
-      // Build path at runtime to prevent bundler from converting slashes on Windows
-      const pdfjsModule = ["pdfjs-dist", "legacy", "build", "pdf.mjs"].join("/")
-      const pdfjsLib = await import(pdfjsModule)
+      const pdfjsLib = await loadPdfJs()
       const { createCanvas } = await import("@napi-rs/canvas")
 
       const data = new Uint8Array(buffer)
@@ -86,6 +87,7 @@ Examples:
       const fileName = inputPath.split("/").pop() || inputPath
       const ext = fileName.includes(".") ? `.${fileName.split(".").pop()}` : ""
       const baseName = fileName.replace(ext, "")
+      const folder = resolveOutputFolder(context, undefined, "pdf_images")
 
       const outputFiles: string[] = []
 
@@ -112,7 +114,9 @@ Examples:
           imageBuffer = Buffer.from(canvas.toBuffer("image/png"))
         }
 
-        const outputPath = `pdf_images/${baseName}_page${pageNum}.${format}`
+        const outputPath = folder
+          ? `${folder}/${baseName}_page${pageNum}.${format}`
+          : `${baseName}_page${pageNum}.${format}`
         await wfs.writeFile(outputPath, imageBuffer)
         outputFiles.push(outputPath)
       }

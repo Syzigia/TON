@@ -140,7 +140,7 @@ Output: "blur/background_blur10.jpg"
             const baseName = fileName.replace(ext, "")
             const sigmaStr = sigma.toString().replace(".", "_")
             const outputFileName = `${baseName}_blur${sigmaStr}${ext}`
-            const folder = normalizeOutputFolder(outputFolder, "blur")
+            const folder = normalizeOutputFolder(outputFolder, "blur", context)
             const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({

@@ -2,9 +2,11 @@ import { createTool } from "@mastra/core/tools"
 import sharp from "sharp"
 import pLimit from "p-limit"
 import z from "zod"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import { runWithWorkspaceEventsSuppressed } from "../../../workspace/events"
-
 const CONCURRENCY = 3
 const BATCH_TIMEOUT_MS = 240_000
 
@@ -100,23 +102,6 @@ type ExpandedPipelineOperation =
   | { type: "sepia" }
   | { type: "negative" }
   | { type: "threshold"; value: number }
-
-function normalizeOutputFolder(raw?: string): string {
-  if (!raw) return ""
-
-  const normalized = raw
-    .trim()
-    .replace(/\\/g, "/")
-    .replace(/^\.?\//, "")
-    .replace(/\/+$/, "")
-
-  if (!normalized) return ""
-  if (normalized.includes("..") || normalized.includes("\0")) {
-    throw new Error("Invalid outputFolder")
-  }
-
-  return normalized
-}
 
 function splitBaseNameAndExt(filePath: string): {
   baseName: string
@@ -489,7 +474,7 @@ If the user asks for alternatives/versions, use individual tools instead of this
 
     let normalizedOutputFolder = ""
     try {
-      normalizedOutputFolder = normalizeOutputFolder(outputFolder)
+      normalizedOutputFolder = resolveOutputFolder(context, outputFolder)
     } catch (error) {
       return {
         success: false,

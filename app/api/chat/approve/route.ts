@@ -17,13 +17,26 @@ import {
   resolveChatToolApproval,
 } from "@/src/mastra/db"
 import {
+  finalizeChatExecutionState,
+  loadChatExecutionState,
+} from "@/src/mastra/chat/chat-execution-state"
+import { extractFinalArtifactsFromSteps } from "@/src/mastra/chat/extract-final-artifacts"
+import {
   classifyToolRisk,
   getToolPolicyForAgent,
   resolvePolicyActionForTool,
 } from "@/src/mastra/agents/tool-policy"
+import { getRecentFinalOutputPaths } from "@/src/mastra/agents/coordinator/orchestration"
 import { executeWithPolicy } from "@/src/mastra/agents/tool-execution"
 import { NextResponse } from "next/server"
 import { activeStreams } from "../state"
+import { requestStore } from "@/src/mastra/lib/request-store"
+import { sanitizeStreamForAISdk } from "@/src/mastra/lib/safe-ai-sdk-stream"
+import {
+  applyTurnExecutionContext,
+  buildTurnDefaultOutputFolder,
+} from "@/src/mastra/workspace/context"
+import type { ToolExecutionMode } from "@/src/mastra/tools/tool-semantics"
 
 type StreamLike = Parameters<typeof toAISdkStream>[0] & {
   runId: string
@@ -33,6 +46,12 @@ type StreamLike = Parameters<typeof toAISdkStream>[0] & {
 
 export const maxDuration = 300
 const APPROVAL_TTL_MINUTES = 30
+const TOOL_EXECUTION_MODES: ToolExecutionMode[] = [
+  "transform",
+  "variants",
+  "analysis",
+  "research",
+]
 
 function parseSuspendPayload(payload: unknown): {
   toolCallId: string
@@ -183,6 +202,26 @@ export async function POST(req: Request) {
   })
   const shouldRequireApproval =
     resolved.requireApproval || basePolicy.action === "ask"
+  const usedToolIds = new Set<string>()
+  let completedFinalPaths: string[] = []
+  let executionState = await loadChatExecutionState(chatId)
+  const persistedMode = executionState?.lastMode
+
+  if (
+    executionState?.lineId &&
+    typeof persistedMode === "string" &&
+    TOOL_EXECUTION_MODES.includes(persistedMode as ToolExecutionMode)
+  ) {
+    applyTurnExecutionContext(ctx.requestContext, {
+      lineId: executionState.lineId,
+      executionMode: persistedMode as ToolExecutionMode,
+      defaultOutputFolder: buildTurnDefaultOutputFolder({
+        lineId: executionState.lineId,
+        executionMode: persistedMode as ToolExecutionMode,
+        originalInputPaths: executionState.originalInputPaths,
+      }),
+    })
+  }
 
   const resumeOptions = {
     memory: {
@@ -200,17 +239,104 @@ export async function POST(req: Request) {
   }
 
   // Resume execution: approve runs the tool, decline skips it
-  const streamResult = await executeWithPolicy<unknown>({
-    run: () =>
-      decision === "approve"
-        ? agent.approveToolCall(resumeOptions)
-        : agent.declineToolCall(resumeOptions),
-    options: {
-      timeoutMs: 45_000,
-      retries: 1,
-      concurrencyKey: `agent-approval:${chatId}`,
+  const streamResult = await requestStore.run(
+    {
+      userId,
+      projectId: project.id,
+      chatId,
+      runId: resolved.runId,
     },
-  })
+    () =>
+      executeWithPolicy<unknown>({
+        run: () =>
+          decision === "approve"
+            ? agent.approveToolCall({
+                ...resumeOptions,
+                onStepFinish: (event: unknown) => {
+                  const toolCalls = (event as { toolCalls?: unknown[] })
+                    .toolCalls
+                  if (!Array.isArray(toolCalls)) {
+                    return
+                  }
+
+                  for (const toolCall of toolCalls) {
+                    const toolName =
+                      toolCall &&
+                      typeof toolCall === "object" &&
+                      typeof (toolCall as { toolName?: unknown }).toolName ===
+                        "string"
+                        ? ((toolCall as { toolName: string }).toolName as string)
+                        : ""
+                    if (toolName) {
+                      usedToolIds.add(toolName)
+                    }
+                  }
+                },
+                onFinish: (event: unknown) => {
+                  const parsed = event as { steps?: unknown[] }
+                  const extracted = extractFinalArtifactsFromSteps(parsed.steps)
+                  const orchestrationFinalPaths =
+                    getRecentFinalOutputPaths(resolved.runId)
+
+                  completedFinalPaths =
+                    orchestrationFinalPaths.length > 0
+                      ? orchestrationFinalPaths
+                      : extracted.artifacts.finalPaths.length > 0
+                        ? extracted.artifacts.finalPaths
+                        : extracted.artifacts.displayPaths
+
+                  for (const toolId of extracted.toolIds) {
+                    usedToolIds.add(toolId)
+                  }
+                },
+              })
+            : agent.declineToolCall({
+                ...resumeOptions,
+                onStepFinish: (event: unknown) => {
+                  const toolCalls = (event as { toolCalls?: unknown[] })
+                    .toolCalls
+                  if (!Array.isArray(toolCalls)) {
+                    return
+                  }
+
+                  for (const toolCall of toolCalls) {
+                    const toolName =
+                      toolCall &&
+                      typeof toolCall === "object" &&
+                      typeof (toolCall as { toolName?: unknown }).toolName ===
+                        "string"
+                        ? ((toolCall as { toolName: string }).toolName as string)
+                        : ""
+                    if (toolName) {
+                      usedToolIds.add(toolName)
+                    }
+                  }
+                },
+                onFinish: (event: unknown) => {
+                  const parsed = event as { steps?: unknown[] }
+                  const extracted = extractFinalArtifactsFromSteps(parsed.steps)
+                  const orchestrationFinalPaths =
+                    getRecentFinalOutputPaths(resolved.runId)
+
+                  completedFinalPaths =
+                    orchestrationFinalPaths.length > 0
+                      ? orchestrationFinalPaths
+                      : extracted.artifacts.finalPaths.length > 0
+                        ? extracted.artifacts.finalPaths
+                        : extracted.artifacts.displayPaths
+
+                  for (const toolId of extracted.toolIds) {
+                    usedToolIds.add(toolId)
+                  }
+                },
+              }),
+        options: {
+          timeoutMs: 45_000,
+          retries: 1,
+          concurrencyKey: `agent-approval:${chatId}`,
+        },
+      })
+  )
 
   if (!streamResult.success || !streamResult.data) {
     activeStreams.delete(chatId)
@@ -231,7 +357,12 @@ export async function POST(req: Request) {
     toolCallId: effectiveToolCallId,
   })
 
-  const sdkStream = toAISdkStream(stream, { from: "agent" })
+  const safeStream = sanitizeStreamForAISdk(stream, {
+    agentId: resolved.agentId,
+    chatId,
+    runId: resolved.runId,
+  })
+  const sdkStream = toAISdkStream(safeStream, { from: "agent" })
   const reader = sdkStream.getReader()
 
   const uiMessageStream = createUIMessageStream({
@@ -292,6 +423,29 @@ export async function POST(req: Request) {
             riskLevel,
             policyAction,
           })
+        } else {
+          try {
+            executionState = await finalizeChatExecutionState({
+              state: executionState,
+              chatId,
+              projectId: project.id,
+              executionMode:
+                executionState?.lastMode === "variants" ||
+                executionState?.lastMode === "analysis" ||
+                executionState?.lastMode === "research"
+                  ? executionState.lastMode
+                  : "transform",
+              finalPaths: completedFinalPaths,
+              lastAgentId: resolved.agentId,
+              lastToolIds: [...usedToolIds],
+            })
+          } catch (error) {
+            console.warn("[chat/approve] failed to finalize execution state", {
+              chatId,
+              runId: resolved.runId,
+              error,
+            })
+          }
         }
       } finally {
         activeStreams.delete(chatId)

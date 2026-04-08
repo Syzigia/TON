@@ -1,26 +1,11 @@
+import { resolveOutputFolder as resolveTurnOutputFolder } from "../../../workspace/context"
+
 export function normalizeOutputFolder(
   outputFolder: string | undefined,
-  defaultFolder: string
+  defaultFolder: string,
+  context?: { requestContext?: { get: (key: string) => unknown } }
 ): string {
-  if (typeof outputFolder !== "string") {
-    return defaultFolder
-  }
-
-  const normalized = outputFolder
-    .trim()
-    .replace(/\\/g, "/")
-    .replace(/^\.?\//, "")
-    .replace(/\/+$/, "")
-
-  if (!normalized) {
-    return ""
-  }
-
-  if (normalized.includes("..") || normalized.includes("\0")) {
-    throw new Error("Invalid output folder")
-  }
-
-  return normalized
+  return resolveTurnOutputFolder(context, outputFolder, defaultFolder)
 }
 
 export function buildOutputPath(folder: string, fileName: string): string {

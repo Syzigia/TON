@@ -4,7 +4,10 @@ import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import pLimit from "p-limit"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -98,6 +101,7 @@ Examples:
     context: ToolExecutionContext
   ) => {
     const fs = getFilesystem(context)
+    const folder = resolveOutputFolder(context, undefined, "resized")
     const results: Array<{
       original: string
       outputPath: string
@@ -237,7 +241,9 @@ Examples:
           const outputHeight = outputInfo.height
 
           // Nombre incluye dimensiones: {name}_{width}x{height}.{ext}
-          const outputPath = `resized/${baseName}_${outputWidth}x${outputHeight}${ext}`
+          const outputPath = folder
+            ? `${folder}/${baseName}_${outputWidth}x${outputHeight}${ext}`
+            : `${baseName}_${outputWidth}x${outputHeight}${ext}`
           await fs.writeFile(outputPath, outputBuffer)
 
           results.push({

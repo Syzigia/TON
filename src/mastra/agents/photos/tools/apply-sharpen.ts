@@ -192,7 +192,11 @@ Output: "sharpen/portrait_sharpen0.8.jpg"
             const baseName = fileName.replace(ext, "")
             const sigmaStr = effectiveSigma.toString().replace(".", "_")
             const outputFileName = `${baseName}_sharpen${sigmaStr}${ext}`
-            const folder = normalizeOutputFolder(outputFolder, "sharpen")
+            const folder = normalizeOutputFolder(
+              outputFolder,
+              "sharpen",
+              context
+            )
             const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({

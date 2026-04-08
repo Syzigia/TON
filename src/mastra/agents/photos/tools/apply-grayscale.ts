@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -70,6 +71,7 @@ Output: "basic_filters/photo_grayscale.jpg"
     const results: Array<grayscaleResult> = []
     const errors: Array<errorResult> = []
     const skipped: Array<string> = []
+    const folder = normalizeOutputFolder(undefined, "grayscale", context)
 
     const limit = pLimit(CONCURRENCY)
     const start = Date.now()
@@ -98,7 +100,7 @@ Output: "basic_filters/photo_grayscale.jpg"
               : ""
             const baseName = fileName.replace(ext, "")
             const outputFileName = `${baseName}_grayscale${ext}`
-            const outputPath = `grayscale/${outputFileName}`
+            const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({
               file,

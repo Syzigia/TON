@@ -2,7 +2,10 @@ import { createTool } from "@mastra/core/tools"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import { z } from "zod"
 import { audioServiceFetch } from "@/lib/audio-service"
-import { getProjectContext } from "../../../workspace/context"
+import {
+  getProjectContext,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import {
   deriveFolders,
   emitWorkspaceEventByPrefix,
@@ -152,6 +155,7 @@ It returns final outputs and can emit a single consolidated workspace event.
 
     const { s3Prefix } = projectCtx
     const apiBase = s3Prefix.replace(/^users\//, "")
+    const resolvedOutputFolder = resolveOutputFolder(context, outputFolder)
 
     let currentInputs = [...files]
     const stepSummaries: Array<{
@@ -180,20 +184,26 @@ It returns final outputs and can emit a single consolidated workspace event.
             files: currentInputs,
             silenceDuration: step.silenceDuration ?? 2,
             threshold: step.threshold ?? -50,
-            ...(isFinal && outputFolder ? { outputPath: outputFolder } : {}),
+            ...(isFinal && resolvedOutputFolder
+              ? { outputPath: resolvedOutputFolder }
+              : {}),
           }
         } else if (step.type === "normalize-audio") {
           endpoint = "normalize"
           body = {
             files: currentInputs,
-            ...(isFinal && outputFolder ? { outputPath: outputFolder } : {}),
+            ...(isFinal && resolvedOutputFolder
+              ? { outputPath: resolvedOutputFolder }
+              : {}),
           }
         } else if (step.type === "transcribe") {
           endpoint = "transcribe"
           body = {
             files: currentInputs,
             ...(step.locale ? { locale: step.locale } : {}),
-            ...(isFinal && outputFolder ? { outputPath: outputFolder } : {}),
+            ...(isFinal && resolvedOutputFolder
+              ? { outputPath: resolvedOutputFolder }
+              : {}),
           }
         }
 

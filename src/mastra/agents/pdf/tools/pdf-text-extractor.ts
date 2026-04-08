@@ -1,8 +1,12 @@
 import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import { getErrorMessage, hasTextString } from "../utils"
+import { loadPdfJs } from "./pdfjs-loader"
 
 /**
  * Detects and fixes garbled text from PDFs with CIDFont encoding issues.
@@ -101,10 +105,7 @@ Examples:
     try {
       const buffer = (await fs.readFile(inputPath)) as Buffer
 
-      // Dynamic import for ESM-only pdfjs-dist
-      // Build path at runtime to prevent bundler from converting slashes on Windows
-      const pdfjsModule = ["pdfjs-dist", "legacy", "build", "pdf.mjs"].join("/")
-      const pdfjsLib = await import(pdfjsModule)
+      const pdfjsLib = await loadPdfJs()
 
       const data = new Uint8Array(buffer)
       const doc = await pdfjsLib.getDocument({ data }).promise
@@ -121,8 +122,12 @@ Examples:
         const textContent = await page.getTextContent()
         const pageText = fixGarbledPdfText(
           textContent.items
-            .filter(hasTextString)
-            .map((item: { str: string }) => item.str)
+            .reduce<string[]>((acc, item) => {
+              if (hasTextString(item)) {
+                acc.push(item.str)
+              }
+              return acc
+            }, [])
             .join(" ")
         )
 
@@ -139,7 +144,10 @@ Examples:
       const fileName = inputPath.split("/").pop() || inputPath
       const ext = fileName.includes(".") ? `.${fileName.split(".").pop()}` : ""
       const baseName = fileName.replace(ext, "")
-      const outputPath = `extracted_text/${baseName}_text.txt`
+      const folder = resolveOutputFolder(context, undefined, "extracted_text")
+      const outputPath = folder
+        ? `${folder}/${baseName}_text.txt`
+        : `${baseName}_text.txt`
 
       await fs.writeFile(outputPath, trimmedText)
 

@@ -2,7 +2,10 @@ import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import { PDFDocument } from "pdf-lib"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import { getErrorMessage } from "../utils"
 
 const COMPRESSION_LEVELS = ["low", "medium", "high"] as const
@@ -90,7 +93,10 @@ Examples:
         ? `.${fileName.split(".").pop()}`
         : ".pdf"
       const baseName = fileName.replace(ext, "")
-      const outputPath = `compressed/${baseName}_compressed${ext}`
+      const folder = resolveOutputFolder(context, undefined, "compressed")
+      const outputPath = folder
+        ? `${folder}/${baseName}_compressed${ext}`
+        : `${baseName}_compressed${ext}`
 
       await fs.writeFile(outputPath, compressedBytes)
 

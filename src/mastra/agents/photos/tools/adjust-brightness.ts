@@ -128,7 +128,8 @@ export const changeBrightnessTool = createTool({
             const delta = increase ? `plus${percentage}` : `minus${percentage}`
             const folder = normalizeOutputFolder(
               outputFolder,
-              "brightness_adjustment"
+              "brightness_adjustment",
+              context
             )
             const outputPath = buildOutputPath(
               folder,

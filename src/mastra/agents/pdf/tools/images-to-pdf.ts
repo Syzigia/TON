@@ -3,7 +3,10 @@ import { z } from "zod"
 import sharp from "sharp"
 import PDFDocument from "pdfkit"
 import type { ToolExecutionContext } from "@mastra/core/tools"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import { getErrorMessage } from "../utils"
 
 export const imagesToPdfTool = createTool({
@@ -97,7 +100,10 @@ Examples:
         ? `.${firstName.split(".").pop()}`
         : ""
       const baseName = firstName.replace(ext, "")
-      const outputPath = `combined/${baseName}_combined.pdf`
+      const folder = resolveOutputFolder(context, undefined, "combined")
+      const outputPath = folder
+        ? `${folder}/${baseName}_combined.pdf`
+        : `${baseName}_combined.pdf`
 
       await wfs.writeFile(outputPath, pdfBuffer)
 

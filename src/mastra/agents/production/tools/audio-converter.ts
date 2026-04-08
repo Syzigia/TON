@@ -2,7 +2,10 @@ import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import { audioServiceFetch } from "@/lib/audio-service"
-import { getProjectContext } from "../../../workspace/context"
+import {
+  getProjectContext,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import {
   emitWorkspaceEventByPrefix,
   deriveFolders,
@@ -62,6 +65,11 @@ Examples:
     // s3Prefix is "users/{userId}/{projectId}" but the API route is /:userId/:projectId
     const { s3Prefix } = projectCtx
     const apiBase = s3Prefix.replace(/^users\//, "")
+    const resolvedOutputFolder = resolveOutputFolder(
+      context,
+      outputFolder,
+      "audioConverted"
+    )
 
     console.log("[audio-converter] Calling API:", {
       inputPath,
@@ -77,7 +85,9 @@ Examples:
           files: [inputPath],
           outputFormat,
           bitrate,
-          ...(outputFolder ? { outputPath: outputFolder } : {}),
+          ...(resolvedOutputFolder
+            ? { outputPath: resolvedOutputFolder }
+            : {}),
         }),
       })
     } catch (err: any) {

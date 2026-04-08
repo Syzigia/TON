@@ -4,7 +4,10 @@ import * as path from "path"
 import sharp from "sharp"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import pLimit from "p-limit"
-import { getFilesystem } from "../../../workspace/context"
+import {
+  getFilesystem,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -61,6 +64,7 @@ Examples:
   }),
   execute: async ({ files, quality }, context: ToolExecutionContext) => {
     const fs = getFilesystem(context)
+    const folder = resolveOutputFolder(context, undefined, "webp")
     const results: Array<{
       original: string
       webp: string
@@ -101,7 +105,9 @@ Examples:
 
           const baseName = path.basename(relFile, ext)
           // Guardar en carpeta webp/
-          const webpRel = `webp/${baseName}.webp`
+          const webpRel = folder
+            ? `${folder}/${baseName}.webp`
+            : `${baseName}.webp`
 
           const originalContent = (await fs.readFile(relFile)) as Buffer
           const webpBuffer = await sharp(originalContent)

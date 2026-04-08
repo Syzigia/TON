@@ -3,6 +3,11 @@ import { LibSQLStore } from "@mastra/libsql"
 
 const observationalMemoryModel =
   process.env.OBSERVATIONAL_MEMORY_MODEL?.trim() || "openai/gpt-4o-mini"
+const enableObservationalMemory =
+  process.env.ENABLE_OBSERVATIONAL_MEMORY?.trim() === "1"
+// Tool-call working memory is optional; keep it off by default until the
+// installed Mastra stream stack is aligned and stable in this app.
+const enableWorkingMemory = process.env.ENABLE_WORKING_MEMORY?.trim() === "1"
 
 const databaseUrl = process.env.DATABASE_URL
 const databaseToken = process.env.DATABASE_TOKEN
@@ -21,23 +26,32 @@ export const coordinatorMemory = new Memory({
   storage: sharedStore,
   options: {
     lastMessages: 20,
-    workingMemory: {
-      enabled: true,
-      template: `# Session Context
+    ...(enableWorkingMemory
+      ? {
+          workingMemory: {
+            enabled: true,
+            scope: "thread",
+            template: `# Session Context
 - **Language**: [es/en]
 - **Current Task**: [brief description of what the user is working on right now]
 - **Pending Approvals**: [workflow step waiting for user confirmation, if any]
 - **User Preferences**: [any explicit preferences the user has stated, e.g. style, format]`,
-    },
-    observationalMemory: {
-      model: observationalMemoryModel,
-      observation: {
-        messageTokens: 30_000,
-      },
-      reflection: {
-        observationTokens: 40_000,
-      },
-    },
+          },
+        }
+      : {}),
+    ...(enableObservationalMemory
+      ? {
+          observationalMemory: {
+            model: observationalMemoryModel,
+            observation: {
+              messageTokens: 30_000,
+            },
+            reflection: {
+              observationTokens: 40_000,
+            },
+          },
+        }
+      : {}),
   },
 })
 

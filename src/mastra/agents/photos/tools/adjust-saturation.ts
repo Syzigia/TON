@@ -139,7 +139,8 @@ Output: "saturation_adjustment/landscape_saturation140.jpg", "saturation_adjustm
             const outputFileName = `${baseName}_saturation${value}${ext}`
             const folder = normalizeOutputFolder(
               outputFolder,
-              "saturation_adjustment"
+              "saturation_adjustment",
+              context
             )
             const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)

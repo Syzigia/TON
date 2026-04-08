@@ -130,7 +130,8 @@ export const changeContrastTool = createTool({
             const amount = Math.abs(value)
             const folder = normalizeOutputFolder(
               outputFolder,
-              "contrast_adjustment"
+              "contrast_adjustment",
+              context
             )
             const outputPath = buildOutputPath(
               folder,

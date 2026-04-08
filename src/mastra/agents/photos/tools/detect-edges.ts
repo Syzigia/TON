@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools"
 import z from "zod"
 import { getFilesystem } from "../../../workspace/context"
 import pLimit from "p-limit"
+import { buildOutputPath, normalizeOutputFolder } from "./path-utils"
 
 const CONCURRENCY = 5
 const BATCH_TIMEOUT_MS = 240_000
@@ -256,6 +257,7 @@ Output: "edge_detection/landscape_edgesVertical.jpg"
     const results: Array<edgeDetectionResult> = []
     const errors: Array<errorResult> = []
     const skipped: Array<string> = []
+    const folder = normalizeOutputFolder(undefined, "edge_detection", context)
 
     // Ensure sensitivity has a default value
     const effectiveSensitivity = sensitivity ?? 0
@@ -293,7 +295,7 @@ Output: "edge_detection/landscape_edgesVertical.jpg"
             const directionSuffix =
               direction.charAt(0).toUpperCase() + direction.slice(1)
             const outputFileName = `${baseName}_edges${directionSuffix}${ext}`
-            const outputPath = `edge_detection/${outputFileName}`
+            const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
             results.push({
               file,

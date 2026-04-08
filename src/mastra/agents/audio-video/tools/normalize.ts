@@ -2,7 +2,10 @@ import { createTool } from "@mastra/core/tools"
 import { z } from "zod"
 import type { ToolExecutionContext } from "@mastra/core/tools"
 import { audioServiceFetch } from "@/lib/audio-service"
-import { getProjectContext } from "../../../workspace/context"
+import {
+  getProjectContext,
+  resolveOutputFolder,
+} from "../../../workspace/context"
 import { getDefaultPrefix } from "../../../workspace/s3"
 import {
   emitWorkspaceEventByPrefix,
@@ -106,6 +109,11 @@ Examples:
     }
 
     const { apiBase, s3Prefix } = resolved
+    const resolvedOutputFolder = resolveOutputFolder(
+      context,
+      outputFolder,
+      "normalized"
+    )
 
     let res: Response
     try {
@@ -113,7 +121,9 @@ Examples:
         method: "POST",
         body: JSON.stringify({
           files,
-          ...(outputFolder ? { outputPath: outputFolder } : {}),
+          ...(resolvedOutputFolder
+            ? { outputPath: resolvedOutputFolder }
+            : {}),
         }),
       })
     } catch (err: any) {

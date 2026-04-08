@@ -43,6 +43,36 @@ export const chats = sqliteTable(
   (table) => [index("idx_chats_project_id").on(table.projectId)]
 )
 
+export const chatExecutionState = sqliteTable(
+  "chat_execution_state",
+  {
+    chatId: text("chat_id")
+      .primaryKey()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    lineId: text("line_id").notNull(),
+    originalInputPathsJson: text("original_input_paths_json").notNull(),
+    activeBasePathsJson: text("active_base_paths_json").notNull(),
+    lastFinalOutputPathsJson: text("last_final_output_paths_json").notNull(),
+    lastOperationKind: text("last_operation_kind"),
+    lastAgentId: text("last_agent_id"),
+    lastToolIdsJson: text("last_tool_ids_json"),
+    lastMode: text("last_mode"),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (table) => [
+    index("idx_chat_execution_state_project_id").on(table.projectId),
+    index("idx_chat_execution_state_line_id").on(table.lineId),
+  ]
+)
+
 export const workspaceEvents = sqliteTable(
   "workspace_events",
   {

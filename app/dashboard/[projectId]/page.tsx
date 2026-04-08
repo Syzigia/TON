@@ -32,6 +32,7 @@ import {
 } from "@/hooks/use-gsap-dashboard"
 import { ChatDock } from "@/components/workspace/chat-dock"
 import { BugReportButton } from "@/components/bug-report/bug-report-button"
+import { stripEphemeralContext } from "@/lib/chat-ephemeral-context"
 import type {
   ChatRecord,
   Project,
@@ -59,13 +60,6 @@ import {
 } from "lucide-react"
 
 const URL_EXPIRY_GUARD_MS = 25_000
-
-function stripSelectedFileContext(text: string): string {
-  const marker = "Selected file context:"
-  const index = text.indexOf(marker)
-  if (index < 0) return text
-  return text.slice(0, index).trimEnd()
-}
 
 function makeTitleFromMessage(text: string): string {
   const normalized = text.replace(/\s+/g, " ").trim()
@@ -1185,7 +1179,7 @@ export default function ProjectPage() {
             textFromRootParts || textFromParts || textFromLegacyContent
           const text =
             message.role === "user"
-              ? stripSelectedFileContext(rawText)
+              ? stripEphemeralContext(rawText)
               : rawText
 
           const normalizedParts = Array.isArray(message.parts)
@@ -1197,7 +1191,7 @@ export default function ProjectPage() {
                 ) {
                   return {
                     ...part,
-                    text: stripSelectedFileContext(part.text),
+                    text: stripEphemeralContext(part.text),
                   }
                 }
                 return part

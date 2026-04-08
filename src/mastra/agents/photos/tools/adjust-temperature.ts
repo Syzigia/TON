@@ -163,7 +163,8 @@ Output: "temperature_adjustment/winter_cold45.jpg", "temperature_adjustment/snow
             const outputFileName = `${baseName}_${tempLabel}${ext}`
             const folder = normalizeOutputFolder(
               outputFolder,
-              "temperature_adjustment"
+              "temperature_adjustment",
+              context
             )
             const outputPath = buildOutputPath(folder, outputFileName)
             await fs.writeFile(outputPath, result)
