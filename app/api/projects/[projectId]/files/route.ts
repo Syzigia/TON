@@ -11,6 +11,7 @@ import {
 } from "@/src/server/projects/files"
 
 type Params = { params: Promise<{ projectId: string }> }
+export const dynamic = "force-dynamic"
 
 export async function GET(_req: Request, { params }: Params) {
   let userId: string
@@ -30,11 +31,18 @@ export async function GET(_req: Request, { params }: Params) {
   const { filesystem } = createProjectWorkspace(project.s3Prefix)
   const files = sortProjectFiles(await listProjectFilesSnapshot(filesystem))
 
-  return NextResponse.json({
-    projectId,
-    count: files.length,
-    files,
-  })
+  return NextResponse.json(
+    {
+      projectId,
+      count: files.length,
+      files,
+    },
+    {
+      headers: {
+        "Cache-Control": "private, no-store",
+      },
+    }
+  )
 }
 
 export async function POST(req: Request, { params }: Params) {
@@ -92,29 +100,38 @@ export async function POST(req: Request, { params }: Params) {
     includeUrls: true,
   })
 
-  return NextResponse.json({
-    projectId,
-    count: lookup.files.length,
-    urls: lookup.files
-      .filter(
-        (file): file is typeof file & {
-          inlineUrl: string
-          downloadUrl: string
-          expiresInSeconds: number
-        } =>
-          typeof file.inlineUrl === "string" &&
-          typeof file.downloadUrl === "string" &&
-          typeof file.expiresInSeconds === "number"
-      )
-      .map((file) => ({
-        path: file.path,
-        inlineUrl: file.inlineUrl,
-        downloadUrl: file.downloadUrl,
-        expiresInSeconds: file.expiresInSeconds,
-        mimeType: file.mimeType,
-      })),
-    missing: lookup.missing,
-  })
+  return NextResponse.json(
+    {
+      projectId,
+      count: lookup.files.length,
+      urls: lookup.files
+        .filter(
+          (
+            file
+          ): file is typeof file & {
+            inlineUrl: string
+            downloadUrl: string
+            expiresInSeconds: number
+          } =>
+            typeof file.inlineUrl === "string" &&
+            typeof file.downloadUrl === "string" &&
+            typeof file.expiresInSeconds === "number"
+        )
+        .map((file) => ({
+          path: file.path,
+          inlineUrl: file.inlineUrl,
+          downloadUrl: file.downloadUrl,
+          expiresInSeconds: file.expiresInSeconds,
+          mimeType: file.mimeType,
+        })),
+      missing: lookup.missing,
+    },
+    {
+      headers: {
+        "Cache-Control": "private, no-store",
+      },
+    }
+  )
 }
 
 export async function DELETE(req: Request, { params }: Params) {
@@ -205,11 +222,18 @@ export async function DELETE(req: Request, { params }: Params) {
     })
   }
 
-  return NextResponse.json({
-    projectId,
-    count: deleted.length,
-    deleted,
-    missing,
-    failed,
-  })
+  return NextResponse.json(
+    {
+      projectId,
+      count: deleted.length,
+      deleted,
+      missing,
+      failed,
+    },
+    {
+      headers: {
+        "Cache-Control": "private, no-store",
+      },
+    }
+  )
 }

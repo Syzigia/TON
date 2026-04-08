@@ -23,9 +23,8 @@ export function useProjectFiles({
   projectId,
   initialFiles,
 }: UseProjectFilesParams) {
-  const [projectFiles, setProjectFiles] = useState<ProjectFileWithUrls[]>(
-    initialFiles
-  )
+  const [projectFiles, setProjectFiles] =
+    useState<ProjectFileWithUrls[]>(initialFiles)
   const [filesLoading, setFilesLoading] = useState(false)
   const [previewPath, setPreviewPath] = useState<string | null>(null)
   const [videoFullscreenPath, setVideoFullscreenPath] = useState<string | null>(
@@ -47,6 +46,7 @@ export function useProjectFiles({
   const filesByPathRef = useRef<Map<string, ProjectFileWithUrls>>(new Map())
   const inFlightUrlPathsRef = useRef<Set<string>>(new Set())
   const inFlightImageMetaPathsRef = useRef<Set<string>>(new Set())
+  const reconcileTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const filesByPath = useMemo(() => {
     const map = new Map<string, ProjectFileWithUrls>()
@@ -63,7 +63,9 @@ export function useProjectFiles({
   const ensureFileUrls = useCallback(
     async (candidatePaths: string[]) => {
       const uniquePaths = Array.from(
-        new Set(candidatePaths.map((candidate) => candidate.trim()).filter(Boolean))
+        new Set(
+          candidatePaths.map((candidate) => candidate.trim()).filter(Boolean)
+        )
       )
 
       const now = Date.now()
@@ -91,6 +93,7 @@ export function useProjectFiles({
       try {
         const res = await fetch(`/api/projects/${projectId}/files`, {
           method: "POST",
+          cache: "no-store",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ paths: pathsToFetch }),
         })
@@ -107,7 +110,9 @@ export function useProjectFiles({
         if (!files.length) return
 
         const baseTime = Date.now()
-        setProjectFiles((prev) => applyLookupRecordsToFiles(prev, files, baseTime))
+        setProjectFiles((prev) =>
+          applyLookupRecordsToFiles(prev, files, baseTime)
+        )
       } finally {
         for (const candidate of pathsToFetch) {
           inFlightUrlPathsRef.current.delete(candidate)
@@ -120,7 +125,9 @@ export function useProjectFiles({
   const ensureImageMetadata = useCallback(
     async (candidatePaths: string[]) => {
       const uniquePaths = Array.from(
-        new Set(candidatePaths.map((candidate) => candidate.trim()).filter(Boolean))
+        new Set(
+          candidatePaths.map((candidate) => candidate.trim()).filter(Boolean)
+        )
       )
 
       const pathsToFetch = uniquePaths.filter((candidate) => {
@@ -140,6 +147,7 @@ export function useProjectFiles({
       try {
         const res = await fetch(`/api/projects/${projectId}/files/lookup`, {
           method: "POST",
+          cache: "no-store",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             paths: pathsToFetch,
@@ -154,7 +162,9 @@ export function useProjectFiles({
         if (!files.length) return
 
         const baseTime = Date.now()
-        setProjectFiles((prev) => applyLookupRecordsToFiles(prev, files, baseTime))
+        setProjectFiles((prev) =>
+          applyLookupRecordsToFiles(prev, files, baseTime)
+        )
         setImageMetadata((prev) => {
           let changed = false
           const next = { ...prev }
@@ -193,7 +203,9 @@ export function useProjectFiles({
       }
 
       try {
-        const res = await fetch(`/api/projects/${projectId}/files`)
+        const res = await fetch(`/api/projects/${projectId}/files`, {
+          cache: "no-store",
+        })
         if (!res.ok) {
           setProjectFiles([])
           return
@@ -222,7 +234,9 @@ export function useProjectFiles({
         const incomingPathSet = new Set(incomingFiles.map((file) => file.path))
         setImageMetadata((prev) =>
           Object.fromEntries(
-            Object.entries(prev).filter(([filePath]) => incomingPathSet.has(filePath))
+            Object.entries(prev).filter(([filePath]) =>
+              incomingPathSet.has(filePath)
+            )
           )
         )
       } finally {
@@ -244,6 +258,7 @@ export function useProjectFiles({
 
       const res = await fetch(`/api/projects/${projectId}/files/lookup`, {
         method: "POST",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ paths: eventPaths }),
       })
@@ -269,8 +284,32 @@ export function useProjectFiles({
           Date.now()
         )
       })
+
+      if (
+        options.eventType === "files_added" &&
+        missing.length > 0 &&
+        reconcileTimeoutRef.current === null
+      ) {
+        reconcileTimeoutRef.current = setTimeout(() => {
+          reconcileTimeoutRef.current = null
+          void loadProjectFiles({
+            ...options,
+            background: true,
+          })
+        }, 900)
+      }
     },
     [loadProjectFiles, projectId]
+  )
+
+  useEffect(
+    () => () => {
+      if (reconcileTimeoutRef.current) {
+        clearTimeout(reconcileTimeoutRef.current)
+        reconcileTimeoutRef.current = null
+      }
+    },
+    []
   )
 
   const openFilePreview = useCallback(

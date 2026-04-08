@@ -9,6 +9,7 @@ import {
 } from "@/src/server/projects/files"
 
 type Params = { params: Promise<{ projectId: string }> }
+export const dynamic = "force-dynamic"
 
 export async function POST(req: Request, { params }: Params) {
   let userId: string
@@ -70,10 +71,17 @@ export async function POST(req: Request, { params }: Params) {
     includeImageMeta: body.includeImageMeta === true,
   })
 
-  return NextResponse.json({
-    projectId,
-    count: lookup.files.length,
-    files: lookup.files,
-    missing: lookup.missing,
-  })
+  return NextResponse.json(
+    {
+      projectId,
+      count: lookup.files.length,
+      files: lookup.files,
+      missing: lookup.missing,
+    },
+    {
+      headers: {
+        "Cache-Control": "private, no-store",
+      },
+    }
+  )
 }
