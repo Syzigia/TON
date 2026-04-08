@@ -1,7 +1,14 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react"
 import { createPortal } from "react-dom"
+import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { useOnboarding } from "./onboarding-provider"
 import {
@@ -226,13 +233,41 @@ type Tab = "capabilities" | "shortcuts"
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function OnboardingManual() {
+export function OnboardingManual({
+  variant = "floating",
+}: {
+  variant?: "floating" | "inline"
+}) {
   const { manualOpen, setManualOpen, active, reset, setSuggestedPrompt } =
     useOnboarding()
   const panelRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const [tab, setTab] = useState<Tab>("capabilities")
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null)
+  const [panelStyle, setPanelStyle] = useState<CSSProperties | null>(null)
+  const pathname = usePathname()
+
+  const isProjectPage =
+    typeof pathname === "string" &&
+    pathname.startsWith("/dashboard/") &&
+    pathname !== "/dashboard"
+
+  const updatePanelPosition = useCallback(() => {
+    if (variant !== "inline" || !buttonRef.current) return
+
+    const rect = buttonRef.current.getBoundingClientRect()
+    const panelWidth = Math.min(400, window.innerWidth - 32)
+    const left = Math.min(
+      Math.max(16, rect.right - panelWidth),
+      window.innerWidth - panelWidth - 16
+    )
+
+    setPanelStyle({
+      left,
+      bottom: Math.max(16, window.innerHeight - rect.top + 10),
+      width: panelWidth,
+    })
+  }, [variant])
 
   // Animate panel open/close
   useEffect(() => {
@@ -275,6 +310,21 @@ export function OnboardingManual() {
     return () => window.removeEventListener("mousedown", handler)
   }, [manualOpen, setManualOpen])
 
+  useEffect(() => {
+    if (!manualOpen || variant !== "inline") return
+
+    updatePanelPosition()
+
+    const handleViewportChange = () => updatePanelPosition()
+    window.addEventListener("resize", handleViewportChange)
+    window.addEventListener("scroll", handleViewportChange, true)
+
+    return () => {
+      window.removeEventListener("resize", handleViewportChange)
+      window.removeEventListener("scroll", handleViewportChange, true)
+    }
+  }, [manualOpen, updatePanelPosition, variant])
+
   const handlePromptClick = useCallback(
     (prompt: string) => {
       setSuggestedPrompt(prompt)
@@ -285,21 +335,24 @@ export function OnboardingManual() {
 
   // Don't show when onboarding tour is active
   if (active) return null
+  if (variant === "floating" && isProjectPage) return null
 
   return (
     <>
-      {/* Floating help button */}
       <button
         ref={buttonRef}
         type="button"
         onClick={() => setManualOpen(!manualOpen)}
         className={cn(
-          "fixed bottom-4 left-4 z-[9990] grid size-10 place-items-center rounded-full border transition-all duration-200",
+          variant === "floating"
+            ? "fixed top-[7.25rem] right-4 z-[9990] grid size-10 place-items-center rounded-full border transition-all duration-200 sm:right-6"
+            : "grid size-9 shrink-0 place-items-center rounded-xl border transition-all duration-200",
           manualOpen
             ? "border-[#01aa99]/50 bg-[#0c2b28] text-[#01aa99] shadow-[0_0_20px_rgba(1,170,153,0.3)]"
             : "border-white/12 bg-[#1a1f23]/90 text-[#6a7a80] shadow-lg backdrop-blur-md hover:border-white/20 hover:text-[#9aacb2]"
         )}
         aria-label="Help & capabilities"
+        title="Ayuda y capacidades"
       >
         {manualOpen ? (
           <X className="size-4" />
@@ -313,9 +366,13 @@ export function OnboardingManual() {
         createPortal(
           <div
             ref={panelRef}
-            className="fixed bottom-16 left-4 z-[9991] w-[400px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-white/10 bg-[#1a1f23]/95 shadow-[0_16px_64px_rgba(0,0,0,0.5),0_0_32px_rgba(1,170,153,0.08)] backdrop-blur-xl"
+            style={variant === "inline" ? panelStyle ?? undefined : undefined}
+            className={cn(
+              "fixed z-[9991] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-white/10 bg-[#1a1f23]/95 shadow-[0_16px_64px_rgba(0,0,0,0.5),0_0_32px_rgba(1,170,153,0.08)] backdrop-blur-xl",
+              variant === "floating" && "top-[10rem] right-4 w-[400px] sm:right-6",
+              variant === "inline" && "w-[400px]"
+            )}
           >
-            {/* Header */}
             <div className="border-b border-white/8 px-5 pt-4 pb-0">
               <h3 className="text-sm font-semibold text-[#e8f0f2]">
                 Help & capabilities

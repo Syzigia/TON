@@ -32,6 +32,7 @@ import {
 } from "@/hooks/use-gsap-dashboard"
 import { ChatDock } from "@/components/workspace/chat-dock"
 import { BugReportButton } from "@/components/bug-report/bug-report-button"
+import { OnboardingManual } from "@/components/onboarding/onboarding-manual"
 import { stripEphemeralContext } from "@/lib/chat-ephemeral-context"
 import {
   filterVisibleAssistantParts,
@@ -2417,6 +2418,22 @@ export default function ProjectPage() {
             }}
             pendingApprovals={pendingApprovals}
             hasUnread={hasUnread}
+            utilityControls={
+              <>
+                <OnboardingManual variant="inline" />
+                <BugReportButton
+                  variant="inline"
+                  projectId={projectId}
+                  chatId={activeChat?.id}
+                  messages={messages}
+                  selectedFiles={selectedFiles.map((f) => ({
+                    path: f.path,
+                    name: f.name,
+                    kind: f.kind,
+                  }))}
+                />
+              </>
+            }
           />
         </div>
       </div>
@@ -2436,16 +2453,6 @@ export default function ProjectPage() {
         onClose={handleCloseFullscreenVideo}
       />
 
-      <BugReportButton
-        projectId={projectId}
-        chatId={activeChat?.id}
-        messages={messages}
-        selectedFiles={selectedFiles.map((f) => ({
-          path: f.path,
-          name: f.name,
-          kind: f.kind,
-        }))}
-      />
     </div>
   )
 }

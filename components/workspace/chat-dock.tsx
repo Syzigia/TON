@@ -55,6 +55,7 @@ export type ChatDockProps = {
 
   pendingApprovals: PendingApproval[]
   hasUnread: boolean
+  utilityControls?: React.ReactNode
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -252,6 +253,7 @@ export function ChatDock({
   onClearSelection,
   pendingApprovals,
   hasUnread,
+  utilityControls,
 }: ChatDockProps) {
   const dockRef = useRef<HTMLDivElement>(null)
 
@@ -527,6 +529,12 @@ export function ChatDock({
               <Send className="size-3.5" />
             </Button>
           )}
+
+          {utilityControls ? (
+            <div className="flex shrink-0 items-center gap-2">
+              {utilityControls}
+            </div>
+          ) : null}
 
           {/* Expand / collapse toggle */}
           <button

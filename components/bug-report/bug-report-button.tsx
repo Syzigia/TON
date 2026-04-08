@@ -1,6 +1,12 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react"
 import { createPortal } from "react-dom"
 import type { UIMessage } from "ai"
 import { Button } from "@/components/ui/button"
@@ -34,6 +40,7 @@ type BugReportButtonProps = {
   chatId?: string | null
   messages?: UIMessage[]
   selectedFiles?: ProjectFileSimple[]
+  variant?: "floating" | "inline"
 }
 
 const CATEGORIES: { value: BugCategory; label: string }[] = [
@@ -56,6 +63,7 @@ export function BugReportButton({
   chatId,
   messages = [],
   selectedFiles = [],
+  variant = "floating",
 }: BugReportButtonProps) {
   const [open, setOpen] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -64,8 +72,26 @@ export function BugReportButton({
   const [category, setCategory] = useState<BugCategory>("other")
   const [severity, setSeverity] = useState<BugSeverity>("medium")
   const [showContext, setShowContext] = useState(false)
+  const [panelStyle, setPanelStyle] = useState<CSSProperties | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
+
+  const updatePanelPosition = useCallback(() => {
+    if (variant !== "inline" || !buttonRef.current) return
+
+    const rect = buttonRef.current.getBoundingClientRect()
+    const panelWidth = Math.min(420, window.innerWidth - 32)
+    const left = Math.min(
+      Math.max(16, rect.right - panelWidth),
+      window.innerWidth - panelWidth - 16
+    )
+
+    setPanelStyle({
+      left,
+      bottom: Math.max(16, window.innerHeight - rect.top + 10),
+      width: panelWidth,
+    })
+  }, [variant])
 
   useEffect(() => {
     if (!open) return
@@ -82,6 +108,21 @@ export function BugReportButton({
     window.addEventListener("mousedown", handler)
     return () => window.removeEventListener("mousedown", handler)
   }, [open])
+
+  useEffect(() => {
+    if (!open || variant !== "inline") return
+
+    updatePanelPosition()
+
+    const handleViewportChange = () => updatePanelPosition()
+    window.addEventListener("resize", handleViewportChange)
+    window.addEventListener("scroll", handleViewportChange, true)
+
+    return () => {
+      window.removeEventListener("resize", handleViewportChange)
+      window.removeEventListener("scroll", handleViewportChange, true)
+    }
+  }, [open, updatePanelPosition, variant])
 
   const handleSubmit = useCallback(async () => {
     if (!description.trim() || submitting) return
@@ -146,12 +187,15 @@ export function BugReportButton({
         type="button"
         onClick={() => setOpen(!open)}
         className={cn(
-          "fixed bottom-4 left-16 z-[9990] grid size-10 place-items-center rounded-full border transition-all duration-200",
+          variant === "floating"
+            ? "fixed top-[4.5rem] right-4 z-[9990] grid size-10 place-items-center rounded-full border transition-all duration-200 sm:right-6"
+            : "grid size-9 shrink-0 place-items-center rounded-xl border transition-all duration-200",
           open
             ? "border-[#e07a4a]/50 bg-[#2b1a0c] text-[#e07a4a] shadow-[0_0_20px_rgba(224,122,74,0.3)]"
             : "border-white/12 bg-[#1a1f23]/90 text-[#6a7a80] shadow-lg backdrop-blur-md hover:border-white/20 hover:text-[#9aacb2]"
         )}
         aria-label="Report a bug"
+        title="Reportar un problema"
       >
         {open ? <X className="size-4" /> : <Bug className="size-4" />}
       </button>
@@ -160,7 +204,12 @@ export function BugReportButton({
         createPortal(
           <div
             ref={panelRef}
-            className="fixed bottom-16 left-16 z-[9991] w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-white/10 bg-[#1a1f23]/95 shadow-[0_16px_64px_rgba(0,0,0,0.5),0_0_32px_rgba(224,122,74,0.06)] backdrop-blur-xl"
+            style={variant === "inline" ? panelStyle ?? undefined : undefined}
+            className={cn(
+              "fixed z-[9991] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-white/10 bg-[#1a1f23]/95 shadow-[0_16px_64px_rgba(0,0,0,0.5),0_0_32px_rgba(224,122,74,0.06)] backdrop-blur-xl",
+              variant === "floating" && "top-[7.25rem] right-4 w-[420px] sm:right-6",
+              variant === "inline" && "w-[420px]"
+            )}
           >
             <div className="border-b border-white/8 px-5 pt-4 pb-3">
               <div className="flex items-center gap-2">
