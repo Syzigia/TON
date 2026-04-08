@@ -12,8 +12,6 @@ import {
 } from "react"
 import { ArrowLeft, RefreshCw, ShieldAlert, Trash2, Upload } from "lucide-react"
 
-import { ProjectChatController } from "@/components/chat/project-chat-controller"
-import { ApprovalPanel } from "@/components/chat/approval-panel"
 import { OnboardingManual } from "@/components/onboarding/onboarding-manual"
 import { useOnboarding } from "@/components/onboarding/onboarding-provider"
 import { Button } from "@/components/ui/button"
@@ -36,7 +34,11 @@ import {
   pulseGlow,
   setupColumnParallax,
 } from "@/hooks/use-gsap-dashboard"
-import type { ChatRecord, Project, ProjectFileWithUrls } from "@/types/workspace"
+import type {
+  ChatRecord,
+  Project,
+  ProjectFileWithUrls,
+} from "@/types/workspace"
 
 const FilePreviewModal = dynamic(
   () =>
@@ -62,6 +64,22 @@ const BugReportButton = dynamic(
   { ssr: false }
 )
 
+const ProjectChatController = dynamic(
+  () =>
+    import("@/components/chat/project-chat-controller").then((module) => ({
+      default: module.ProjectChatController,
+    })),
+  { ssr: false }
+)
+
+const ApprovalPanel = dynamic(
+  () =>
+    import("@/components/chat/approval-panel").then((module) => ({
+      default: module.ApprovalPanel,
+    })),
+  { ssr: false }
+)
+
 type ProjectWorkspaceClientProps = {
   initialProject: Project
   initialChats: ChatRecord[]
@@ -82,6 +100,8 @@ export default function ProjectWorkspaceClient({
 
   const [requireApproval, setRequireApproval] = useState(false)
   const [approvalDialogOpen, setApprovalDialogOpen] = useState(false)
+  const [approvalPanelRequested, setApprovalPanelRequested] = useState(false)
+  const [chatControllerRequested, setChatControllerRequested] = useState(false)
   const [columnCount, setColumnCount] = useState(3)
   const [justAddedKeys, setJustAddedKeys] = useState<Record<string, number>>({})
 
@@ -197,6 +217,23 @@ export default function ProjectWorkspaceClient({
     },
   })
 
+  const handleSetChatExpanded = useCallback(
+    (next: boolean) => {
+      if (next) {
+        setChatControllerRequested(true)
+      }
+      setChatExpanded(next)
+    },
+    [setChatExpanded]
+  )
+
+  const handleApprovalDialogOpenChange = useCallback((next: boolean) => {
+    if (next) {
+      setApprovalPanelRequested(true)
+    }
+    setApprovalDialogOpen(next)
+  }, [])
+
   const highlightPaths = useCallback((paths: string[]) => {
     if (!paths.length) return
 
@@ -285,15 +322,15 @@ export default function ProjectWorkspaceClient({
     setInput(suggestedPrompt)
     setSuggestedPrompt(null)
     startTransition(() => {
-      setChatExpanded(true)
+      handleSetChatExpanded(true)
     })
-  }, [setChatExpanded, setInput, setSuggestedPrompt, suggestedPrompt])
+  }, [handleSetChatExpanded, setInput, setSuggestedPrompt, suggestedPrompt])
 
   useEffect(() => {
     startTransition(() => {
-      setChatExpanded(false)
+      handleSetChatExpanded(false)
     })
-  }, [activeWorkspacePath, setChatExpanded])
+  }, [activeWorkspacePath, handleSetChatExpanded])
 
   useEffect(() => {
     if (prefersReducedMotion()) {
@@ -313,7 +350,9 @@ export default function ProjectWorkspaceClient({
     const didNavigate = prevPath !== activeWorkspacePath
     prevWorkspacePathRef.current = activeWorkspacePath
 
-    const currentKeys = new Set(allCards.map((card) => card.dataset.cardKey ?? ""))
+    const currentKeys = new Set(
+      allCards.map((card) => card.dataset.cardKey ?? "")
+    )
     gsap.set(allCards, { clearProps: "opacity,x,y,scale" })
 
     if (didNavigate) {
@@ -501,7 +540,7 @@ export default function ProjectWorkspaceClient({
                 if (activeChat) {
                   void refreshApprovals(activeChat.id)
                 }
-                setApprovalDialogOpen(true)
+                handleApprovalDialogOpenChange(true)
               }}
               className="h-9 rounded-lg"
             >
@@ -557,17 +596,19 @@ export default function ProjectWorkspaceClient({
         </div>
       </div>
 
-      <ApprovalPanel
-        open={approvalDialogOpen}
-        loading={approvalsLoading}
-        approvals={pendingApprovals}
-        onOpenChange={setApprovalDialogOpen}
-        onRefresh={async () => {
-          if (!activeChat) return
-          await refreshApprovals(activeChat.id)
-        }}
-        onDecision={handleApprovalDecision}
-      />
+      {approvalPanelRequested ? (
+        <ApprovalPanel
+          open={approvalDialogOpen}
+          loading={approvalsLoading}
+          approvals={pendingApprovals}
+          onOpenChange={handleApprovalDialogOpenChange}
+          onRefresh={async () => {
+            if (!activeChat) return
+            await refreshApprovals(activeChat.id)
+          }}
+          onDecision={handleApprovalDecision}
+        />
+      ) : null}
 
       {uploading && (
         <div className="rounded-2xl border border-[#1ca094]/35 bg-[#122322]/85 px-4 py-3">
@@ -641,42 +682,80 @@ export default function ProjectWorkspaceClient({
             onSetAudioRef={setAudioRef}
           />
 
-          <ProjectChatController
-            expanded={chatExpanded}
-            onSetExpanded={setChatExpanded}
-            chatList={chatList}
-            activeChat={activeChat}
-            onSelectChat={selectChat}
-            onCreateChat={createChat}
-            onDeleteChat={deleteChat}
-            messages={messages}
-            input={input}
-            onInputChange={setInput}
-            onSend={handleSend}
-            isLoading={isLoading}
-            status={status}
-            messagesEndRef={messagesEndRef}
-            selectedFiles={selectedFiles}
-            onClearSelection={clearSelection}
-            pendingApprovals={pendingApprovals}
-            hasUnread={hasUnread}
-            utilityControls={
-              <>
-                <OnboardingManual variant="inline" />
-                <BugReportButton
-                  variant="inline"
-                  projectId={projectId}
-                  chatId={activeChat?.id}
-                  messages={messages}
-                  selectedFiles={selectedFiles.map((file) => ({
-                    path: file.path,
-                    name: file.name,
-                    kind: file.kind,
-                  }))}
-                />
-              </>
-            }
-          />
+          {chatControllerRequested ? (
+            <ProjectChatController
+              expanded={chatExpanded}
+              onSetExpanded={handleSetChatExpanded}
+              chatList={chatList}
+              activeChat={activeChat}
+              onSelectChat={selectChat}
+              onCreateChat={createChat}
+              onDeleteChat={deleteChat}
+              messages={messages}
+              input={input}
+              onInputChange={setInput}
+              onSend={handleSend}
+              isLoading={isLoading}
+              status={status}
+              messagesEndRef={messagesEndRef}
+              selectedFiles={selectedFiles}
+              onClearSelection={clearSelection}
+              pendingApprovals={pendingApprovals}
+              hasUnread={hasUnread}
+              utilityControls={
+                <>
+                  <OnboardingManual variant="inline" />
+                  <BugReportButton
+                    variant="inline"
+                    projectId={projectId}
+                    chatId={activeChat?.id}
+                    messages={messages}
+                    selectedFiles={selectedFiles.map((file) => ({
+                      path: file.path,
+                      name: file.name,
+                      kind: file.kind,
+                    }))}
+                  />
+                </>
+              }
+            />
+          ) : (
+            <div className="absolute right-0 bottom-0 left-0 z-30 border-t border-r border-l border-white/10 bg-[#121516]/95 px-4 py-3 backdrop-blur-xl">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold tracking-[0.22em] text-[#7a8890]">
+                    TON
+                  </p>
+                  <p className="truncate text-xs font-semibold text-[#dbe8ed]">
+                    {hasUnread
+                      ? "New activity available"
+                      : pendingApprovals.length > 0
+                        ? "Approvals pending"
+                        : "Open chat when you need it"}
+                  </p>
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setChatControllerRequested(true)
+                    handleSetChatExpanded(true)
+                  }}
+                  className="relative h-9 rounded-lg border border-[#1aa99d]/60 bg-gradient-to-b from-[#1fc6b6] to-[#09988b] px-3.5 text-[10px] font-semibold tracking-[0.16em] text-[#031918] shadow-[0_0_20px_rgba(0,169,152,0.25)] hover:from-[#2ad3c2] hover:to-[#0da99b]"
+                >
+                  Open chat
+                  {(hasUnread || pendingApprovals.length > 0) && (
+                    <span className="ml-2 rounded-full bg-[#062623] px-1.5 py-0.5 text-[9px] font-bold text-[#7df2e4]">
+                      {pendingApprovals.length > 0
+                        ? pendingApprovals.length
+                        : "new"}
+                    </span>
+                  )}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

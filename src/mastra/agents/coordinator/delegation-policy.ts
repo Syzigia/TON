@@ -13,7 +13,6 @@ import {
 } from "./path-analysis"
 import {
   type DelegationFingerprint,
-  getOrCreateRunState,
   getRecentSuccessfulDelegations,
   setConsecutiveStalledDelegations,
   updateRecentSuccessfulDelegations,
@@ -28,7 +27,9 @@ function buildDelegationFingerprint(params: {
     normalizePromptForMatching(params.prompt)
   )
   const promptPaths = extractWorkspacePathMatches(normalizedPrompt)
-  const outputPaths = (params.outputPaths ?? []).map(normalizePath).filter(Boolean)
+  const outputPaths = (params.outputPaths ?? [])
+    .map(normalizePath)
+    .filter(Boolean)
   const paths = Array.from(new Set([...promptPaths, ...outputPaths])).sort()
   const intents = Array.from(
     new Set(inferDelegationIntentsFromPrompt(normalizedPrompt))
@@ -81,7 +82,6 @@ export function validateDelegationOrder(params: {
   prompt: string
 }): { proceed: boolean; rejectionReason?: string } {
   const { runId, primitiveId, prompt } = params
-  const state = getOrCreateRunState(runId)
   const normalizedPrompt = normalizeText(normalizePromptForMatching(prompt))
   const promptPaths = extractWorkspacePathMatches(normalizedPrompt)
   const promptKinds = new Set(promptPaths.map(classifyPathKind))
@@ -132,19 +132,6 @@ export function validateDelegationOrder(params: {
     }
   }
 
-  if (
-    primitiveId === "photos-agent" &&
-    state.requiredIntents.backgroundRemoval &&
-    !state.completedIntents.backgroundRemoval &&
-    shouldRequireBackgroundRemoval(normalizedPrompt)
-  ) {
-    return {
-      proceed: false,
-      rejectionReason:
-        "This delegation still includes background removal, which must be executed by production-agent.",
-    }
-  }
-
   const repeatedDelegation = findRepeatedSuccessfulDelegation({
     runId,
     primitiveId,
@@ -168,72 +155,17 @@ export function registerDelegationIntentProgress(params: {
   primitiveId: string
   prompt: string
   outputPaths: string[]
-  resultText?: string
   hasNewOutputs?: boolean
 }) {
-  const { runId, primitiveId, prompt, outputPaths, resultText } = params
-  const state = getOrCreateRunState(runId)
-  const before = { ...state.completedIntents }
-  const combinedText = normalizeText(`${prompt}\n${resultText ?? ""}`)
-
-  if (
-    primitiveId === "production-agent" &&
-    (shouldRequireBackgroundRemoval(combinedText) ||
-      outputPaths.some((path) =>
-        normalizePath(path).toLowerCase().startsWith("backgroundremoved/")
-      ))
-  ) {
-    state.completedIntents.backgroundRemoval = true
-  }
-
-  if (
-    primitiveId === "photos-agent" &&
-    (shouldRequirePhotoEnhancement(combinedText) ||
-      outputPaths.some((path) => {
-        const normalized = normalizePath(path).toLowerCase()
-        return (
-          normalized.includes("__final") ||
-          normalized.startsWith("contrast_adjustment/") ||
-          normalized.startsWith("brightness_adjustment/") ||
-          normalized.startsWith("saturation_adjustment/") ||
-          normalized.startsWith("temperature_adjustment/") ||
-          normalized.startsWith("sharpen/")
-        )
-      }))
-  ) {
-    state.completedIntents.photoEnhancement = true
-  }
-
-  if (
-    primitiveId === "audio-video-agent" &&
-    (shouldRequireAudioVideoProcessing(combinedText) ||
-      outputPaths.some((path) => {
-        const kind = classifyPathKind(path)
-        return kind === "audio" || kind === "video" || kind === "text"
-      }))
-  ) {
-    state.completedIntents.audioVideoProcessing = true
-  }
-
   const fingerprint = buildDelegationFingerprint({
-    primitiveId,
-    prompt,
-    outputPaths,
+    primitiveId: params.primitiveId,
+    prompt: params.prompt,
+    outputPaths: params.outputPaths,
   })
 
   if (fingerprint) {
-    updateRecentSuccessfulDelegations(runId, fingerprint)
+    updateRecentSuccessfulDelegations(params.runId, fingerprint)
   }
 
-  const hasIntentProgress =
-    before.backgroundRemoval !== state.completedIntents.backgroundRemoval ||
-    before.photoEnhancement !== state.completedIntents.photoEnhancement ||
-    before.audioVideoProcessing !== state.completedIntents.audioVideoProcessing
-
-  setConsecutiveStalledDelegations(
-    runId,
-    !params.hasNewOutputs && !hasIntentProgress
-  )
-
-  return { hasIntentProgress }
+  setConsecutiveStalledDelegations(params.runId, !params.hasNewOutputs)
 }

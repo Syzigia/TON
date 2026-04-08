@@ -1,5 +1,6 @@
 import path from "node:path"
 import sharp from "sharp"
+import pLimit from "p-limit"
 import { GetObjectCommand } from "@aws-sdk/client-s3"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import type { WorkspaceFilesystem } from "@mastra/core/workspace"
@@ -9,10 +10,9 @@ import type {
   ProjectFileLookupRecord,
   ProjectFileRecord,
 } from "@/types/workspace"
-import {
-  createS3Client,
-  getS3Config,
-} from "@/src/mastra/workspace/s3"
+import { createS3Client, getS3Config } from "@/src/mastra/workspace/s3"
+import { LruCache } from "./lru-cache"
+import { scanWorkspaceFiles } from "./workspace-scan"
 
 type ImageMetaCacheEntry = {
   width: number | null
@@ -21,8 +21,10 @@ type ImageMetaCacheEntry = {
   expiresAt: number
 }
 
-const imageMetaCache = new Map<string, ImageMetaCacheEntry>()
-const MAX_IMAGE_META_CACHE_ENTRIES = 500
+const LOOKUP_CONCURRENCY = 8
+const imageMetaCache = new LruCache<string, ImageMetaCacheEntry>({
+  maxEntries: 500,
+})
 
 const IMAGE_EXTENSIONS = new Set([
   ".png",
@@ -60,9 +62,15 @@ const AUDIO_EXTENSIONS = new Set([
   ".wma",
 ])
 
+function toIsoString(value: string | number | Date | null | undefined) {
+  return value ? new Date(value).toISOString() : null
+}
+
 function getCachedImageMeta(cacheKey: string) {
   const cached = imageMetaCache.get(cacheKey)
-  if (!cached) return null
+  if (!cached) {
+    return null
+  }
 
   if (cached.expiresAt <= Date.now()) {
     imageMetaCache.delete(cacheKey)
@@ -70,19 +78,6 @@ function getCachedImageMeta(cacheKey: string) {
   }
 
   return cached
-}
-
-function setCachedImageMeta(cacheKey: string, value: ImageMetaCacheEntry) {
-  imageMetaCache.set(cacheKey, value)
-
-  if (imageMetaCache.size <= MAX_IMAGE_META_CACHE_ENTRIES) {
-    return
-  }
-
-  const oldestKey = imageMetaCache.keys().next().value
-  if (oldestKey) {
-    imageMetaCache.delete(oldestKey)
-  }
 }
 
 export function detectProjectFileKind(
@@ -226,7 +221,7 @@ async function getImageMeta(params: {
       expiresAt: Date.now() + 60 * 60_000,
     }
 
-    setCachedImageMeta(params.cacheKey, value)
+    imageMetaCache.set(params.cacheKey, value)
     return value
   } catch {
     return { width: null, height: null, blurDataUrl: null, expiresAt: 0 }
@@ -234,43 +229,27 @@ async function getImageMeta(params: {
 }
 
 export async function listProjectFilesSnapshot(
-  filesystem: WorkspaceFilesystem,
-  currentPath = ""
+  filesystem: WorkspaceFilesystem
 ): Promise<ProjectFileRecord[]> {
-  const entries = await filesystem.readdir(currentPath)
-  const files: ProjectFileRecord[] = []
+  const files = await scanWorkspaceFiles(filesystem)
 
-  for (const entry of entries) {
-    const entryPath = currentPath ? `${currentPath}/${entry.name}` : entry.name
+  return files.map((file) => {
+    const mimeType = file.stat?.mimeType || inferProjectFileMimeType(file.path)
 
-    if (entry.type === "directory") {
-      files.push(...(await listProjectFilesSnapshot(filesystem, entryPath)))
-      continue
-    }
-
-    if (entry.type !== "file") {
-      continue
-    }
-
-    const stat = await filesystem.stat(entryPath).catch(() => null)
-    const mimeType = stat?.mimeType || inferProjectFileMimeType(entryPath)
-
-    files.push({
-      path: entryPath,
-      name: entry.name,
-      size: stat?.size ?? entry.size ?? 0,
+    return {
+      path: file.path,
+      name: file.name,
+      size: file.size,
       mimeType,
-      kind: detectProjectFileKind(entryPath, mimeType),
-      modifiedAt: stat?.modifiedAt
-        ? new Date(stat.modifiedAt).toISOString()
-        : null,
-    })
-  }
-
-  return files
+      kind: detectProjectFileKind(file.path, mimeType),
+      modifiedAt: toIsoString(file.stat?.modifiedAt),
+    }
+  })
 }
 
-export function sortProjectFiles(files: ProjectFileRecord[]): ProjectFileRecord[] {
+export function sortProjectFiles(
+  files: ProjectFileRecord[]
+): ProjectFileRecord[] {
   const order: Record<ProjectFileKind, number> = {
     video: 0,
     image: 1,
@@ -303,73 +282,89 @@ export async function lookupProjectFiles(params: {
 }): Promise<{ files: ProjectFileLookupRecord[]; missing: string[] }> {
   const s3Client = params.includeUrls ? createS3Client() : null
   const s3Config = params.includeUrls ? getS3Config() : null
+  const limit = pLimit(LOOKUP_CONCURRENCY)
+
+  const results = await Promise.all(
+    params.paths.map((relativePath) =>
+      limit(async () => {
+        const exists = await params.filesystem.exists(relativePath)
+        if (!exists) {
+          return { missing: relativePath } as const
+        }
+
+        const stat = await params.filesystem
+          .stat(relativePath)
+          .catch(() => null)
+        const mimeType =
+          stat?.mimeType || inferProjectFileMimeType(relativePath)
+        const fileName = path.posix.basename(relativePath)
+
+        const record: ProjectFileLookupRecord = {
+          path: relativePath,
+          name: fileName,
+          size: stat?.size ?? 0,
+          mimeType,
+          kind: detectProjectFileKind(relativePath, mimeType),
+          modifiedAt: toIsoString(stat?.modifiedAt),
+        }
+
+        if (params.includeImageMeta && record.kind === "image") {
+          const objectKey = `${params.s3Prefix}/${relativePath}`
+          const imageMeta = await getImageMeta({
+            cacheKey: `${objectKey}::${stat?.modifiedAt ?? ""}::${stat?.size ?? 0}`,
+            objectKey,
+            mimeType,
+          })
+          record.imageWidth = imageMeta.width
+          record.imageHeight = imageMeta.height
+          record.imageBlurDataUrl = imageMeta.blurDataUrl
+        }
+
+        if (params.includeUrls && s3Client && s3Config) {
+          const key = `${params.s3Prefix}/${relativePath}`
+          const safeFileName = escapeContentDisposition(fileName)
+
+          const inlineCommand = new GetObjectCommand({
+            Bucket: s3Config.bucket,
+            Key: key,
+            ResponseContentType: mimeType,
+            ResponseContentDisposition: `inline; filename="${safeFileName}"`,
+          })
+
+          const downloadCommand = new GetObjectCommand({
+            Bucket: s3Config.bucket,
+            Key: key,
+            ResponseContentType: mimeType,
+            ResponseContentDisposition: `attachment; filename="${safeFileName}"`,
+          })
+
+          const [inlineUrl, downloadUrl] = await Promise.all([
+            getSignedUrl(s3Client, inlineCommand, { expiresIn: 900 }),
+            getSignedUrl(s3Client, downloadCommand, { expiresIn: 900 }),
+          ])
+
+          record.inlineUrl = inlineUrl
+          record.downloadUrl = downloadUrl
+          record.expiresInSeconds = 900
+        }
+
+        return { record } as const
+      })
+    )
+  )
 
   const files: ProjectFileLookupRecord[] = []
   const missing: string[] = []
 
-  for (const relativePath of params.paths) {
-    const exists = await params.filesystem.exists(relativePath)
-    if (!exists) {
-      missing.push(relativePath)
+  for (const result of results) {
+    if ("missing" in result) {
+      if (result.missing) {
+        missing.push(result.missing)
+      }
       continue
     }
 
-    const stat = await params.filesystem.stat(relativePath).catch(() => null)
-    const mimeType = stat?.mimeType || inferProjectFileMimeType(relativePath)
-    const fileName = path.posix.basename(relativePath)
-
-    const record: ProjectFileLookupRecord = {
-      path: relativePath,
-      name: fileName,
-      size: stat?.size ?? 0,
-      mimeType,
-      kind: detectProjectFileKind(relativePath, mimeType),
-      modifiedAt: stat?.modifiedAt
-        ? new Date(stat.modifiedAt).toISOString()
-        : null,
-    }
-
-    if (params.includeImageMeta && record.kind === "image") {
-      const objectKey = `${params.s3Prefix}/${relativePath}`
-      const imageMeta = await getImageMeta({
-        cacheKey: `${objectKey}::${stat?.modifiedAt ?? ""}::${stat?.size ?? 0}`,
-        objectKey,
-        mimeType,
-      })
-      record.imageWidth = imageMeta.width
-      record.imageHeight = imageMeta.height
-      record.imageBlurDataUrl = imageMeta.blurDataUrl
-    }
-
-    if (params.includeUrls && s3Client && s3Config) {
-      const key = `${params.s3Prefix}/${relativePath}`
-      const safeFileName = escapeContentDisposition(fileName)
-
-      const inlineCommand = new GetObjectCommand({
-        Bucket: s3Config.bucket,
-        Key: key,
-        ResponseContentType: mimeType,
-        ResponseContentDisposition: `inline; filename="${safeFileName}"`,
-      })
-
-      const downloadCommand = new GetObjectCommand({
-        Bucket: s3Config.bucket,
-        Key: key,
-        ResponseContentType: mimeType,
-        ResponseContentDisposition: `attachment; filename="${safeFileName}"`,
-      })
-
-      const [inlineUrl, downloadUrl] = await Promise.all([
-        getSignedUrl(s3Client, inlineCommand, { expiresIn: 900 }),
-        getSignedUrl(s3Client, downloadCommand, { expiresIn: 900 }),
-      ])
-
-      record.inlineUrl = inlineUrl
-      record.downloadUrl = downloadUrl
-      record.expiresInSeconds = 900
-    }
-
-    files.push(record)
+    files.push(result.record)
   }
 
   return { files, missing }

@@ -1,11 +1,8 @@
-import type { WorkspaceFilesystem } from "@mastra/core/workspace"
-
 import { getLatestWorkspaceEventId } from "@/src/mastra/db"
 import { createProjectWorkspace } from "@/src/mastra/workspace/s3"
-import {
-  detectProjectFileKind,
-  inferProjectFileMimeType,
-} from "./files"
+import { LruCache } from "./lru-cache"
+import { detectProjectFileKind, inferProjectFileMimeType } from "./files"
+import { scanWorkspaceFiles } from "./workspace-scan"
 
 type PreviewFileKind = "pdf" | "image" | "video" | "audio" | "other"
 
@@ -26,7 +23,13 @@ type PreviewCacheEntry = {
   preview: ProjectPreviewFile | null
 }
 
-const previewCache = new Map<string, PreviewCacheEntry>()
+const previewCache = new LruCache<string, PreviewCacheEntry>({
+  maxEntries: 200,
+})
+
+function toIsoString(value: string | number | Date | null | undefined) {
+  return value ? new Date(value).toISOString() : null
+}
 
 function getPreviewPriority(kind: PreviewFileKind): number {
   switch (kind) {
@@ -41,81 +44,43 @@ function getPreviewPriority(kind: PreviewFileKind): number {
   }
 }
 
-async function findBestPreviewFile(
-  filesystem: WorkspaceFilesystem,
-  currentPath = ""
-): Promise<ProjectPreviewFile | null> {
-  const entries = await filesystem.readdir(currentPath)
-  const files: ProjectPreviewFile[] = []
-  const directories = entries
-    .filter((entry) => entry.type === "directory")
-    .map((entry) => entry.name)
+async function findBestPreviewFile(project: {
+  s3Prefix: string
+}): Promise<ProjectPreviewFile | null> {
+  const { filesystem } = createProjectWorkspace(project.s3Prefix)
+  const files = await scanWorkspaceFiles(filesystem)
 
-  for (const entry of entries) {
-    if (entry.type !== "file") {
-      continue
-    }
+  const candidates = files.map<ProjectPreviewFile>((file) => {
+    const mimeType = file.stat?.mimeType || inferProjectFileMimeType(file.path)
+    const kind = detectProjectFileKind(file.path, mimeType)
 
-    const entryPath = currentPath ? `${currentPath}/${entry.name}` : entry.name
-    const stat = await filesystem.stat(entryPath).catch(() => null)
-    const mimeType = stat?.mimeType || inferProjectFileMimeType(entryPath)
-    const kind = detectProjectFileKind(entryPath, mimeType)
-
-    files.push({
-      path: entryPath,
-      name: entry.name,
+    return {
+      path: file.path,
+      name: file.name,
       kind: kind === "text" ? "other" : kind,
-      modifiedAt: stat?.modifiedAt
-        ? new Date(stat.modifiedAt).toISOString()
-        : null,
-    })
-  }
+      modifiedAt: toIsoString(file.stat?.modifiedAt),
+    }
+  })
 
-  files.sort((left, right) => {
+  candidates.sort((left, right) => {
     const priorityDiff =
       getPreviewPriority(right.kind) - getPreviewPriority(left.kind)
-    if (priorityDiff !== 0) return priorityDiff
+    if (priorityDiff !== 0) {
+      return priorityDiff
+    }
+
+    const leftTime = left.modifiedAt ? new Date(left.modifiedAt).getTime() : 0
+    const rightTime = right.modifiedAt
+      ? new Date(right.modifiedAt).getTime()
+      : 0
+    if (leftTime !== rightTime) {
+      return rightTime - leftTime
+    }
+
     return left.name.localeCompare(right.name)
   })
 
-  const bestDirectFile = files[0] ?? null
-  if (bestDirectFile?.kind === "image") {
-    return bestDirectFile
-  }
-
-  let bestNestedFile: ProjectPreviewFile | null = null
-
-  for (const directoryName of directories) {
-    const nestedPath = currentPath ? `${currentPath}/${directoryName}` : directoryName
-    const candidate = await findBestPreviewFile(filesystem, nestedPath)
-    if (!candidate) {
-      continue
-    }
-
-    if (
-      !bestNestedFile ||
-      getPreviewPriority(candidate.kind) > getPreviewPriority(bestNestedFile.kind)
-    ) {
-      bestNestedFile = candidate
-    }
-
-    if (bestNestedFile.kind === "image") {
-      return bestNestedFile
-    }
-  }
-
-  if (!bestNestedFile) {
-    return bestDirectFile
-  }
-
-  if (!bestDirectFile) {
-    return bestNestedFile
-  }
-
-  return getPreviewPriority(bestNestedFile.kind) >
-    getPreviewPriority(bestDirectFile.kind)
-    ? bestNestedFile
-    : bestDirectFile
+  return candidates[0] ?? null
 }
 
 export async function getPreviewForProject(project: {
@@ -129,9 +94,7 @@ export async function getPreviewForProject(project: {
     return { projectId: project.id, preview: cached.preview }
   }
 
-  const { filesystem } = createProjectWorkspace(project.s3Prefix)
-  const preview = await findBestPreviewFile(filesystem)
-
+  const preview = await findBestPreviewFile(project)
   previewCache.set(project.id, {
     eventId: latestEventId,
     preview,
@@ -143,6 +106,8 @@ export async function getPreviewForProject(project: {
 export async function getPreviewMapForProjects(
   projects: Array<{ id: string; s3Prefix: string }>
 ) {
-  const previews = await Promise.all(projects.map((project) => getPreviewForProject(project)))
+  const previews = await Promise.all(
+    projects.map((project) => getPreviewForProject(project))
+  )
   return new Map(previews.map((record) => [record.projectId, record.preview]))
 }

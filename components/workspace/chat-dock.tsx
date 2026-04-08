@@ -360,7 +360,7 @@ export function ChatDock({
             </div>
             <div className="min-w-0">
               <p className="text-[10px] font-semibold tracking-[0.22em] text-[#7a8890]">
-                COPILOT
+                TON
               </p>
               <p className="truncate text-xs font-semibold text-[#dbe8ed]">
                 {activeChat?.title ?? "No active chat"}

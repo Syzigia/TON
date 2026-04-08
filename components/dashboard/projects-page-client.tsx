@@ -1,6 +1,12 @@
 "use client"
 
-import { startTransition, useCallback, useEffect, useRef, useState } from "react"
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -137,7 +143,9 @@ export default function ProjectsPageClient({
   const router = useRouter()
   const onboarding = useOnboarding()
   const hasInitialProjects = Array.isArray(initialProjects)
-  const [projects, setProjects] = useState<Project[]>(() => initialProjects ?? [])
+  const [projects, setProjects] = useState<Project[]>(
+    () => initialProjects ?? []
+  )
   const [loading, setLoading] = useState(!hasInitialProjects)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState("")
@@ -182,7 +190,7 @@ export default function ProjectsPageClient({
   const fetchPreviews = useCallback(async (projectList: Project[]) => {
     if (projectList.length === 0) return
 
-    const res = await fetch("/api/projects/previews")
+    const res = await fetch("/api/projects/previews", { cache: "no-store" })
     if (!res.ok) return
 
     const data = (await res.json()) as ProjectPreviewResponse
@@ -199,6 +207,30 @@ export default function ProjectsPageClient({
       setPreviews(newPreviews)
     })
   }, [])
+
+  const refreshProjects = useCallback(
+    async (options?: { withLoading?: boolean }) => {
+      if (options?.withLoading) {
+        setLoading(true)
+      }
+
+      try {
+        const res = await fetch("/api/projects", { cache: "no-store" })
+        if (!res.ok) return
+
+        const fetchedProjects = (await res.json()) as Project[]
+        startTransition(() => {
+          setProjects(fetchedProjects)
+        })
+        await fetchPreviews(fetchedProjects)
+      } finally {
+        if (options?.withLoading) {
+          setLoading(false)
+        }
+      }
+    },
+    [fetchPreviews]
+  )
 
   const primeProjectRoute = useCallback(
     (projectId: string) => {
@@ -323,41 +355,42 @@ export default function ProjectsPageClient({
 
   // ── Fetch projects ──
   useEffect(() => {
-    if (projects.length > 0 && onboarding.active && onboarding.stepName === "create-project") {
+    if (
+      projects.length > 0 &&
+      onboarding.active &&
+      onboarding.stepName === "create-project"
+    ) {
       onboarding.complete()
     }
   }, [projects.length, onboarding])
 
   useEffect(() => {
-    if (hasInitialProjects) {
-      return
-    }
-
     let cancelled = false
 
-    fetch("/api/projects")
-      .then(async (res) => {
-        if (!res.ok) return [] as Project[]
-        return (await res.json()) as Project[]
-      })
-      .then((fetchedProjects) => {
-        if (!cancelled) {
-          startTransition(() => {
-            setProjects(fetchedProjects)
-          })
-          void fetchPreviews(fetchedProjects)
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false)
-        }
-      })
+    void refreshProjects({ withLoading: !hasInitialProjects }).catch(() => {
+      if (!cancelled && !hasInitialProjects) {
+        setLoading(false)
+      }
+    })
 
     return () => {
       cancelled = true
     }
-  }, [fetchPreviews, hasInitialProjects])
+  }, [hasInitialProjects, refreshProjects])
+
+  useEffect(() => {
+    const handleRefresh = () => {
+      void refreshProjects()
+    }
+
+    window.addEventListener("focus", handleRefresh)
+    window.addEventListener("pageshow", handleRefresh)
+
+    return () => {
+      window.removeEventListener("focus", handleRefresh)
+      window.removeEventListener("pageshow", handleRefresh)
+    }
+  }, [refreshProjects])
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault()

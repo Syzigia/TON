@@ -5,6 +5,7 @@ import {
   LanguageDetector,
   PIIDetector,
 } from "@mastra/core/processors"
+import { wrapToolsWithLogging } from "../../lib/tool-logger"
 import { coordinatorMemory } from "../../memory"
 import { gpt53ChatModelId } from "../../models/azure-openai"
 import { stripEphemeralContextProcessor } from "../../processors/strip-ephemeral-context"
@@ -14,26 +15,25 @@ import {
 } from "../registry"
 import {
   buildEarlyStopFeedback,
-  buildPendingIntentFeedback,
   buildSequentialInputHint,
   extractWorkspacePathsFromDelegationResult,
   getRecentFinalOutputPaths,
   registerDelegationIntentProgress,
   registerDelegationOutputs,
-  registerIntentSignalsFromMessages,
-  registerIntentSignalsFromPrompt,
   summarizeDelegationErrorMessage,
   touchRun,
   validateDelegationOrder,
 } from "./orchestration"
 import { buildCoordinatorInstructions } from "./instructions"
+import { backgroundRemoveEnhanceTool } from "./tools/background-remove-enhance"
 
 const coordinatorGuardrailModel =
   process.env.COORDINATOR_GUARDRAIL_MODEL?.trim() || "openai/gpt-4o-mini"
 
 const coordinatorRoutingGuidance = buildCoordinatorRoutingGuidance()
-const coordinatorInstructions =
-  buildCoordinatorInstructions(coordinatorRoutingGuidance)
+const coordinatorInstructions = buildCoordinatorInstructions(
+  coordinatorRoutingGuidance
+)
 
 export const coordinatorAgent = new Agent({
   id: "coordinator-agent",
@@ -42,6 +42,10 @@ export const coordinatorAgent = new Agent({
   model: gpt53ChatModelId,
   agents: Object.fromEntries(
     getAgentCapabilityRegistry().map((entry) => [entry.id, entry.agent])
+  ),
+  tools: wrapToolsWithLogging(
+    { backgroundRemoveEnhanceTool },
+    "coordinatorAgent"
   ),
   inputProcessors: [
     stripEphemeralContextProcessor,
@@ -66,9 +70,7 @@ export const coordinatorAgent = new Agent({
   ],
   defaultOptions: {
     maxSteps: 8,
-    onIterationComplete: ({ messages, runId }) => {
-      registerIntentSignalsFromMessages(runId, messages)
-
+    onIterationComplete: ({ runId }) => {
       const earlyStopFeedback = buildEarlyStopFeedback(runId)
       if (!earlyStopFeedback) {
         return
@@ -83,7 +85,6 @@ export const coordinatorAgent = new Agent({
       onDelegationStart: ({ primitiveId, prompt, iteration, runId }) => {
         if (typeof runId === "string" && runId) {
           touchRun(runId)
-          registerIntentSignalsFromPrompt(runId, prompt)
 
           const order = validateDelegationOrder({
             runId,
@@ -160,7 +161,6 @@ export const coordinatorAgent = new Agent({
             primitiveId,
             prompt,
             outputPaths: producedPaths,
-            resultText: result?.text,
             hasNewOutputs,
           })
         }
@@ -177,22 +177,8 @@ export const coordinatorAgent = new Agent({
               )}.`
             : ""
 
-          const pendingFeedback =
-            typeof runId === "string" && runId
-              ? buildPendingIntentFeedback(runId)
-              : null
-
           return {
-            feedback: `Delegation to ${primitiveId} produced output paths: ${producedPaths.join(", ")}. For sequential multi-step requests, use these generated paths as inputs to the next step instead of returning to original files unless the user explicitly asked for variants.${finalHint}${pendingFeedback ? ` ${pendingFeedback}` : ""}`,
-          }
-        }
-
-        if (typeof runId === "string" && runId) {
-          const pendingFeedback = buildPendingIntentFeedback(runId)
-          if (pendingFeedback) {
-            return {
-              feedback: pendingFeedback,
-            }
+            feedback: `Delegation to ${primitiveId} produced output paths: ${producedPaths.join(", ")}. For sequential multi-step requests, use these generated paths as inputs to the next step instead of returning to original files unless the user explicitly asked for variants.${finalHint}`,
           }
         }
       },

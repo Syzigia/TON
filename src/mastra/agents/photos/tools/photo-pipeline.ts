@@ -2,17 +2,14 @@ import { createTool } from "@mastra/core/tools"
 import sharp from "sharp"
 import pLimit from "p-limit"
 import z from "zod"
-import {
-  getFilesystem,
-  resolveOutputFolder,
-} from "../../../workspace/context"
+import { getFilesystem, resolveOutputFolder } from "../../../workspace/context"
 import { runWithWorkspaceEventsSuppressed } from "../../../workspace/events"
 const CONCURRENCY = 3
 const BATCH_TIMEOUT_MS = 240_000
 
 const gammaValueSchema = z.enum(["apple", "srgb", "broadcast"])
 
-const operationSchema = z.discriminatedUnion("type", [
+export const photoPipelineOperationSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("brightness"),
     increase: z.boolean().optional(),
@@ -411,7 +408,7 @@ If the user asks for alternatives/versions, use individual tools instead of this
       .min(1)
       .describe("Array of input image paths in the workspace"),
     operations: z
-      .array(operationSchema)
+      .array(photoPipelineOperationSchema)
       .min(1)
       .describe("Ordered list of operations to apply sequentially"),
     outputFolder: z

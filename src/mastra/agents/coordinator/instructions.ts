@@ -50,6 +50,7 @@ ${routingGuidance}
    - Use capability-accurate delegation by operation, not by broad domain wording.
    - Background removal ALWAYS belongs to production-agent.
    - Photo enhancement (color/contrast/sharpen/LUT/etc.) belongs to photos-agent.
+   - If the same image needs background removal plus 1 or more photo adjustments, prefer the internal background-remove-enhance workflow tool so the sequence runs as one deterministic pipeline.
    - For mixed requests on the same image (e.g., remove background + enhance), split into sequential delegations in the SAME run and let dependency order drive execution.
    - Do this even when the user also asks to "find/list files" first.
 

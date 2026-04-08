@@ -25,6 +25,7 @@ import {
   creativeDirectionsAgent,
 } from "./workflows/trending-research/agent"
 import { trendingResearchReportWorkflow } from "./workflows/trending-research-report/workflow"
+import { backgroundRemoveEnhanceWorkflow } from "./workflows/background-remove-enhance/workflow"
 import { writerAgent } from "./workflows/trending-research-report/agent"
 import {
   CloudExporter,
@@ -80,7 +81,11 @@ export const mastra = new Mastra({
     creativeAgent,
     audioVideoAgent,
   },
-  workflows: { searchTrending, trendingResearchReportWorkflow },
+  workflows: {
+    searchTrending,
+    trendingResearchReportWorkflow,
+    backgroundRemoveEnhanceWorkflow,
+  },
   gateways: {
     azureOpenAI: new MultiResourceAzureGateway({
       defaultResourceName: azureResourceName,

@@ -14,19 +14,7 @@ const nextConfig = {
     "pdfjs-dist",
     "pdfkit",
     "fontkit",
-    "@mastra/core",
-    "@mastra/memory",
-    "@mastra/libsql",
-    "@mastra/s3",
-    "@mastra/ai-sdk",
-    "@mastra/observability",
   ],
-  experimental: {
-    serverActions: {
-      bodySizeLimit: "10mb",
-    },
-    proxyClientMaxBodySize: "1gb",
-  },
 }
 
 export default nextConfig

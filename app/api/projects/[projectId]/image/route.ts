@@ -6,6 +6,11 @@ import { NextResponse } from "next/server"
 import { getUserId } from "@/lib/auth"
 import { getProject } from "@/src/mastra/db"
 import { createS3Client, getS3Config } from "@/src/mastra/workspace/s3"
+import {
+  inferProjectFileMimeType,
+  sanitizeProjectRelativePath,
+} from "@/src/server/projects/files"
+import { LruCache } from "@/src/server/projects/lru-cache"
 
 type Params = { params: Promise<{ projectId: string }> }
 
@@ -18,8 +23,12 @@ type CachedImageResponse = {
   expiresAt: number
 }
 
-const transformedImageCache = new Map<string, CachedImageResponse>()
-const MAX_TRANSFORMED_IMAGE_CACHE_ENTRIES = 200
+const MAX_CACHEABLE_IMAGE_BYTES = 2 * 1024 * 1024
+const transformedImageCache = new LruCache<string, CachedImageResponse>({
+  maxEntries: 120,
+  maxSize: 48 * 1024 * 1024,
+  sizeOf: (value) => value.body.byteLength,
+})
 
 const IMAGE_EXTENSIONS = new Set([
   ".png",
@@ -33,51 +42,6 @@ const IMAGE_EXTENSIONS = new Set([
   ".avif",
   ".heic",
 ])
-
-function sanitizeRelativePath(input: string): string {
-  const normalized = input.trim().replace(/\\/g, "/").replace(/^\/+/, "")
-  if (!normalized || normalized.includes("\0")) {
-    throw new Error("Invalid file path")
-  }
-
-  const segments = normalized.split("/")
-  if (
-    segments.some(
-      (segment) => segment.length === 0 || segment === "." || segment === ".."
-    )
-  ) {
-    throw new Error("Invalid file path")
-  }
-
-  return segments.join("/")
-}
-
-function inferMimeType(fileName: string): string {
-  const ext = path.posix.extname(fileName).toLowerCase()
-
-  switch (ext) {
-    case ".png":
-      return "image/png"
-    case ".jpg":
-    case ".jpeg":
-      return "image/jpeg"
-    case ".webp":
-      return "image/webp"
-    case ".gif":
-      return "image/gif"
-    case ".bmp":
-      return "image/bmp"
-    case ".avif":
-      return "image/avif"
-    case ".heic":
-      return "image/heic"
-    case ".tif":
-    case ".tiff":
-      return "image/tiff"
-    default:
-      return "application/octet-stream"
-  }
-}
 
 function escapeContentDisposition(value: string): string {
   return value.replace(/["\\]/g, "")
@@ -96,7 +60,9 @@ function clampNumber(
 
 function getCachedImage(cacheKey: string) {
   const cached = transformedImageCache.get(cacheKey)
-  if (!cached) return null
+  if (!cached) {
+    return null
+  }
 
   if (cached.expiresAt <= Date.now()) {
     transformedImageCache.delete(cacheKey)
@@ -107,16 +73,11 @@ function getCachedImage(cacheKey: string) {
 }
 
 function setCachedImage(cacheKey: string, value: CachedImageResponse) {
-  transformedImageCache.set(cacheKey, value)
-
-  if (transformedImageCache.size <= MAX_TRANSFORMED_IMAGE_CACHE_ENTRIES) {
+  if (value.body.byteLength > MAX_CACHEABLE_IMAGE_BYTES) {
     return
   }
 
-  const oldestKey = transformedImageCache.keys().next().value
-  if (oldestKey) {
-    transformedImageCache.delete(oldestKey)
-  }
+  transformedImageCache.set(cacheKey, value)
 }
 
 export async function GET(req: Request, { params }: Params) {
@@ -142,7 +103,7 @@ export async function GET(req: Request, { params }: Params) {
 
   let relativePath: string
   try {
-    relativePath = sanitizeRelativePath(rawPath)
+    relativePath = sanitizeProjectRelativePath(rawPath)
   } catch {
     return NextResponse.json({ error: "Invalid file path" }, { status: 400 })
   }
@@ -164,18 +125,21 @@ export async function GET(req: Request, { params }: Params) {
     download ? 1 : 0,
     version ?? "",
   ].join("::")
+  const cacheControl = version
+    ? "private, max-age=31536000, immutable"
+    : "private, max-age=300, stale-while-revalidate=86400"
 
-  const cached = getCachedImage(cacheKey)
-  if (cached) {
-    return new NextResponse(cached.body, {
-      headers: {
-        "Content-Type": cached.contentType,
-        "Content-Disposition": cached.contentDisposition,
-        "Cache-Control": version
-          ? "private, max-age=31536000, immutable"
-          : "private, max-age=300, stale-while-revalidate=86400",
-      },
-    })
+  if (!download) {
+    const cached = getCachedImage(cacheKey)
+    if (cached) {
+      return new NextResponse(cached.body, {
+        headers: {
+          "Content-Type": cached.contentType,
+          "Content-Disposition": cached.contentDisposition,
+          "Cache-Control": cacheControl,
+        },
+      })
+    }
   }
 
   const s3Client = createS3Client()
@@ -202,25 +166,13 @@ export async function GET(req: Request, { params }: Params) {
 
   const fileName = path.posix.basename(relativePath)
   const safeFileName = escapeContentDisposition(fileName)
-  const cacheControl = version
-    ? "private, max-age=31536000, immutable"
-    : "private, max-age=300, stale-while-revalidate=86400"
+  const originalContentType = inferProjectFileMimeType(relativePath)
 
   if (download) {
-    const body = new Uint8Array(objectBody).buffer
-    const contentDisposition = `attachment; filename="${safeFileName}"`
-
-    setCachedImage(cacheKey, {
-      body,
-      contentType: inferMimeType(relativePath),
-      contentDisposition,
-      expiresAt: Date.now() + (version ? 60 * 60_000 : 5 * 60_000),
-    })
-
-    return new NextResponse(body, {
+    return new NextResponse(new Uint8Array(objectBody).buffer, {
       headers: {
-        "Content-Type": inferMimeType(relativePath),
-        "Content-Disposition": contentDisposition,
+        "Content-Type": originalContentType,
+        "Content-Disposition": `attachment; filename="${safeFileName}"`,
         "Cache-Control": cacheControl,
       },
     })
@@ -260,14 +212,14 @@ export async function GET(req: Request, { params }: Params) {
 
     setCachedImage(cacheKey, {
       body,
-      contentType: inferMimeType(relativePath),
+      contentType: originalContentType,
       contentDisposition,
       expiresAt: Date.now() + (version ? 60 * 60_000 : 5 * 60_000),
     })
 
     return new NextResponse(body, {
       headers: {
-        "Content-Type": inferMimeType(relativePath),
+        "Content-Type": originalContentType,
         "Content-Disposition": contentDisposition,
         "Cache-Control": cacheControl,
       },

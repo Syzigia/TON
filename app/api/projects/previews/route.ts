@@ -18,7 +18,7 @@ export async function GET() {
     { previews },
     {
       headers: {
-        "Cache-Control": "private, max-age=30, stale-while-revalidate=300",
+        "Cache-Control": "private, no-store",
       },
     }
   )

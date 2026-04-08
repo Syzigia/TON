@@ -1,6 +1,5 @@
 import { createTool, type ToolExecutionContext } from "@mastra/core/tools"
 import { z } from "zod"
-import { trendingResearchReportWorkflow } from "../../../workflows/trending-research-report/workflow"
 
 export const generateTrendingReportTool = createTool({
   id: "generate-trending-report",
@@ -53,7 +52,19 @@ Returns the report content and PDF file path.`,
   }),
   execute: async (input, context?: ToolExecutionContext) => {
     try {
-      const run = await trendingResearchReportWorkflow.createRun()
+      const mastra = context?.mastra
+      if (!mastra) {
+        return {
+          success: false,
+          topic: input.topic,
+          subtitles: [],
+          contents: [],
+          error: "Mastra instance not available in tool context.",
+        }
+      }
+
+      const workflow = mastra.getWorkflow("trendingResearchReportWorkflow")
+      const run = await workflow.createRun()
       const workflowResult = await run.start({
         inputData: input,
         requestContext: context?.requestContext,

@@ -2,6 +2,11 @@ import { createStep } from "@mastra/core/workflows"
 import z from "zod"
 import { writerAgent } from "../agent"
 
+const generatedReportSectionsSchema = z.object({
+  subtitles: z.array(z.string()).min(1).max(6),
+  contents: z.array(z.string()).min(1).max(6),
+})
+
 export const generateWriteStep = createStep({
   id: "generate-write",
   inputSchema: z.object({
@@ -17,10 +22,6 @@ export const generateWriteStep = createStep({
   }),
   outputSchema: z.object({
     topic: z.string(),
-    projectType: z.string().optional(),
-    industry: z.string().optional(),
-    projects: z.string(),
-    visual: z.string(),
     subtitles: z.array(z.string()),
     contents: z.array(z.string()),
   }),
@@ -32,10 +33,9 @@ export const generateWriteStep = createStep({
       goals?: string
       targetAudience?: string
     }>()
-    const topic = initData.topic
 
     const contextStr = [
-      topic,
+      initData.topic,
       initData.projectType ? `tipo de proyecto: ${initData.projectType}` : "",
       initData.industry ? `industria: ${initData.industry}` : "",
       initData.goals ? `objetivo: ${initData.goals}` : "",
@@ -45,100 +45,50 @@ export const generateWriteStep = createStep({
       .join(", ")
 
     const prompt = `
-        Eres un curador de inspiración creativa. Vas a sintetizar investigación de diseño en un documento inspirador.
+Eres un curador de inspiracion creativa. Vas a sintetizar investigacion de diseno en un documento inspirador.
 
-        CONTEXTO DEL PROYECTO:
-        ${contextStr}
+CONTEXTO DEL PROYECTO:
+${contextStr}
 
-        --- FUENTE 1: PROYECTOS INSPIRADORES ---
-        ${inputData.projects}
+--- FUENTE 1: PROYECTOS INSPIRADORES ---
+${inputData.projects}
 
-        --- FUENTE 2: INSPIRACIÓN VISUAL ---
-        ${inputData.visual}
+--- FUENTE 2: INSPIRACION VISUAL ---
+${inputData.visual}
 
-        --- FUENTE 3: EJEMPLOS DEL SECTOR ---
-        ${inputData.industry}
+--- FUENTE 3: EJEMPLOS DEL SECTOR ---
+${inputData.industry}
 
-        --- FUENTE 4: DIRECCIONES CREATIVAS ---
-        ${inputData.directions}
+--- FUENTE 4: DIRECCIONES CREATIVAS ---
+${inputData.directions}
 
-        TU TAREA:
-        Crea entre 4 y 6 secciones que organicen esta inspiración de forma útil para un diseñador.
+TU TAREA:
+Crea entre 4 y 6 secciones que organicen esta inspiracion de forma util para un disenador.
 
-        Cada sección debe:
-        - Tener un título atractivo que invite a leer
-        - Explicar de forma coloquial y entusiasta lo encontrado
-        - Conectar la inspiración con el contexto del proyecto
-        - Sugerir aplicaciones prácticas
-        - Mantener un tono conversacional, como compartir hallazgos con un colega
+Cada seccion debe:
+- Tener un titulo atractivo que invite a leer
+- Explicar de forma coloquial y entusiasta lo encontrado
+- Conectar la inspiracion con el contexto del proyecto
+- Sugerir aplicaciones practicas
+- Mantener un tono conversacional, como compartir hallazgos con un colega
 
-        IMPORTANTE:
-        - NO copies frases textualmente de las fuentes
-        - Usa la información para escribir contenido nuevo
-        - Enfócate en ideas prácticas y aplicables
-        - Ayuda al diseñador a ver posibilidades, no solo datos
-        - Mantén secciones sustanciales (3-4 oraciones mínimo)
+IMPORTANTE:
+- No copies frases textualmente de las fuentes
+- Usa la informacion para escribir contenido nuevo
+- Enfocate en ideas practicas y aplicables
+- Ayuda al disenador a ver posibilidades, no solo datos
+- Manten secciones sustanciales, con 3 a 4 oraciones minimo
+    `.trim()
 
-        Responde ÚNICAMENTE con JSON válido, sin backticks ni texto extra:
-
-        {
-        "subtitles": ["Título sección 1", "Título sección 2", ...],
-        "contents": ["Contenido redactado sección 1...", "Contenido redactado sección 2...", ...]
-        }
-        `.trim()
-
-    const result = await writerAgent.generate(prompt)
-
-    try {
-      const jsonMatch = result.text.match(/\{[\s\S]*\}/)
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]) as {
-          subtitles?: string[]
-          contents?: string[]
-        }
-
-        if (
-          Array.isArray(parsed.subtitles) &&
-          parsed.subtitles.length > 0 &&
-          Array.isArray(parsed.contents) &&
-          parsed.contents.length > 0
-        ) {
-          return {
-            topic,
-            projectType: initData.projectType,
-            industry: initData.industry,
-            projects: inputData.projects,
-            visual: inputData.visual,
-            subtitles: parsed.subtitles,
-            contents: parsed.contents,
-          }
-        }
-      }
-    } catch (error) {
-      console.error(
-        "[trending-report] Failed to parse writer response:",
-        error instanceof Error ? error.message : String(error)
-      )
-    }
+    const result = await writerAgent.generate(prompt, {
+      structuredOutput: { schema: generatedReportSectionsSchema },
+    })
+    const output = await result.object
 
     return {
-      topic,
-      projectType: initData.projectType,
-      industry: initData.industry,
-      projects: inputData.projects,
-      visual: inputData.visual,
-      subtitles: [
-        "Proyectos Inspiradores",
-        "Tendencias Visuales",
-        "Ejemplos del Sector",
-        "Direcciones Creativas",
-      ],
-      contents: [
-        inputData.projects.slice(0, 800),
-        inputData.visual.slice(0, 800),
-        inputData.industry.slice(0, 800),
-        inputData.directions.slice(0, 800),
-      ],
+      topic: initData.topic,
+      subtitles: output.subtitles,
+      contents: output.contents,
     }
   },
 })

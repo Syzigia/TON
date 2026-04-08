@@ -11,10 +11,11 @@ import {
   validateDelegationOrder,
 } from "../agents/coordinator/delegation-policy"
 import {
-  registerIntentSignalsFromPrompt,
   registerDelegationOutputs,
   touchRun,
 } from "../agents/coordinator/run-state-store"
+import { backgroundRemoveEnhanceTool } from "../agents/coordinator/tools/background-remove-enhance"
+import { getToolSemantics } from "../tools/tool-semantics"
 
 function predictAgents(prompt: string): string[] {
   const normalized = normalizeText(normalizePromptForMatching(prompt))
@@ -32,7 +33,9 @@ function predictAgents(prompt: string): string[] {
   }
 
   const kinds = new Set(
-    extractWorkspacePathMatches(normalized).map((path) => classifyPathKind(path))
+    extractWorkspacePathMatches(normalized).map((path) =>
+      classifyPathKind(path)
+    )
   )
 
   if (
@@ -89,7 +92,6 @@ function assertSequentialNoRepeat() {
   const prompt = "remove background and then enhance contrast on hero-shot.png"
 
   touchRun(runId)
-  registerIntentSignalsFromPrompt(runId, prompt)
 
   const first = validateDelegationOrder({
     runId,
@@ -106,7 +108,6 @@ function assertSequentialNoRepeat() {
     primitiveId: "production-agent",
     prompt,
     outputPaths: ["backgroundRemoved/hero-shot.png"],
-    resultText: "background removed successfully",
     hasNewOutputs: true,
   })
 
@@ -116,7 +117,9 @@ function assertSequentialNoRepeat() {
     prompt: "enhance contrast on backgroundRemoved/hero-shot.png",
   })
   if (!second.proceed) {
-    failures.push("[sequence] photos-agent should be allowed after background removal")
+    failures.push(
+      "[sequence] photos-agent should be allowed after background removal"
+    )
   }
 
   const repeated = validateDelegationOrder({
@@ -125,7 +128,35 @@ function assertSequentialNoRepeat() {
     prompt,
   })
   if (repeated.proceed) {
-    failures.push("[sequence] repeated production-agent delegation should be blocked")
+    failures.push(
+      "[sequence] repeated production-agent delegation should be blocked"
+    )
+  }
+
+  return failures
+}
+
+function assertComposedImageWorkflowRegistration() {
+  const failures: string[] = []
+  const semantics = getToolSemantics(backgroundRemoveEnhanceTool.id ?? "")
+
+  if (backgroundRemoveEnhanceTool.id !== "background-remove-enhance") {
+    failures.push("[composed-tool] unexpected coordinator tool id")
+  }
+
+  if (!semantics) {
+    failures.push("[composed-tool] tool semantics were not registered")
+    return failures
+  }
+
+  if (semantics.runtimeProfile !== "workflow") {
+    failures.push("[composed-tool] runtime profile should be workflow")
+  }
+
+  if (!semantics.supportsSuppressIntermediateEvents) {
+    failures.push(
+      "[composed-tool] tool should suppress intermediate events by default"
+    )
   }
 
   return failures
@@ -135,6 +166,7 @@ export async function runCoordinatorRoutingSpec() {
   const failures = [
     ...assertRoutingDataset(),
     ...assertSequentialNoRepeat(),
+    ...assertComposedImageWorkflowRegistration(),
   ]
 
   if (failures.length > 0) {
@@ -147,7 +179,7 @@ export async function runCoordinatorRoutingSpec() {
   }
 
   console.log(
-    `Coordinator routing eval passed (${coordinatorRoutingDataset.length} routing cases + 1 sequential regression case).`
+    `Coordinator routing eval passed (${coordinatorRoutingDataset.length} routing cases + 2 coordinator regressions).`
   )
 }
 

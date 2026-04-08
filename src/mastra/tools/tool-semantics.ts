@@ -55,7 +55,8 @@ function createSemantics(
 ): ToolSemantics {
   return {
     ...params,
-    extractArtifacts: params.extractArtifacts ?? createGenericArtifactExtractor(),
+    extractArtifacts:
+      params.extractArtifacts ?? createGenericArtifactExtractor(),
   }
 }
 
@@ -393,6 +394,18 @@ const catalogEntries: ToolSemantics[] = [
     supportsSuppressIntermediateEvents: false,
     riskLevel: "high",
     approvalByDefault: true,
+    runtimeProfile: "workflow",
+  }),
+  createSemantics({
+    toolId: "background-remove-enhance",
+    domain: "production",
+    operationType: "transform",
+    mutatesWorkspace: true,
+    producesArtifacts: true,
+    defaultMode: "transform",
+    supportsSuppressIntermediateEvents: true,
+    riskLevel: "high",
+    approvalByDefault: false,
     runtimeProfile: "workflow",
   }),
 ]

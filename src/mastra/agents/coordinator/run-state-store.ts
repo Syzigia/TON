@@ -1,28 +1,4 @@
-import {
-  getCombinedTextFromMessages,
-  shouldRequireAudioVideoProcessing,
-  shouldRequireBackgroundRemoval,
-  shouldRequirePhotoEnhancement,
-} from "./intent-detection"
 import { classifyAsFinalOutput, normalizePath } from "./path-analysis"
-
-export type RunOrchestrationState = {
-  updatedAt: number
-  recentOutputPaths: string[]
-  recentFinalOutputPaths: string[]
-  recentSuccessfulDelegations: DelegationFingerprint[]
-  consecutiveStalledDelegations: number
-  requiredIntents: {
-    backgroundRemoval: boolean
-    photoEnhancement: boolean
-    audioVideoProcessing: boolean
-  }
-  completedIntents: {
-    backgroundRemoval: boolean
-    photoEnhancement: boolean
-    audioVideoProcessing: boolean
-  }
-}
 
 export type DelegationFingerprint = {
   primitiveId: string
@@ -30,6 +6,14 @@ export type DelegationFingerprint = {
     "backgroundRemoval" | "photoEnhancement" | "audioVideoProcessing"
   >
   paths: string[]
+}
+
+export type RunOrchestrationState = {
+  updatedAt: number
+  recentOutputPaths: string[]
+  recentFinalOutputPaths: string[]
+  recentSuccessfulDelegations: DelegationFingerprint[]
+  consecutiveStalledDelegations: number
 }
 
 const RUN_TTL_MS = 30 * 60_000
@@ -78,16 +62,6 @@ export function getOrCreateRunState(runId: string): RunOrchestrationState {
     recentFinalOutputPaths: [],
     recentSuccessfulDelegations: [],
     consecutiveStalledDelegations: 0,
-    requiredIntents: {
-      backgroundRemoval: false,
-      photoEnhancement: false,
-      audioVideoProcessing: false,
-    },
-    completedIntents: {
-      backgroundRemoval: false,
-      photoEnhancement: false,
-      audioVideoProcessing: false,
-    },
   }
 
   runState.set(runId, created)
@@ -105,41 +79,10 @@ export function touchRun(runId: string) {
   getOrCreateRunState(runId)
 }
 
-export function registerIntentSignalsFromMessages(
+export function registerDelegationOutputs(
   runId: string,
-  messages: unknown[]
+  outputPaths: string[]
 ) {
-  const state = getOrCreateRunState(runId)
-  const text = getCombinedTextFromMessages(messages)
-  if (!text) return
-
-  state.requiredIntents.backgroundRemoval =
-    state.requiredIntents.backgroundRemoval ||
-    shouldRequireBackgroundRemoval(text)
-  state.requiredIntents.photoEnhancement =
-    state.requiredIntents.photoEnhancement ||
-    shouldRequirePhotoEnhancement(text)
-  state.requiredIntents.audioVideoProcessing =
-    state.requiredIntents.audioVideoProcessing ||
-    shouldRequireAudioVideoProcessing(text)
-}
-
-export function registerIntentSignalsFromPrompt(runId: string, prompt: string) {
-  const state = getOrCreateRunState(runId)
-  if (!prompt) return
-
-  state.requiredIntents.backgroundRemoval =
-    state.requiredIntents.backgroundRemoval ||
-    shouldRequireBackgroundRemoval(prompt)
-  state.requiredIntents.photoEnhancement =
-    state.requiredIntents.photoEnhancement ||
-    shouldRequirePhotoEnhancement(prompt)
-  state.requiredIntents.audioVideoProcessing =
-    state.requiredIntents.audioVideoProcessing ||
-    shouldRequireAudioVideoProcessing(prompt)
-}
-
-export function registerDelegationOutputs(runId: string, outputPaths: string[]) {
   const cleaned = outputPaths.map((p) => normalizePath(p)).filter(Boolean)
   if (!cleaned.length) {
     touchRun(runId)
@@ -188,65 +131,6 @@ export function getRecentOutputPaths(runId: string, max = 12): string[] {
   return state.recentOutputPaths.slice(-max)
 }
 
-export function getPendingRequiredIntents(runId: string): string[] {
-  const state = runState.get(runId)
-  if (!state) return []
-
-  const pending: string[] = []
-  if (
-    state.requiredIntents.backgroundRemoval &&
-    !state.completedIntents.backgroundRemoval
-  ) {
-    pending.push("background removal")
-  }
-
-  if (
-    state.requiredIntents.photoEnhancement &&
-    !state.completedIntents.photoEnhancement
-  ) {
-    pending.push("photo enhancement (color/contrast/sharpness)")
-  }
-
-  if (
-    state.requiredIntents.audioVideoProcessing &&
-    !state.completedIntents.audioVideoProcessing
-  ) {
-    pending.push("audio/video processing")
-  }
-
-  return pending
-}
-
-export function getCompletedRequiredIntents(runId: string): string[] {
-  const state = runState.get(runId)
-  if (!state) return []
-
-  const completed: string[] = []
-
-  if (
-    state.requiredIntents.backgroundRemoval &&
-    state.completedIntents.backgroundRemoval
-  ) {
-    completed.push("background removal")
-  }
-
-  if (
-    state.requiredIntents.photoEnhancement &&
-    state.completedIntents.photoEnhancement
-  ) {
-    completed.push("photo enhancement")
-  }
-
-  if (
-    state.requiredIntents.audioVideoProcessing &&
-    state.completedIntents.audioVideoProcessing
-  ) {
-    completed.push("audio/video processing")
-  }
-
-  return completed
-}
-
 export function updateRecentSuccessfulDelegations(
   runId: string,
   fingerprint: DelegationFingerprint
@@ -257,7 +141,9 @@ export function updateRecentSuccessfulDelegations(
       !(
         existing.primitiveId === fingerprint.primitiveId &&
         existing.intents.length === fingerprint.intents.length &&
-        existing.intents.every((intent, index) => intent === fingerprint.intents[index]) &&
+        existing.intents.every(
+          (intent, index) => intent === fingerprint.intents[index]
+        ) &&
         existing.paths.length === fingerprint.paths.length &&
         existing.paths.every((path, index) => path === fingerprint.paths[index])
       )
@@ -272,7 +158,10 @@ export function getRecentSuccessfulDelegations(runId: string) {
   return runState.get(runId)?.recentSuccessfulDelegations ?? []
 }
 
-export function setConsecutiveStalledDelegations(runId: string, stalled: boolean) {
+export function setConsecutiveStalledDelegations(
+  runId: string,
+  stalled: boolean
+) {
   const state = getOrCreateRunState(runId)
   state.consecutiveStalledDelegations = stalled
     ? state.consecutiveStalledDelegations + 1

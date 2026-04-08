@@ -7,9 +7,7 @@ import {
   pathsAreRelated,
 } from "./path-analysis"
 import {
-  getCompletedRequiredIntents,
   getConsecutiveStalledDelegations,
-  getPendingRequiredIntents,
   getRecentOutputPaths,
   getRunState,
 } from "./run-state-store"
@@ -35,23 +33,6 @@ export function summarizeDelegationErrorMessage(message: string): string {
   return normalized.length > 180
     ? `${normalized.slice(0, 177).trim()}...`
     : normalized
-}
-
-export function buildPendingIntentFeedback(runId: string): string | null {
-  const pending = getPendingRequiredIntents(runId)
-  if (pending.length === 0) {
-    return null
-  }
-
-  const completed = getCompletedRequiredIntents(runId)
-  const completedHint =
-    completed.length > 0
-      ? ` Completed intents for this run: ${completed.join(
-          ", "
-        )}. Do NOT repeat those completed intents.`
-      : ""
-
-  return `Task is not complete yet. Pending required intents: ${pending.join(", ")}.${completedHint} Continue delegating only the remaining pending intents before responding with a final completion message.`
 }
 
 export function buildSequentialInputHint(
@@ -106,10 +87,5 @@ export function buildEarlyStopFeedback(runId: string): string | null {
     return null
   }
 
-  const pending = getPendingRequiredIntents(runId)
-  if (pending.length > 0) {
-    return `No new output paths or intent progress were produced in the last two delegations. Stop delegating. Summarize the current state, mention that these intents remain unresolved: ${pending.join(", ")}, and explain the concrete blocker or ambiguity instead of retrying the same delegation again.`
-  }
-
-  return "No new output paths or intent progress were produced in the last two delegations. Stop delegating and provide a concise final synthesis using the outputs already produced."
+  return "No new output paths were produced in the last two delegations. Stop delegating, summarize the usable outputs already produced, and explain the concrete blocker instead of retrying the same delegation."
 }

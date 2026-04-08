@@ -1,13 +1,10 @@
 export {
   buildEarlyStopFeedback,
-  buildPendingIntentFeedback,
   buildSequentialInputHint,
   summarizeDelegationErrorMessage,
 } from "./feedback"
 export { coordinatorOrchestrationInstructions } from "./instructions"
-export {
-  extractWorkspacePathsFromDelegationResult,
-} from "./path-analysis"
+export { extractWorkspacePathsFromDelegationResult } from "./path-analysis"
 export {
   registerDelegationIntentProgress,
   validateDelegationOrder,
@@ -15,7 +12,5 @@ export {
 export {
   getRecentFinalOutputPaths,
   registerDelegationOutputs,
-  registerIntentSignalsFromMessages,
-  registerIntentSignalsFromPrompt,
   touchRun,
 } from "./run-state-store"
