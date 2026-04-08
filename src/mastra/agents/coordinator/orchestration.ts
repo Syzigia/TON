@@ -5,19 +5,34 @@ type RunOrchestrationState = {
   updatedAt: number
   recentOutputPaths: string[]
   recentFinalOutputPaths: string[]
+  recentSuccessfulDelegations: DelegationFingerprint[]
   requiredIntents: {
     backgroundRemoval: boolean
     photoEnhancement: boolean
+    audioVideoProcessing: boolean
   }
   completedIntents: {
     backgroundRemoval: boolean
     photoEnhancement: boolean
+    audioVideoProcessing: boolean
   }
+}
+
+type PathKind = "image" | "audio" | "video" | "pdf" | "text" | "other"
+type DelegationIntent =
+  | "backgroundRemoval"
+  | "photoEnhancement"
+  | "audioVideoProcessing"
+type DelegationFingerprint = {
+  primitiveId: string
+  intents: DelegationIntent[]
+  paths: string[]
 }
 
 const RUN_TTL_MS = 30 * 60_000
 const MAX_RUNS = 200
 const MAX_PATHS_PER_RUN = 12
+const MAX_SUCCESSFUL_DELEGATIONS = 24
 
 const runState = new Map<string, RunOrchestrationState>()
 
@@ -58,6 +73,72 @@ const PHOTO_ENHANCE_PATTERNS = [
   /equilibrad/i,
 ]
 
+const AUDIO_VIDEO_OPERATION_PATTERNS = [
+  /remove[\s-]?silence/i,
+  /silenc(?:e|ios?)/i,
+  /normalize-audio/i,
+  /transcrib/i,
+  /highlight/i,
+  /loudness/i,
+  /lufs/i,
+  /audio\s+pipeline/i,
+  /normalizar?\s+audio/i,
+]
+
+const IMAGE_EXTENSIONS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "gif",
+  "bmp",
+  "tif",
+  "tiff",
+  "avif",
+  "heic",
+  "svg",
+])
+
+const AUDIO_EXTENSIONS = new Set([
+  "mp3",
+  "wav",
+  "m4a",
+  "aac",
+  "ogg",
+  "flac",
+  "opus",
+  "aiff",
+  "wma",
+])
+
+const VIDEO_EXTENSIONS = new Set([
+  "mp4",
+  "mov",
+  "m4v",
+  "webm",
+  "avi",
+  "mkv",
+  "flv",
+  "wmv",
+])
+
+const PDF_EXTENSIONS = new Set(["pdf"])
+const TEXT_EXTENSIONS = new Set(["txt", "md", "rtf"])
+
+const OUTPUT_PATH_KEYS = new Set([
+  "output",
+  "outputpath",
+  "outputs",
+  "outputfiles",
+  "finaloutputs",
+  "finaloutput",
+  "finalpaths",
+  "displaypaths",
+  "pdfpath",
+  "webp",
+  "resultpath",
+])
+
 function normalizeText(value: string): string {
   return value.trim().toLowerCase()
 }
@@ -67,6 +148,54 @@ function normalizePath(path: string): string {
     .replace(/^\.?\//, "")
     .replace(/^\/+/, "")
     .trim()
+}
+
+function normalizePromptForMatching(prompt: string): string {
+  return prompt.replace(/\\/g, "/")
+}
+
+function extractWorkspacePathMatches(value: string): string[] {
+  const matches = value.match(WORKSPACE_PATH_REGEX) ?? []
+  WORKSPACE_PATH_REGEX.lastIndex = 0
+  return Array.from(new Set(matches.map((match) => normalizePath(match)).filter(Boolean)))
+}
+
+function classifyPathKind(path: string): PathKind {
+  const normalized = normalizePath(path).toLowerCase()
+  const ext = normalized.includes(".") ? normalized.split(".").pop() ?? "" : ""
+
+  if (IMAGE_EXTENSIONS.has(ext)) return "image"
+  if (AUDIO_EXTENSIONS.has(ext)) return "audio"
+  if (VIDEO_EXTENSIONS.has(ext)) return "video"
+  if (PDF_EXTENSIONS.has(ext)) return "pdf"
+  if (TEXT_EXTENSIONS.has(ext)) return "text"
+  return "other"
+}
+
+function getPathStemTokens(path: string): string[] {
+  const normalized = normalizePath(path).toLowerCase()
+  const fileName = normalized.split("/").pop() ?? normalized
+  const stem = fileName.replace(/\.[^.]+$/, "")
+
+  return Array.from(
+    new Set(
+      stem
+        .split(/[^a-z0-9]+/)
+        .map((token) => token.trim())
+        .filter((token) => token.length >= 3)
+    )
+  )
+}
+
+function pathsAreRelated(left: string, right: string): boolean {
+  const leftTokens = new Set(getPathStemTokens(left))
+  const rightTokens = getPathStemTokens(right)
+
+  if (leftTokens.size === 0 || rightTokens.length === 0) {
+    return false
+  }
+
+  return rightTokens.some((token) => leftTokens.has(token))
 }
 
 function includesAnyPattern(text: string, patterns: RegExp[]): boolean {
@@ -79,6 +208,59 @@ function shouldRequireBackgroundRemoval(text: string): boolean {
 
 function shouldRequirePhotoEnhancement(text: string): boolean {
   return includesAnyPattern(text, PHOTO_ENHANCE_PATTERNS)
+}
+
+function shouldRequireAudioVideoProcessing(text: string): boolean {
+  if (includesAnyPattern(text, AUDIO_VIDEO_OPERATION_PATTERNS)) {
+    return true
+  }
+
+  return extractWorkspacePathMatches(text).some((path) => {
+    const kind = classifyPathKind(path)
+    return kind === "audio" || kind === "video"
+  })
+}
+
+function inferTargetKindsFromPrompt(prompt: string): Set<PathKind> {
+  const kinds = new Set<PathKind>()
+
+  for (const path of extractWorkspacePathMatches(prompt)) {
+    kinds.add(classifyPathKind(path))
+  }
+
+  if (shouldRequireBackgroundRemoval(prompt) || shouldRequirePhotoEnhancement(prompt)) {
+    kinds.add("image")
+  }
+
+  if (shouldRequireAudioVideoProcessing(prompt)) {
+    kinds.add("audio")
+    kinds.add("video")
+  }
+
+  return kinds
+}
+
+function summarizeDelegationErrorMessage(message: string): string {
+  const normalized = message.replace(/\s+/g, " ").trim()
+  if (!normalized) {
+    return "tool or validation error"
+  }
+
+  if (/tool input validation failed/i.test(normalized)) {
+    return "tool input validation error"
+  }
+
+  if (/file not found/i.test(normalized)) {
+    return "file not found"
+  }
+
+  if (/timed out|timeout/i.test(normalized)) {
+    return "timeout"
+  }
+
+  return normalized.length > 180
+    ? `${normalized.slice(0, 177).trim()}...`
+    : normalized
 }
 
 function pruneExpiredRuns(now: number) {
@@ -118,13 +300,16 @@ function getOrCreateRunState(runId: string): RunOrchestrationState {
     updatedAt: Date.now(),
     recentOutputPaths: [],
     recentFinalOutputPaths: [],
+    recentSuccessfulDelegations: [],
     requiredIntents: {
       backgroundRemoval: false,
       photoEnhancement: false,
+      audioVideoProcessing: false,
     },
     completedIntents: {
       backgroundRemoval: false,
       photoEnhancement: false,
+      audioVideoProcessing: false,
     },
   }
 
@@ -174,21 +359,130 @@ function getCombinedTextFromMessages(messages: unknown[]): string {
   return chunks.join("\n")
 }
 
-function collectPathsFromObject(value: unknown, out: Set<string>) {
+function inferDelegationIntentsFromPrompt(prompt: string): DelegationIntent[] {
+  const intents: DelegationIntent[] = []
+
+  if (shouldRequireBackgroundRemoval(prompt)) {
+    intents.push("backgroundRemoval")
+  }
+
+  if (shouldRequirePhotoEnhancement(prompt)) {
+    intents.push("photoEnhancement")
+  }
+
+  if (shouldRequireAudioVideoProcessing(prompt)) {
+    intents.push("audioVideoProcessing")
+  }
+
+  return intents
+}
+
+function buildDelegationFingerprint(params: {
+  primitiveId: string
+  prompt: string
+  outputPaths?: string[]
+}): DelegationFingerprint | null {
+  const normalizedPrompt = normalizeText(normalizePromptForMatching(params.prompt))
+  const promptPaths = extractWorkspacePathMatches(normalizedPrompt)
+  const outputPaths = (params.outputPaths ?? []).map(normalizePath).filter(Boolean)
+  const paths = Array.from(new Set([...promptPaths, ...outputPaths])).sort()
+  const intents = Array.from(new Set(inferDelegationIntentsFromPrompt(normalizedPrompt))).sort()
+
+  if (paths.length === 0 || intents.length === 0) {
+    return null
+  }
+
+  return {
+    primitiveId: params.primitiveId,
+    intents,
+    paths,
+  }
+}
+
+function sameFingerprint(
+  left: DelegationFingerprint,
+  right: DelegationFingerprint
+): boolean {
+  return (
+    left.primitiveId === right.primitiveId &&
+    left.intents.length === right.intents.length &&
+    left.intents.every((intent, index) => intent === right.intents[index]) &&
+    left.paths.length === right.paths.length &&
+    left.paths.every((path, index) => path === right.paths[index])
+  )
+}
+
+function registerSuccessfulDelegation(params: {
+  runId: string
+  primitiveId: string
+  prompt: string
+  outputPaths: string[]
+}) {
+  const fingerprint = buildDelegationFingerprint(params)
+  if (!fingerprint) {
+    return
+  }
+
+  const state = getOrCreateRunState(params.runId)
+  const withoutDuplicate = state.recentSuccessfulDelegations.filter(
+    (existing) => !sameFingerprint(existing, fingerprint)
+  )
+
+  state.recentSuccessfulDelegations = [...withoutDuplicate, fingerprint].slice(
+    -MAX_SUCCESSFUL_DELEGATIONS
+  )
+}
+
+function findRepeatedSuccessfulDelegation(params: {
+  runId: string
+  primitiveId: string
+  prompt: string
+}): DelegationFingerprint | null {
+  const state = runState.get(params.runId)
+  if (!state || state.recentSuccessfulDelegations.length === 0) {
+    return null
+  }
+
+  const fingerprint = buildDelegationFingerprint(params)
+  if (!fingerprint) {
+    return null
+  }
+
+  return (
+    state.recentSuccessfulDelegations.find((existing) =>
+      sameFingerprint(existing, fingerprint)
+    ) ?? null
+  )
+}
+
+function collectPathsFromObject(
+  value: unknown,
+  out: Set<string>,
+  keyHint?: string
+) {
   if (!value) return
 
   if (typeof value === "string") {
-    const candidate = normalizePath(value)
-    if (WORKSPACE_PATH_REGEX.test(candidate)) {
-      out.add(candidate)
+    const matches = extractWorkspacePathMatches(value)
+    const isPathBearingField = keyHint ? OUTPUT_PATH_KEYS.has(keyHint) : false
+
+    if (isPathBearingField) {
+      for (const match of matches) {
+        out.add(match)
+      }
+      return
     }
-    WORKSPACE_PATH_REGEX.lastIndex = 0
+
+    const normalized = normalizePath(value)
+    if (matches.length === 1 && matches[0] === normalized && !/[\r\n,]/.test(value)) {
+      out.add(normalized)
+    }
     return
   }
 
   if (Array.isArray(value)) {
     for (const item of value) {
-      collectPathsFromObject(item, out)
+      collectPathsFromObject(item, out, keyHint)
     }
     return
   }
@@ -200,17 +494,11 @@ function collectPathsFromObject(value: unknown, out: Set<string>) {
   const record = value as Record<string, unknown>
   for (const [key, child] of Object.entries(record)) {
     const lowered = key.toLowerCase()
-    if (
-      lowered === "output" ||
-      lowered === "outputpath" ||
-      lowered === "path" ||
-      lowered === "file"
-    ) {
-      collectPathsFromObject(child, out)
-      continue
-    }
-
-    collectPathsFromObject(child, out)
+    collectPathsFromObject(
+      child,
+      out,
+      OUTPUT_PATH_KEYS.has(lowered) ? lowered : undefined
+    )
   }
 }
 
@@ -254,11 +542,14 @@ export function registerIntentSignalsFromMessages(
   state.requiredIntents.photoEnhancement =
     state.requiredIntents.photoEnhancement ||
     shouldRequirePhotoEnhancement(text)
+  state.requiredIntents.audioVideoProcessing =
+    state.requiredIntents.audioVideoProcessing ||
+    shouldRequireAudioVideoProcessing(text)
 }
 
 export function registerIntentSignalsFromPrompt(runId: string, prompt: string) {
   const state = getOrCreateRunState(runId)
-  const text = normalizeText(prompt)
+  const text = normalizeText(normalizePromptForMatching(prompt))
   if (!text) return
 
   state.requiredIntents.backgroundRemoval =
@@ -267,6 +558,9 @@ export function registerIntentSignalsFromPrompt(runId: string, prompt: string) {
   state.requiredIntents.photoEnhancement =
     state.requiredIntents.photoEnhancement ||
     shouldRequirePhotoEnhancement(text)
+  state.requiredIntents.audioVideoProcessing =
+    state.requiredIntents.audioVideoProcessing ||
+    shouldRequireAudioVideoProcessing(text)
 }
 
 export function validateDelegationOrder(params: {
@@ -276,7 +570,9 @@ export function validateDelegationOrder(params: {
 }): { proceed: boolean; rejectionReason?: string } {
   const { runId, primitiveId, prompt } = params
   const state = getOrCreateRunState(runId)
-  const normalizedPrompt = normalizeText(prompt)
+  const normalizedPrompt = normalizeText(normalizePromptForMatching(prompt))
+  const promptPaths = extractWorkspacePathMatches(normalizedPrompt)
+  const promptKinds = new Set(promptPaths.map(classifyPathKind))
 
   if (
     primitiveId !== "production-agent" &&
@@ -286,6 +582,17 @@ export function validateDelegationOrder(params: {
       proceed: false,
       rejectionReason:
         "Background removal capability belongs to production-agent. Delegate this step to production-agent.",
+    }
+  }
+
+  if (
+    primitiveId !== "audio-video-agent" &&
+    shouldRequireAudioVideoProcessing(normalizedPrompt)
+  ) {
+    return {
+      proceed: false,
+      rejectionReason:
+        "Audio/video processing capability belongs to audio-video-agent. Delegate silence removal, normalization, transcription, and highlight extraction to audio-video-agent.",
     }
   }
 
@@ -302,6 +609,17 @@ export function validateDelegationOrder(params: {
 
   if (
     primitiveId === "photos-agent" &&
+    Array.from(promptKinds).some((kind) => kind === "audio" || kind === "video" || kind === "pdf")
+  ) {
+    return {
+      proceed: false,
+      rejectionReason:
+        "photos-agent only handles image files. This prompt references non-image media and must be delegated to the appropriate specialist.",
+    }
+  }
+
+  if (
+    primitiveId === "photos-agent" &&
     state.requiredIntents.backgroundRemoval &&
     !state.completedIntents.backgroundRemoval &&
     shouldRequireBackgroundRemoval(normalizedPrompt)
@@ -310,6 +628,21 @@ export function validateDelegationOrder(params: {
       proceed: false,
       rejectionReason:
         "This delegation still includes background removal, which must be executed by production-agent.",
+    }
+  }
+
+  const repeatedDelegation = findRepeatedSuccessfulDelegation({
+    runId,
+    primitiveId,
+    prompt,
+  })
+
+  if (repeatedDelegation) {
+    return {
+      proceed: false,
+      rejectionReason:
+        `This exact ${primitiveId} delegation was already completed for ` +
+        `${repeatedDelegation.paths.join(", ")}. Do not repeat completed intents in the same run.`,
     }
   }
 
@@ -354,6 +687,24 @@ export function registerDelegationIntentProgress(params: {
   ) {
     state.completedIntents.photoEnhancement = true
   }
+
+  if (
+    primitiveId === "audio-video-agent" &&
+    (shouldRequireAudioVideoProcessing(combinedText) ||
+      outputPaths.some((path) => {
+        const kind = classifyPathKind(path)
+        return kind === "audio" || kind === "video" || kind === "text"
+      }))
+  ) {
+    state.completedIntents.audioVideoProcessing = true
+  }
+
+  registerSuccessfulDelegation({
+    runId,
+    primitiveId,
+    prompt,
+    outputPaths,
+  })
 }
 
 function getPendingRequiredIntents(runId: string): string[] {
@@ -375,7 +726,44 @@ function getPendingRequiredIntents(runId: string): string[] {
     pending.push("photo enhancement (color/contrast/sharpness)")
   }
 
+  if (
+    state.requiredIntents.audioVideoProcessing &&
+    !state.completedIntents.audioVideoProcessing
+  ) {
+    pending.push("audio/video processing")
+  }
+
   return pending
+}
+
+function getCompletedRequiredIntents(runId: string): string[] {
+  const state = runState.get(runId)
+  if (!state) return []
+
+  const completed: string[] = []
+
+  if (
+    state.requiredIntents.backgroundRemoval &&
+    state.completedIntents.backgroundRemoval
+  ) {
+    completed.push("background removal")
+  }
+
+  if (
+    state.requiredIntents.photoEnhancement &&
+    state.completedIntents.photoEnhancement
+  ) {
+    completed.push("photo enhancement")
+  }
+
+  if (
+    state.requiredIntents.audioVideoProcessing &&
+    state.completedIntents.audioVideoProcessing
+  ) {
+    completed.push("audio/video processing")
+  }
+
+  return completed
 }
 
 export function buildPendingIntentFeedback(runId: string): string | null {
@@ -384,7 +772,15 @@ export function buildPendingIntentFeedback(runId: string): string | null {
     return null
   }
 
-  return `Task is not complete yet. Pending required intents: ${pending.join(", ")}. Continue delegating until all are completed before responding with a final completion message.`
+  const completed = getCompletedRequiredIntents(runId)
+  const completedHint =
+    completed.length > 0
+      ? ` Completed intents for this run: ${completed.join(
+          ", "
+        )}. Do NOT repeat those completed intents.`
+      : ""
+
+  return `Task is not complete yet. Pending required intents: ${pending.join(", ")}.${completedHint} Continue delegating only the remaining pending intents before responding with a final completion message.`
 }
 
 export function registerDelegationOutputs(
@@ -418,13 +814,50 @@ export function registerDelegationOutputs(
   pruneOverflow()
 }
 
-export function buildSequentialInputHint(runId: string): string | null {
+export function buildSequentialInputHint(
+  runId: string,
+  prompt: string
+): string | null {
   const state = runState.get(runId)
   if (!state || !state.recentOutputPaths.length) {
     return null
   }
 
-  const recent = state.recentOutputPaths.slice(-4)
+  const normalizedPrompt = normalizePromptForMatching(prompt)
+  const promptPaths = extractWorkspacePathMatches(normalizedPrompt)
+  const promptKinds = inferTargetKindsFromPrompt(normalizedPrompt)
+
+  let recent = state.recentOutputPaths
+
+  if (promptPaths.length > 0) {
+    const related = recent.filter((outputPath) =>
+      promptPaths.some(
+        (promptPath) =>
+          normalizePath(outputPath) === normalizePath(promptPath) ||
+          pathsAreRelated(outputPath, promptPath)
+      )
+    )
+
+    if (related.length > 0) {
+      recent = related
+    }
+  }
+
+  if (promptKinds.size > 0) {
+    const sameKind = recent.filter((outputPath) =>
+      promptKinds.has(classifyPathKind(outputPath))
+    )
+
+    if (sameKind.length > 0) {
+      recent = sameKind
+    }
+  }
+
+  recent = recent.slice(-4)
+  if (recent.length === 0) {
+    return null
+  }
+
   return `Upstream generated file paths for this same run: ${recent.join(", ")}. If the user request is sequential (transform mode), prefer these generated paths as inputs for the next step instead of the original files.`
 }
 
@@ -444,19 +877,10 @@ export function extractWorkspacePathsFromDelegationResult(
   const found = new Set<string>()
   collectPathsFromObject(result, found)
 
-  if (found.size === 0) {
-    const serialized = JSON.stringify(result ?? "")
-    const matches = serialized.match(WORKSPACE_PATH_REGEX) ?? []
-    for (const match of matches) {
-      const normalized = normalizePath(match)
-      if (normalized) {
-        found.add(normalized)
-      }
-    }
-  }
-
   return Array.from(found).slice(0, max)
 }
+
+export { summarizeDelegationErrorMessage }
 
 export const coordinatorOrchestrationInstructions = `
 ## Orchestration protocol (all domains)

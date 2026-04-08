@@ -33,6 +33,10 @@ import {
 import { ChatDock } from "@/components/workspace/chat-dock"
 import { BugReportButton } from "@/components/bug-report/bug-report-button"
 import { stripEphemeralContext } from "@/lib/chat-ephemeral-context"
+import {
+  filterVisibleAssistantParts,
+  stripInternalCoordinatorFeedback,
+} from "@/lib/internal-chat-feedback"
 import type {
   ChatRecord,
   Project,
@@ -320,9 +324,6 @@ export default function ProjectPage() {
   const [activeChat, setActiveChat] = useState<ChatRecord | null>(null)
   const [input, setInput] = useState("")
   const [chatsLoaded, setChatsLoaded] = useState(false)
-  const [messageCache, setMessageCache] = useState<Record<string, UIMessage[]>>(
-    {}
-  )
   const [requireApproval, setRequireApproval] = useState(false)
   const [approvalDialogOpen, setApprovalDialogOpen] = useState(false)
   const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>(
@@ -438,14 +439,28 @@ export default function ProjectPage() {
     onToolCall: async ({ toolCall }) => {
       const toolName = toolCall.toolName
       const toolCallId = toolCall.toolCallId
+      const activeChatId = activeChat?.id
 
-      if (!toolName || !toolCallId || !activeChat?.id) {
+      if (!toolName || !toolCallId || !activeChatId) {
         return
       }
 
-      await refreshApprovals(activeChat.id)
+      void refreshApprovals(activeChatId)
     },
   })
+
+  const cacheMessages = useCallback((chatId: string, nextMessages: UIMessage[]) => {
+    messageCacheRef.current = {
+      ...messageCacheRef.current,
+      [chatId]: nextMessages,
+    }
+  }, [])
+
+  const clearCachedMessages = useCallback((chatId: string) => {
+    const next = { ...messageCacheRef.current }
+    delete next[chatId]
+    messageCacheRef.current = next
+  }, [])
 
   // Flush a pending message that was queued while a new chat was being created.
   // At this point chatTransport has re-memoized with the correct chatId.
@@ -498,13 +513,10 @@ export default function ProjectPage() {
     await response.text().catch(() => "")
 
     if (activeChat) {
-      const loaded = await loadChatMessages(activeChat)
+      const loaded = await loadChatMessages(activeChat.id)
       if (loaded.ok) {
         setMessages(loaded.messages)
-        setMessageCache((prev) => ({
-          ...prev,
-          [activeChat.id]: loaded.messages,
-        }))
+        cacheMessages(activeChat.id, loaded.messages)
       }
     }
 
@@ -794,10 +806,6 @@ export default function ProjectPage() {
       maxOffset: 24,
     })
   }, [columnCount, visibleWorkspaceItems])
-
-  useEffect(() => {
-    messageCacheRef.current = messageCache
-  }, [messageCache])
 
   useEffect(() => {
     setSelectedFilePaths((prev) => prev.filter((path) => filesByPath.has(path)))
@@ -1146,10 +1154,10 @@ export default function ProjectPage() {
   )
 
   const loadChatMessages = useCallback(
-    async (chat: ChatRecord): Promise<LoadedChatMessages> => {
+    async (chatId: string): Promise<LoadedChatMessages> => {
       try {
         const res = await fetch(
-          `/api/projects/${projectId}/chats/${chat.id}/messages`
+          `/api/projects/${projectId}/chats/${chatId}/messages`
         )
         if (!res.ok) return { ok: false, messages: [] }
 
@@ -1157,21 +1165,31 @@ export default function ProjectPage() {
         const stored = Array.isArray(data.messages) ? data.messages : []
 
         const uiMessages: UIMessage[] = stored.map((message) => {
+          const visibleParts = Array.isArray(message.parts)
+            ? filterVisibleAssistantParts(message.parts, message.role)
+            : []
+          const visibleNestedParts = Array.isArray(message.content?.parts)
+            ? filterVisibleAssistantParts(message.content.parts, message.role)
+            : []
+          const visibleLegacyParts = Array.isArray(message.content?.content)
+            ? filterVisibleAssistantParts(message.content.content, message.role)
+            : []
+
           const textFromRootParts =
-            message.parts
-              ?.filter((part) => part.type === "text" && part.text)
+            visibleParts
+              .filter((part) => part.type === "text" && part.text)
               .map((part) => part.text)
               .join("\n") || ""
 
           const textFromParts =
-            message.content?.parts
-              ?.filter((part) => part.type === "text" && part.text)
+            visibleNestedParts
+              .filter((part) => part.type === "text" && part.text)
               .map((part) => part.text)
               .join("\n") || ""
 
           const textFromLegacyContent =
-            message.content?.content
-              ?.filter((part) => part.type === "text" && part.text)
+            visibleLegacyParts
+              .filter((part) => part.type === "text" && part.text)
               .map((part) => part.text)
               .join("\n") || ""
 
@@ -1180,10 +1198,16 @@ export default function ProjectPage() {
           const text =
             message.role === "user"
               ? stripEphemeralContext(rawText)
-              : rawText
+              : stripInternalCoordinatorFeedback(rawText)
 
-          const normalizedParts = Array.isArray(message.parts)
-            ? message.parts.map((part) => {
+          const baseParts =
+            visibleParts.length > 0
+              ? visibleParts
+              : visibleNestedParts.length > 0
+                ? visibleNestedParts
+                : visibleLegacyParts
+
+          const normalizedParts = baseParts.map((part) => {
                 if (
                   message.role === "user" &&
                   part.type === "text" &&
@@ -1196,7 +1220,6 @@ export default function ProjectPage() {
                 }
                 return part
               })
-            : []
 
           return {
             id: message.id,
@@ -1386,34 +1409,32 @@ export default function ProjectPage() {
 
   useEffect(() => {
     const requestId = ++loadMessagesRequestRef.current
+    const activeChatId = activeChat?.id ?? null
 
     async function hydrateActiveChat() {
-      if (!activeChat) {
+      if (!activeChatId) {
         setMessages([])
         return
       }
 
-      const cached = messageCacheRef.current[activeChat.id]
+      const cached = messageCacheRef.current[activeChatId]
       if (cached) {
         setMessages(cached)
       } else {
         setMessages([])
       }
 
-      const loaded = await loadChatMessages(activeChat)
+      const loaded = await loadChatMessages(activeChatId)
 
       if (requestId !== loadMessagesRequestRef.current) return
       if (!loaded.ok) return
 
       setMessages(loaded.messages)
-      setMessageCache((prev) => ({
-        ...prev,
-        [activeChat.id]: loaded.messages,
-      }))
+      cacheMessages(activeChatId, loaded.messages)
     }
 
     void hydrateActiveChat()
-  }, [activeChat, loadChatMessages, setMessages])
+  }, [activeChat?.id, cacheMessages, loadChatMessages, setMessages])
 
   useEffect(() => {
     if (!activeChat) {
@@ -1425,27 +1446,10 @@ export default function ProjectPage() {
   }, [activeChat])
 
   useEffect(() => {
-    if (!activeChat) return
-
-    const activeChatId = activeChat.id
-
-    setMessageCache((prev) => {
-      const previous = prev[activeChatId]
-
-      if (
-        previous &&
-        previous.length === messages.length &&
-        previous.every((message, index) => message.id === messages[index]?.id)
-      ) {
-        return prev
-      }
-
-      return {
-        ...prev,
-        [activeChatId]: messages,
-      }
-    })
-  }, [activeChat, messages])
+    const activeChatId = activeChat?.id
+    if (!activeChatId) return
+    cacheMessages(activeChatId, messages)
+  }, [activeChat?.id, cacheMessages, messages])
 
   async function renameChat(chatId: string, title: string) {
     const nextTitle = title.trim()
@@ -1481,7 +1485,7 @@ export default function ProjectPage() {
     setChatList((prev) => [chat, ...prev])
     setActiveChat(chat)
     setMessages([])
-    setMessageCache((prev) => ({ ...prev, [chat.id]: [] }))
+    cacheMessages(chat.id, [])
     setInput("")
     setChatExpanded(true)
   }
@@ -1494,11 +1498,7 @@ export default function ProjectPage() {
     })
 
     setChatList((prev) => prev.filter((chat) => chat.id !== chatId))
-    setMessageCache((prev) => {
-      const next = { ...prev }
-      delete next[chatId]
-      return next
-    })
+    clearCachedMessages(chatId)
 
     if (activeChat?.id === chatId) {
       setActiveChat(null)
@@ -1573,7 +1573,7 @@ export default function ProjectPage() {
         }
 
         setMessages([])
-        setMessageCache((prev) => ({ ...prev, [chat.id]: [] }))
+        cacheMessages(chat.id, [])
         setChatExpanded(true)
         setActiveChat(chat) // triggers re-render → chatTransport updates → useEffect fires pending send
       } catch {

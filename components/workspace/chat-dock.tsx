@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
+import { stripInternalCoordinatorFeedback } from "@/lib/internal-chat-feedback"
 import { AgentStatusIndicator } from "@/components/ui/agent-status-indicator"
 import { ChatMarkdown } from "@/components/ui/chat-markdown"
 import { formatToolName, getFileTypeLabel } from "@/lib/format-utils"
@@ -24,7 +25,6 @@ import {
   X,
 } from "lucide-react"
 import type {
-  AgentStatus,
   ChatRecord,
   PendingApproval,
   ProjectFileWithUrls,
@@ -63,6 +63,60 @@ function isToolPart(part: UIMessage["parts"][number]): boolean {
   return part.type.startsWith("tool-") || part.type === "dynamic-tool"
 }
 
+function getToolPartDescriptor(
+  part: UIMessage["parts"][number],
+  index: number
+): {
+  key: string
+  toolName: string
+  isDone: boolean
+} {
+  if (
+    part.type === "tool-invocation" &&
+    "toolInvocation" in part &&
+    part.toolInvocation &&
+    typeof part.toolInvocation === "object"
+  ) {
+    const invocation = part.toolInvocation as {
+      toolCallId?: unknown
+      toolName?: unknown
+      state?: unknown
+    }
+    const toolCallId =
+      typeof invocation.toolCallId === "string" && invocation.toolCallId
+        ? invocation.toolCallId
+        : `tool-invocation-${index}`
+    const toolName =
+      typeof invocation.toolName === "string" && invocation.toolName
+        ? invocation.toolName
+        : "tool"
+    const state =
+      typeof invocation.state === "string" ? invocation.state : "call"
+
+    return {
+      key: `${toolCallId}-${index}`,
+      toolName,
+      isDone: state === "result",
+    }
+  }
+
+  const toolName =
+    "toolName" in part && typeof part.toolName === "string"
+      ? part.toolName
+      : part.type.replace(/^tool-/, "")
+  const toolCallId =
+    "toolCallId" in part && typeof part.toolCallId === "string"
+      ? part.toolCallId
+      : `${part.type}-${toolName}-${index}`
+  const state = "state" in part ? (part.state as string) : "unknown"
+
+  return {
+    key: toolCallId,
+    toolName,
+    isDone: state === "result" || state === "output-available",
+  }
+}
+
 // ── Collapsed dock height (px) ─────────────────────────────────────────────
 const DOCK_COLLAPSED_HEIGHT = 56
 
@@ -80,8 +134,30 @@ const MessageBubble = memo(function MessageBubble({
   status,
 }: MessageBubbleProps) {
   const toolParts = message.parts.filter((part) => isToolPart(part))
-  const textParts = message.parts.filter((part) => part.type === "text")
   const isUser = message.role === "user"
+  const textParts = message.parts
+    .filter((part) => part.type === "text")
+    .flatMap((part) => {
+      if (isUser || typeof part.text !== "string") {
+        return [part]
+      }
+
+      const cleaned = stripInternalCoordinatorFeedback(part.text)
+      if (!cleaned) {
+        return []
+      }
+
+      if (cleaned === part.text.trim()) {
+        return [part]
+      }
+
+      return [
+        {
+          ...part,
+          text: cleaned,
+        },
+      ]
+    })
 
   const showIndicator =
     !isUser &&
@@ -114,19 +190,12 @@ const MessageBubble = memo(function MessageBubble({
             : "border-white/10 bg-[#14191d]/86 text-[#d5e2e7]"
         )}
       >
-        {toolParts.map((part) => {
-          const toolName =
-            "toolName" in part
-              ? (part.toolName as string)
-              : part.type.replace(/^tool-/, "")
-          const toolCallId =
-            "toolCallId" in part ? (part.toolCallId as string) : part.type
-          const state = "state" in part ? (part.state as string) : "unknown"
-          const isDone = state === "result" || state === "output-available"
+        {toolParts.map((part, index) => {
+          const { key, toolName, isDone } = getToolPartDescriptor(part, index)
 
           return (
             <div
-              key={toolCallId}
+              key={key}
               className="mb-2 flex items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-2.5 py-1.5 text-[11px] text-[#95a7ae]"
             >
               {isDone ? (

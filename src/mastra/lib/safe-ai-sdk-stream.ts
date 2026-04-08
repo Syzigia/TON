@@ -9,6 +9,10 @@ type StreamSanitizerContext = {
 }
 
 type RecordLike = Record<string, unknown>
+type SanitizerState = {
+  seenTextIds: Set<string>
+  seenToolCallIds: Set<string>
+}
 
 function isRecord(value: unknown): value is RecordLike {
   return !!value && typeof value === "object" && !Array.isArray(value)
@@ -63,6 +67,18 @@ function logMalformedChunk(
     path,
     reason,
     chunk: summarizeMalformedChunk(value),
+  })
+}
+
+function logInjectedChunk(
+  context: StreamSanitizerContext,
+  reason: string,
+  chunk: RecordLike
+) {
+  console.warn("[stream] injecting synthetic chunk before AI SDK transform", {
+    ...context,
+    reason,
+    chunk: summarizeMalformedChunk(chunk),
   })
 }
 
@@ -202,6 +218,150 @@ function sanitizeNode(
   return changed ? nextValue : sanitizedKnown
 }
 
+function readPayloadRecord(value: RecordLike): RecordLike | null {
+  return isRecord(value.payload) ? value.payload : null
+}
+
+function getChunkType(value: unknown): string | null {
+  return isRecord(value) && typeof value.type === "string" ? value.type : null
+}
+
+function getTextChunkId(value: RecordLike): string | null {
+  const payload = readPayloadRecord(value)
+
+  if (payload && typeof payload.id === "string" && payload.id) {
+    return payload.id
+  }
+
+  if (typeof value.id === "string" && value.id) {
+    return value.id
+  }
+
+  if (typeof value.runId === "string" && value.runId) {
+    return value.runId
+  }
+
+  return null
+}
+
+function getToolCallId(value: RecordLike): string | null {
+  const payload = readPayloadRecord(value)
+
+  if (payload && typeof payload.toolCallId === "string" && payload.toolCallId) {
+    return payload.toolCallId
+  }
+
+  if (typeof value.toolCallId === "string" && value.toolCallId) {
+    return value.toolCallId
+  }
+
+  return null
+}
+
+function makeSyntheticTextStart(id: string): RecordLike {
+  return {
+    type: "text-start",
+    payload: { id },
+  }
+}
+
+function makeSyntheticToolCall(value: RecordLike, toolCallId: string): RecordLike {
+  const payload = readPayloadRecord(value)
+  const rawArgs = payload?.args
+  const args = isRecord(rawArgs)
+    ? rawArgs
+    : rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)
+      ? (rawArgs as RecordLike)
+      : {}
+
+  return {
+    type: "tool-call",
+    payload: {
+      toolCallId,
+      toolName:
+        (payload && typeof payload.toolName === "string" && payload.toolName) ||
+        (typeof value.toolName === "string" && value.toolName) ||
+        "unknown-tool",
+      args,
+      ...(payload && "providerExecuted" in payload
+        ? { providerExecuted: payload.providerExecuted }
+        : {}),
+      ...(payload && "providerMetadata" in payload
+        ? { providerMetadata: payload.providerMetadata }
+        : {}),
+      ...(payload && "dynamic" in payload ? { dynamic: payload.dynamic } : {}),
+    },
+  }
+}
+
+function ensureChunkSequence(
+  value: unknown,
+  context: StreamSanitizerContext,
+  state: SanitizerState
+): RecordLike[] {
+  if (!isRecord(value)) {
+    return []
+  }
+
+  const type = getChunkType(value)
+  if (!type) {
+    return [value]
+  }
+
+  const chunks: RecordLike[] = []
+
+  switch (type) {
+    case "text-start": {
+      const id = getTextChunkId(value)
+      if (id) {
+        state.seenTextIds.add(id)
+      }
+      chunks.push(value)
+      break
+    }
+    case "text-delta":
+    case "text-end":
+    case "routing-agent-text-delta": {
+      const id = getTextChunkId(value)
+      if (id && !state.seenTextIds.has(id)) {
+        const synthetic = makeSyntheticTextStart(id)
+        state.seenTextIds.add(id)
+        logInjectedChunk(context, `missing text-start before ${type}`, synthetic)
+        chunks.push(synthetic)
+      }
+      chunks.push(value)
+      break
+    }
+    case "tool-call":
+    case "tool-call-input-streaming-start": {
+      const toolCallId = getToolCallId(value)
+      if (toolCallId) {
+        state.seenToolCallIds.add(toolCallId)
+      }
+      chunks.push(value)
+      break
+    }
+    case "tool-result":
+    case "tool-error":
+    case "tool-call-delta":
+    case "tool-call-input-streaming-end": {
+      const toolCallId = getToolCallId(value)
+      if (toolCallId && !state.seenToolCallIds.has(toolCallId)) {
+        const synthetic = makeSyntheticToolCall(value, toolCallId)
+        state.seenToolCallIds.add(toolCallId)
+        logInjectedChunk(context, `missing tool-call before ${type}`, synthetic)
+        chunks.push(synthetic)
+      }
+      chunks.push(value)
+      break
+    }
+    default:
+      chunks.push(value)
+  }
+
+  return chunks
+}
+
 function cloneStreamWithFullStream(
   stream: StreamLike,
   fullStream: ReadableStream<unknown>
@@ -230,12 +390,25 @@ export function sanitizeStreamForAISdk(
     return stream
   }
 
+  const state: SanitizerState = {
+    seenTextIds: new Set<string>(),
+    seenToolCallIds: new Set<string>(),
+  }
+
   const sanitizedStream = source.pipeThrough(
     new TransformStream<unknown, unknown>({
       transform(chunk, controller) {
         const sanitized = sanitizeNode(chunk, context, "chunk")
-        if (sanitized !== undefined) {
-          controller.enqueue(sanitized)
+        if (sanitized === undefined) {
+          return
+        }
+
+        for (const sequencedChunk of ensureChunkSequence(
+          sanitized,
+          context,
+          state
+        )) {
+          controller.enqueue(sequencedChunk)
         }
       },
     })

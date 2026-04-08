@@ -377,6 +377,7 @@ export async function POST(req: Request) {
       return "The resumed agent stream failed. Please retry."
     },
     execute: async ({ writer }) => {
+      let streamBridgeFailed = false
       try {
         while (true) {
           const { done, value } = await reader.read()
@@ -447,7 +448,69 @@ export async function POST(req: Request) {
             })
           }
         }
+      } catch (error) {
+        streamBridgeFailed = true
+        const message = error instanceof Error ? error.message : String(error)
+
+        console.error(`[${resolved.agentId}] approval:stream:bridge_error`, {
+          chatId,
+          runId: resolved.runId,
+          toolCallId: effectiveToolCallId,
+          error: message,
+        })
+
+        try {
+          const bridgeErrorId = `approve-bridge-error-${resolved.runId}`
+          await writer.write({
+            type: "text-start",
+            id: bridgeErrorId,
+          } as Parameters<typeof writer.write>[0])
+          await writer.write({
+            type: "text-delta",
+            id: bridgeErrorId,
+            delta:
+              "The resumed live stream disconnected before the UI finished rendering. Reload the chat if the final response is missing.",
+          } as Parameters<typeof writer.write>[0])
+          await writer.write({
+            type: "text-end",
+            id: bridgeErrorId,
+          } as Parameters<typeof writer.write>[0])
+        } catch (writerError) {
+          console.warn("[chat/approve] failed to write bridge error message", {
+            chatId,
+            runId: resolved.runId,
+            writerError,
+          })
+        }
       } finally {
+        if (streamBridgeFailed && executionState) {
+          try {
+            executionState = await finalizeChatExecutionState({
+              state: executionState,
+              chatId,
+              projectId: project.id,
+              executionMode:
+                executionState.lastMode === "variants" ||
+                executionState.lastMode === "analysis" ||
+                executionState.lastMode === "research"
+                  ? executionState.lastMode
+                  : "transform",
+              finalPaths: completedFinalPaths,
+              lastAgentId: resolved.agentId,
+              lastToolIds: [...usedToolIds],
+            })
+          } catch (error) {
+            console.warn(
+              "[chat/approve] failed to finalize execution state after bridge error",
+              {
+                chatId,
+                runId: resolved.runId,
+                error,
+              }
+            )
+          }
+        }
+
         activeStreams.delete(chatId)
       }
     },

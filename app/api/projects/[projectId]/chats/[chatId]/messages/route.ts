@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { LibSQLStore } from "@mastra/libsql"
 
 import { getUserId } from "@/lib/auth"
+import { filterVisibleAssistantParts } from "@/lib/internal-chat-feedback"
 import { getChat, getProject } from "@/src/mastra/db"
 import { sharedStore } from "@/src/mastra/memory"
 
@@ -53,7 +54,12 @@ export async function GET(
       orderBy: { field: "createdAt", direction: "ASC" },
     })
 
-    const normalizedMessages = result.messages.map((message) => {
+    const normalizedMessages = result.messages
+      .map((message) => {
+      const metadata =
+        message && typeof message === "object" && !Array.isArray(message)
+          ? ((message as Record<string, unknown>).metadata ?? undefined)
+          : undefined
       const content = message.content as
         | {
             parts?: unknown[]
@@ -61,16 +67,38 @@ export async function GET(
           }
         | undefined
 
+      const rootParts = Array.isArray(content?.parts) ? content.parts : []
+      const legacyParts = Array.isArray(content?.content) ? content.content : []
+      const visibleRootParts = filterVisibleAssistantParts(
+        rootParts as Array<{ type?: unknown; text?: unknown }>,
+        message.role,
+        metadata
+      )
+      const visibleLegacyParts = filterVisibleAssistantParts(
+        legacyParts as Array<{ type?: unknown; text?: unknown }>,
+        message.role,
+        metadata
+      )
+
+      const visibleParts =
+        visibleRootParts.length > 0 ? visibleRootParts : visibleLegacyParts
+
+      if (message.role === "assistant" && visibleParts.length === 0) {
+        return null
+      }
+
       return {
         id: message.id,
         role: message.role,
         createdAt: message.createdAt,
+        parts: visibleParts,
         content: {
-          parts: Array.isArray(content?.parts) ? content.parts : [],
-          content: Array.isArray(content?.content) ? content.content : [],
+          parts: visibleRootParts,
+          content: visibleLegacyParts,
         },
       }
-    })
+      })
+      .filter((message): message is NonNullable<typeof message> => !!message)
 
     return NextResponse.json({ messages: normalizedMessages })
   } catch {

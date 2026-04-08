@@ -37,6 +37,10 @@ export const audioVideoAgent = new Agent({
 - Originals are never deleted unless explicitly requested
 - For requests with 2+ sequential operations over the same audio/video file, prefer audio-pipeline to produce consolidated results
 - Use individual tools when the user explicitly requests alternatives/versions instead of a sequential transform
+- When using audio-pipeline, use the EXACT operation type literals required by the schema:
+  - "remove-silence"
+  - "normalize-audio"
+- Never invent aliases such as "removeSilence", "remove_silence", "normalize", or "silence-removal"
 
 ## Path rules
 - Workspace root: "./"

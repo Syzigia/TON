@@ -772,6 +772,7 @@ export async function POST(req: Request) {
       return "The agent stream failed. Please retry."
     },
     execute: async ({ writer }) => {
+      let streamBridgeFailed = false
       try {
         while (true) {
           const { done, value } = await reader.read()
@@ -835,7 +836,71 @@ export async function POST(req: Request) {
             })
           }
         }
+      } catch (error) {
+        streamBridgeFailed = true
+        const message = error instanceof Error ? error.message : String(error)
+
+        console.error(`[${agentId}] stream:bridge_error`, {
+          chatId,
+          runId,
+          error: message,
+        })
+
+        logError({
+          userId,
+          projectId,
+          chatId,
+          runId,
+          agentName: agentId,
+          errorType: "stream_bridge_error",
+          errorMessage: message,
+          errorStack: error instanceof Error ? error.stack : undefined,
+        })
+
+        try {
+          const bridgeErrorId = `bridge-error-${runId}`
+          await writer.write({
+            type: "text-start",
+            id: bridgeErrorId,
+          } as Parameters<typeof writer.write>[0])
+          await writer.write({
+            type: "text-delta",
+            id: bridgeErrorId,
+            delta:
+              "The live stream disconnected before the UI finished rendering. Reload the chat if the final response is missing.",
+          } as Parameters<typeof writer.write>[0])
+          await writer.write({
+            type: "text-end",
+            id: bridgeErrorId,
+          } as Parameters<typeof writer.write>[0])
+        } catch (writerError) {
+          console.warn("[chat] failed to write bridge error message", {
+            chatId,
+            runId,
+            writerError,
+          })
+        }
       } finally {
+        if (streamBridgeFailed && executionState) {
+          try {
+            executionState = await finalizeChatExecutionState({
+              state: executionState,
+              chatId,
+              projectId,
+              executionMode: resolvedTurnContext.executionMode,
+              finalPaths: completedFinalPaths,
+              lastAgentId: agentId,
+              lastToolIds: [...usedToolIds],
+            })
+          } catch (error) {
+            console.warn("[chat] failed to finalize execution state after bridge error", {
+              chatId,
+              runId,
+              error,
+            })
+          }
+        }
+
         activeStreams.delete(chatId)
       }
     },

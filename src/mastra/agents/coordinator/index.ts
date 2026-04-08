@@ -21,6 +21,7 @@ import {
   registerDelegationIntentProgress,
   registerDelegationOutputs,
   registerIntentSignalsFromPrompt,
+  summarizeDelegationErrorMessage,
   touchRun,
   validateDelegationOrder,
 } from "./orchestration"
@@ -153,7 +154,7 @@ export const coordinatorAgent = new Agent({
         })
 
         if (typeof runId === "string" && runId) {
-          const hint = buildSequentialInputHint(runId)
+          const hint = buildSequentialInputHint(runId, prompt)
           if (hint) {
             return {
               proceed: true,
@@ -182,8 +183,13 @@ export const coordinatorAgent = new Agent({
         })
 
         if (!success) {
+          const errorSummary =
+            error && typeof error.message === "string"
+              ? summarizeDelegationErrorMessage(error.message)
+              : ""
+
           return {
-            feedback: `Delegation to ${primitiveId} failed${error ? `: ${error.message}` : ""}. RECOVERY: Delegate again to ${primitiveId} with instruction "list the workspace to find the correct file path", then retry with the resolved path. Only ask the user if no files are found.`,
+            feedback: `Delegation to ${primitiveId} failed${errorSummary ? `: ${errorSummary}` : ""}. RECOVERY: Delegate again to ${primitiveId} with instruction "list the workspace to find the correct file path", then retry with the resolved path. Only ask the user if no files are found.`,
           }
         }
 
