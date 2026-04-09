@@ -5,7 +5,6 @@ import type { ChangeEvent } from "react"
 import { PhotoStudioNavbar } from "@/components/photo-studio/photo-studio-navbar"
 import { PhotoStudioSidebarRail } from "@/components/photo-studio/photo-studio-sidebar-rail"
 import { PhotoStudioSurface } from "@/components/photo-studio/photo-studio-surface"
-import { PhotoStudioToolbar } from "@/components/photo-studio/photo-studio-toolbar"
 import { PhotoStudioToolPanel } from "@/components/photo-studio/photo-studio-tool-panel"
 import type {
   PhotoStudioAdjustmentStack,
@@ -85,6 +84,8 @@ type PhotoStudioShellProps = {
   lastAttemptedAssetPath: string | null
   onRetrySurface: () => void
   onRetryAsset: () => void
+  isContextToolbarVisible: boolean
+  contextToolbarAnchor: { left: number; top: number } | null
   activeLayer: PhotoStudioLayer | null
   blendModes: PhotoStudioBlendMode[]
   projectPresets: PhotoStudioPreset[]
@@ -124,22 +125,6 @@ type PhotoStudioShellProps = {
   onSendBackward: () => void
   onZoomIn: () => void
   onZoomOut: () => void
-  // Draw
-  isDrawing: boolean
-  brushWidth: number
-  brushColor: string
-  onToggleDrawing: () => void
-  onBrushWidthChange: (width: number) => void
-  onBrushColorChange: (color: string) => void
-  // AI
-  aiPrompt: string
-  isAiGenerating: boolean
-  aiGenerationError: string | null
-  aiGeneratedImageUrl: string | null
-  onAiPromptChange: (prompt: string) => void
-  onAiGenerate: () => void
-  onAddAiGeneratedImage: () => void
-  // Adjustments panel
   isAdjustmentsPanelOpen: boolean
   onOpenAdjustments: () => void
   onCloseAdjustments: () => void
@@ -193,6 +178,8 @@ export function PhotoStudioShell({
   lastAttemptedAssetPath,
   onRetrySurface,
   onRetryAsset,
+  isContextToolbarVisible,
+  contextToolbarAnchor,
   activeLayer,
   blendModes,
   projectPresets,
@@ -215,19 +202,6 @@ export function PhotoStudioShell({
   onSendBackward,
   onZoomIn,
   onZoomOut,
-  isDrawing,
-  brushWidth,
-  brushColor,
-  onToggleDrawing,
-  onBrushWidthChange,
-  onBrushColorChange,
-  aiPrompt,
-  isAiGenerating,
-  aiGenerationError,
-  aiGeneratedImageUrl,
-  onAiPromptChange,
-  onAiGenerate,
-  onAddAiGeneratedImage,
   isAdjustmentsPanelOpen,
   onOpenAdjustments,
   onCloseAdjustments,
@@ -251,33 +225,6 @@ export function PhotoStudioShell({
         />
 
         <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[30px] border border-[var(--ps-border)] bg-[var(--ps-surface)] shadow-[var(--ps-shadow)]">
-          {/* Fixed toolbar */}
-          <PhotoStudioToolbar
-            activeLayer={activeLayer}
-            selectedCount={selectedLayerIds.length}
-            blendModes={blendModes}
-            projectPresets={projectPresets}
-            onDeleteSelection={onDeleteSelection}
-            onDuplicateSelection={onDuplicateSelection}
-            onChangeFill={onChangeFill}
-            onChangeStroke={onChangeStroke}
-            onChangeStrokeWidth={onChangeStrokeWidth}
-            onChangeBlendMode={onChangeBlendMode}
-            onChangeOpacity={onChangeOpacity}
-            onChangeTextStyle={onChangeTextStyle}
-            onChangeImageAdjustments={onChangeImageAdjustments}
-            onChangeImageFilter={onChangeImageFilter}
-            onChangeImageCrop={onChangeImageCrop}
-            onResetImageCrop={onResetImageCrop}
-            onApplyPreset={onApplyPreset}
-            onFlipHorizontal={onFlipHorizontal}
-            onFlipVertical={onFlipVertical}
-            onBringForward={onBringForward}
-            onSendBackward={onSendBackward}
-            onOpenAdjustments={onOpenAdjustments}
-          />
-
-          {/* Main content row */}
           <div className="flex min-h-0 flex-1">
             <PhotoStudioSidebarRail
               activePanel={activePanel}
@@ -316,22 +263,6 @@ export function PhotoStudioShell({
               onReorderLayers={onReorderLayers}
               onDuplicateLayer={onDuplicateLayer}
               onDeleteLayer={onDeleteLayer}
-              // Draw
-              isDrawing={isDrawing}
-              brushWidth={brushWidth}
-              brushColor={brushColor}
-              onToggleDrawing={onToggleDrawing}
-              onBrushWidthChange={onBrushWidthChange}
-              onBrushColorChange={onBrushColorChange}
-              // AI
-              aiPrompt={aiPrompt}
-              isAiGenerating={isAiGenerating}
-              aiGenerationError={aiGenerationError}
-              aiGeneratedImageUrl={aiGeneratedImageUrl}
-              onAiPromptChange={onAiPromptChange}
-              onAiGenerate={onAiGenerate}
-              onAddAiGeneratedImage={onAddAiGeneratedImage}
-              // Image adjustments sub-panel
               isAdjustmentsPanelOpen={isAdjustmentsPanelOpen}
               adjustmentsLayer={
                 activeLayer?.type === "image"
@@ -360,7 +291,28 @@ export function PhotoStudioShell({
                 lastAttemptedAssetPath={lastAttemptedAssetPath}
                 onRetrySurface={onRetrySurface}
                 onRetryAsset={onRetryAsset}
+                isContextToolbarVisible={isContextToolbarVisible}
+                contextToolbarAnchor={contextToolbarAnchor}
+                activeLayer={activeLayer}
                 selectedCount={selectedLayerIds.length}
+                blendModes={blendModes}
+                projectPresets={projectPresets}
+                onDeleteSelection={onDeleteSelection}
+                onDuplicateSelection={onDuplicateSelection}
+                onChangeFill={onChangeFill}
+                onChangeStroke={onChangeStroke}
+                onChangeStrokeWidth={onChangeStrokeWidth}
+                onChangeBlendMode={onChangeBlendMode}
+                onChangeOpacity={onChangeOpacity}
+                onChangeTextStyle={onChangeTextStyle}
+                onChangeImageAdjustments={onChangeImageAdjustments}
+                onChangeImageFilter={onChangeImageFilter}
+                onApplyPreset={onApplyPreset}
+                onFlipHorizontal={onFlipHorizontal}
+                onFlipVertical={onFlipVertical}
+                onBringForward={onBringForward}
+                onSendBackward={onSendBackward}
+                onOpenAdjustments={onOpenAdjustments}
                 canvasWidth={document.canvas.width}
                 canvasHeight={document.canvas.height}
                 zoom={zoom}

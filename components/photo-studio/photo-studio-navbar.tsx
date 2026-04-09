@@ -52,8 +52,9 @@ export function PhotoStudioNavbar({
                 variant="ghost"
                 size="icon-sm"
                 className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+                aria-label={`Back to ${projectName} studio`}
               >
-                <Link href={`/dashboard/${projectId}`}>
+                <Link href={`/dashboard/${projectId}/studio`}>
                   <ArrowLeft className="size-4" />
                 </Link>
               </Button>
@@ -62,7 +63,7 @@ export function PhotoStudioNavbar({
               side="bottom"
               className="rounded-lg bg-[var(--ps-panel-strong)] text-[var(--ps-text)]"
             >
-              Back to workspace
+              Back to studio
             </TooltipContent>
           </Tooltip>
 

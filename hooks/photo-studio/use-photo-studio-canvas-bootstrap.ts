@@ -57,6 +57,18 @@ export function usePhotoStudioCanvasBootstrap({
           return
         }
 
+        if ("config" in fabricImport && fabricImport.config) {
+          fabricImport.config.enableGLFiltering = false
+        }
+        if (
+          "Canvas2dFilterBackend" in fabricImport &&
+          "setFilterBackend" in fabricImport
+        ) {
+          fabricImport.setFilterBackend(
+            new fabricImport.Canvas2dFilterBackend()
+          )
+        }
+
         const fabricObjectPrototype = fabricImport.Object
           .prototype as typeof fabricImport.Object.prototype & {
           cornerColor?: string

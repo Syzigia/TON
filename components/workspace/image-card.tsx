@@ -44,7 +44,7 @@ export const ImageCard = memo(function ImageCard({
     version: file.modifiedAt,
     download: true,
   })
-  const photoStudioHref = `/dashboard/${projectId}/photo-studio?source=${encodeURIComponent(file.path)}`
+  const photoStudioHref = `/dashboard/${projectId}/studio/editor?source=${encodeURIComponent(file.path)}`
   const resolvedWidth = file.imageWidth ?? imageMetadata?.width
   const resolvedHeight = file.imageHeight ?? imageMetadata?.height
 

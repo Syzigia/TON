@@ -97,7 +97,7 @@ export function FilePreviewModal({
   })
 
   if (file.kind === "image") {
-    const photoStudioHref = `/dashboard/${projectId}/photo-studio?source=${encodeURIComponent(file.path)}`
+    const photoStudioHref = `/dashboard/${projectId}/studio/editor?source=${encodeURIComponent(file.path)}`
 
     return (
       <Lightbox
@@ -152,7 +152,7 @@ export function FilePreviewModal({
                     className="rounded-lg border border-[#1aa99d]/35 bg-[#102125] text-[#c9fbf4] hover:bg-[#16353b]"
                   >
                     <Aperture className="size-4" />
-                    Open In Photo Studio
+                    Open In Studio
                   </Button>
                 </Link>
               </div>

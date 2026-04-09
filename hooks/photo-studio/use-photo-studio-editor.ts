@@ -81,6 +81,15 @@ type GroupRuntimeObject = PhotoStudioRuntimeObject & {
   getObjects?: () => PhotoStudioRuntimeObject[]
 }
 
+type BoundsRuntimeObject = PhotoStudioRuntimeObject & {
+  getBoundingRect?: () => {
+    left: number
+    top: number
+    width: number
+    height: number
+  }
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
@@ -142,6 +151,36 @@ function isTextInputTarget(target: EventTarget | null) {
   )
 }
 
+function getContextToolbarAnchor(
+  canvas: FabricCanvas | null,
+  canvasElement: HTMLCanvasElement | null,
+  containerElement: HTMLDivElement | null
+) {
+  if (!canvas || !canvasElement) {
+    return null
+  }
+
+  const activeObject = canvas.getActiveObject() as BoundsRuntimeObject | undefined
+  const bounds = activeObject?.getBoundingRect?.()
+  if (!bounds) {
+    return null
+  }
+
+  const canvasRect = canvasElement.getBoundingClientRect()
+  const containerRect = containerElement?.getBoundingClientRect()
+  const canvasOffsetLeft = containerRect
+    ? canvasRect.left - containerRect.left
+    : canvasElement.offsetLeft
+  const canvasOffsetTop = containerRect
+    ? canvasRect.top - containerRect.top
+    : canvasElement.offsetTop
+
+  return {
+    left: canvasOffsetLeft + bounds.left + bounds.width / 2,
+    top: Math.max(canvasOffsetTop + bounds.top - 18, 52),
+  }
+}
+
 export function usePhotoStudioEditor({
   projectId,
   initialFiles,
@@ -164,6 +203,11 @@ export function usePhotoStudioEditor({
   )
   const [activeTool, setActiveTool] = useState<PhotoStudioTool>("select")
   const [isLeftPanelCollapsed, setIsLeftPanelCollapsed] = useState(false)
+  const [isAdjustmentsPanelOpen, setIsAdjustmentsPanelOpen] = useState(false)
+  const [contextToolbarAnchor, setContextToolbarAnchor] = useState<{
+    left: number
+    top: number
+  } | null>(null)
   const [saveState, setSaveState] = useState<SaveState>(
     initialDocument ? "saved" : "unsaved"
   )
@@ -252,6 +296,16 @@ export function usePhotoStudioEditor({
     selectedCount: selectedLayerIds.length,
   })
 
+  const openAdjustmentsPanel = useCallback(() => {
+    if (selectedLayers.length === 1 && activeLayer?.type === "image") {
+      setIsAdjustmentsPanelOpen(true)
+    }
+  }, [activeLayer, selectedLayers.length])
+
+  const closeAdjustmentsPanel = useCallback(() => {
+    setIsAdjustmentsPanelOpen(false)
+  }, [])
+
   const setCanvasNode = useCallback((node: HTMLCanvasElement | null) => {
     setCanvasElement(node)
   }, [])
@@ -261,8 +315,12 @@ export function usePhotoStudioEditor({
   }, [])
 
   const syncSelectionFromCanvas = useCallback(() => {
-    setSelectedLayerIds(getCanvasSelectionLayerIds(canvasRef.current))
-  }, [])
+    const canvas = canvasRef.current
+    setSelectedLayerIds(getCanvasSelectionLayerIds(canvas))
+    setContextToolbarAnchor(
+      getContextToolbarAnchor(canvas, canvasElement, containerElement)
+    )
+  }, [canvasElement, containerElement])
 
   const syncDocumentFromCanvas = useCallback(
     (pushHistory = true) => {
@@ -1540,12 +1598,29 @@ export function usePhotoStudioEditor({
     fabricRef.current = fabricModule
   }, [canvasInstance, fabricModule])
 
+  useEffect(() => {
+    if (selectedLayers.length === 1 && activeLayer?.type === "image") {
+      return
+    }
+
+    setIsAdjustmentsPanelOpen(false)
+  }, [activeLayer, selectedLayers.length])
+
+  useEffect(() => {
+    syncSelectionFromCanvas()
+  }, [syncSelectionFromCanvas, zoom])
+
+  useEffect(() => {
+    setIsAdjustmentsPanelOpen(false)
+  }, [activeDocument?.id])
+
   usePhotoStudioCanvasEvents({
     canvas: canvasInstance,
     onSelectionChange: syncSelectionFromCanvas,
     onSceneChange: () => {
       if (!hydratingRef.current) {
         syncDocumentFromCanvas()
+        syncSelectionFromCanvas()
       }
     },
   })
@@ -1664,6 +1739,8 @@ export function usePhotoStudioEditor({
     canUndo: history.canUndo,
     canRedo: history.canRedo,
     isContextToolbarVisible: selectionUi.isContextToolbarVisible,
+    isAdjustmentsPanelOpen,
+    contextToolbarAnchor,
     canvasNodeRef: setCanvasNode,
     containerNodeRef: setContainerNode,
     setActiveTool,
@@ -1677,6 +1754,8 @@ export function usePhotoStudioEditor({
     },
     toggleLeftPanel: () => setIsLeftPanelCollapsed((current) => !current),
     setLeftPanelCollapsed: setIsLeftPanelCollapsed,
+    openAdjustmentsPanel,
+    closeAdjustmentsPanel,
     retrySurface,
     retryLastAssetLoad,
     closeDocument,

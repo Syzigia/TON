@@ -9,13 +9,25 @@ import {
   FlipHorizontal2,
   FlipVertical2,
   Minus,
-  Scissors,
   SendToBack,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 import type {
   PhotoStudioAdjustmentStack,
@@ -57,11 +69,12 @@ function deriveFilterValue(layer: PhotoStudioLayer | null) {
 const fieldClassName =
   "h-9 rounded-xl border-white/10 bg-black/20 px-3 text-xs text-[var(--ps-text)] shadow-none placeholder:text-[var(--ps-text-dim)]"
 
-const selectClassName =
-  "h-9 rounded-xl border border-white/10 bg-black/20 px-3 text-xs text-[var(--ps-text)] outline-none"
+const toolbarShellClassName =
+  "pointer-events-auto flex max-w-[min(1080px,calc(100%-32px))] flex-wrap items-center gap-2 rounded-[24px] border border-white/10 bg-[#0c1417]/92 px-3 py-3 shadow-[0_22px_50px_rgba(0,0,0,0.34)] backdrop-blur-xl"
 
 type PhotoStudioContextToolbarProps = {
   visible: boolean
+  anchor: { left: number; top: number } | null
   activeLayer: PhotoStudioLayer | null
   selectedCount: number
   blendModes: PhotoStudioBlendMode[]
@@ -86,22 +99,329 @@ type PhotoStudioContextToolbarProps = {
   onChangeImageFilter: (
     filterName: "none" | "mono" | "warm" | "invert" | "soft"
   ) => void
-  onChangeImageCrop: (patch: {
-    x?: number
-    y?: number
-    width?: number
-    height?: number
-  }) => void
-  onResetImageCrop: () => void
   onApplyPreset: (presetId: string) => void
   onFlipHorizontal: () => void
   onFlipVertical: () => void
   onBringForward: () => void
   onSendBackward: () => void
+  onOpenAdjustments: () => void
+}
+
+function ToolbarActions({
+  onBringForward,
+  onSendBackward,
+  onFlipHorizontal,
+  onFlipVertical,
+  onDuplicate,
+  onDelete,
+}: Pick<
+  PhotoStudioContextToolbarProps,
+  | "onBringForward"
+  | "onSendBackward"
+  | "onFlipHorizontal"
+  | "onFlipVertical"
+  | "onDuplicate"
+  | "onDelete"
+>) {
+  return (
+    <div className="mr-1 flex items-center gap-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+        onClick={onBringForward}
+      >
+        <BringToFront className="size-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+        onClick={onSendBackward}
+      >
+        <SendToBack className="size-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+        onClick={onFlipHorizontal}
+      >
+        <FlipHorizontal2 className="size-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+        onClick={onFlipVertical}
+      >
+        <FlipVertical2 className="size-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+        onClick={onDuplicate}
+      >
+        <Copy className="size-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-xl text-[var(--ps-danger)] hover:bg-[var(--ps-danger-soft)] hover:text-[var(--ps-danger)]"
+        onClick={onDelete}
+      >
+        <Trash2 className="size-4" />
+      </Button>
+    </div>
+  )
+}
+
+function BlendModeSelect({
+  value,
+  blendModes,
+  onChange,
+}: {
+  value: PhotoStudioBlendMode
+  blendModes: PhotoStudioBlendMode[]
+  onChange: (blendMode: PhotoStudioBlendMode) => void
+}) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className="w-[10rem]">
+        <SelectValue placeholder="Blend mode" />
+      </SelectTrigger>
+      <SelectContent>
+        {blendModes.map((blendMode) => (
+          <SelectItem key={blendMode} value={blendMode}>
+            {blendMode}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+function OpacityControl({
+  opacity,
+  onChangeOpacity,
+}: {
+  opacity: number
+  onChangeOpacity: (opacity: number) => void
+}) {
+  return (
+    <div className="flex items-center gap-2 rounded-2xl border border-white/8 bg-white/4 px-2 py-2">
+      <span className="px-1 text-[10px] font-semibold tracking-[0.16em] text-[var(--ps-text-dim)] uppercase">
+        Opacity
+      </span>
+      <Input
+        type="range"
+        min={0}
+        max={100}
+        value={opacity}
+        onChange={(event) => onChangeOpacity(Number(event.target.value))}
+        className="w-24 border-none bg-transparent px-0"
+      />
+    </div>
+  )
+}
+
+function AdjustmentSlider({
+  label,
+  min,
+  max,
+  value,
+  onChange,
+}: {
+  label: string
+  min: number
+  max: number
+  value: number
+  onChange: (value: number) => void
+}) {
+  return (
+    <div className="flex min-w-[6.25rem] flex-col gap-1">
+      <span className="text-[10px] font-semibold tracking-[0.14em] text-[var(--ps-text-dim)] uppercase">
+        {label}
+      </span>
+      <Input
+        type="range"
+        min={min}
+        max={max}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="w-24 border-none bg-transparent px-0"
+      />
+    </div>
+  )
+}
+
+function ImageToolbarCard({
+  activeLayer,
+  blendModes,
+  projectPresets,
+  onDelete,
+  onDuplicate,
+  onChangeBlendMode,
+  onChangeOpacity,
+  onChangeImageAdjustments,
+  onChangeImageFilter,
+  onApplyPreset,
+  onFlipHorizontal,
+  onFlipVertical,
+  onBringForward,
+  onSendBackward,
+  onOpenAdjustments,
+}: Omit<PhotoStudioContextToolbarProps, "visible" | "anchor" | "onChangeFill" | "onChangeStroke" | "onChangeStrokeWidth" | "onChangeTextStyle" | "selectedCount">) {
+  if (activeLayer?.type !== "image") {
+    return null
+  }
+
+  return (
+    <div className="w-[min(860px,calc(100vw-64px))] space-y-3 rounded-[28px] border border-white/10 bg-[#11191c]/96 p-3 shadow-[0_22px_50px_rgba(0,0,0,0.34)] backdrop-blur-xl">
+      <div className="flex flex-wrap items-center gap-2">
+        <ToolbarActions
+          onBringForward={onBringForward}
+          onSendBackward={onSendBackward}
+          onFlipHorizontal={onFlipHorizontal}
+          onFlipVertical={onFlipVertical}
+          onDuplicate={onDuplicate}
+          onDelete={onDelete}
+        />
+        <div className="mx-1 h-7 w-px bg-white/10" />
+        <OpacityControl
+          opacity={activeLayer.opacity}
+          onChangeOpacity={onChangeOpacity}
+        />
+        <BlendModeSelect
+          value={activeLayer.blendMode}
+          blendModes={blendModes}
+          onChange={onChangeBlendMode}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 rounded-[24px] border border-white/8 bg-white/4 px-3 py-3">
+        <Select
+          value={deriveFilterValue(activeLayer)}
+          onValueChange={(value) =>
+            onChangeImageFilter(
+              value as "none" | "mono" | "warm" | "invert" | "soft"
+            )
+          }
+        >
+          <SelectTrigger className="w-[11rem]">
+            <SelectValue placeholder="Filter" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Filter</SelectItem>
+            <SelectItem value="mono">Mono</SelectItem>
+            <SelectItem value="warm">Warm</SelectItem>
+            <SelectItem value="invert">Invert</SelectItem>
+            <SelectItem value="soft">Soft</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={activeLayer.adjustments.presetId ?? "__none__"}
+          onValueChange={(value) => {
+            if (value === "__none__") {
+              onChangeImageFilter("none")
+              return
+            }
+
+            onApplyPreset(value)
+          }}
+        >
+          <SelectTrigger className="w-[13rem]">
+            <SelectValue placeholder="Preset" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__none__">Preset</SelectItem>
+            {projectPresets.map((preset) => (
+              <SelectItem key={preset.id} value={preset.id}>
+                {preset.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <AdjustmentSlider
+          label="Brightness"
+          min={-100}
+          max={100}
+          value={activeLayer.adjustments.brightness}
+          onChange={(value) =>
+            onChangeImageAdjustments({
+              brightness: value,
+            })
+          }
+        />
+        <AdjustmentSlider
+          label="Contrast"
+          min={-100}
+          max={100}
+          value={activeLayer.adjustments.contrast}
+          onChange={(value) => onChangeImageAdjustments({ contrast: value })}
+        />
+        <AdjustmentSlider
+          label="Saturation"
+          min={-100}
+          max={100}
+          value={activeLayer.adjustments.saturation}
+          onChange={(value) =>
+            onChangeImageAdjustments({
+              saturation: value,
+            })
+          }
+        />
+        <AdjustmentSlider
+          label="Blur"
+          min={0}
+          max={100}
+          value={activeLayer.adjustments.blur}
+          onChange={(value) => onChangeImageAdjustments({ blur: value })}
+        />
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="rounded-xl border border-white/10 bg-white/5 text-[var(--ps-text)] hover:bg-white/8"
+          onClick={() =>
+            onChangeImageAdjustments({
+              grayscale: !activeLayer.adjustments.grayscale,
+              presetId: null,
+            })
+          }
+        >
+          <Minus className="size-4" />
+          Mono
+        </Button>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="rounded-xl border border-white/10 bg-white/5 text-[var(--ps-text)] hover:bg-white/8"
+          onClick={onOpenAdjustments}
+        >
+          <SlidersHorizontal className="size-4" />
+          Adjustments
+        </Button>
+      </div>
+    </div>
+  )
 }
 
 export function PhotoStudioContextToolbar({
   visible,
+  anchor,
   activeLayer,
   selectedCount,
   blendModes,
@@ -116,345 +436,176 @@ export function PhotoStudioContextToolbar({
   onChangeTextStyle,
   onChangeImageAdjustments,
   onChangeImageFilter,
-  onChangeImageCrop,
-  onResetImageCrop,
   onApplyPreset,
   onFlipHorizontal,
   onFlipVertical,
   onBringForward,
   onSendBackward,
+  onOpenAdjustments,
 }: PhotoStudioContextToolbarProps) {
+  const isSingleImageSelection =
+    activeLayer?.type === "image" && selectedCount === 1
+
   if (!visible || !selectedCount) {
     return null
   }
 
-  return (
-    <div className="pointer-events-auto absolute top-4 left-1/2 z-20 flex max-w-[min(1080px,calc(100%-32px))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[24px] border border-white/10 bg-[#0c1417]/92 px-3 py-3 shadow-[0_22px_50px_rgba(0,0,0,0.34)] backdrop-blur-xl">
-      <div className="mr-1 flex items-center gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-          onClick={onBringForward}
+  if (isSingleImageSelection && activeLayer?.type === "image") {
+    return (
+      <div className="pointer-events-none absolute inset-0 z-20">
+        <div
+          className="absolute"
+          style={{
+            left: anchor?.left ?? 160,
+            top: anchor?.top ?? 28,
+            transform: "translate(-50%, -100%)",
+          }}
         >
-          <BringToFront className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-          onClick={onSendBackward}
-        >
-          <SendToBack className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-          onClick={onFlipHorizontal}
-        >
-          <FlipHorizontal2 className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-          onClick={onFlipVertical}
-        >
-          <FlipVertical2 className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-          onClick={onDuplicate}
-        >
-          <Copy className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-xl text-[var(--ps-danger)] hover:bg-[var(--ps-danger-soft)] hover:text-[var(--ps-danger)]"
-          onClick={onDelete}
-        >
-          <Trash2 className="size-4" />
-        </Button>
-      </div>
-      <div className="mx-1 h-7 w-px bg-white/10" />
-      <div className="flex items-center gap-2 rounded-2xl border border-white/8 bg-white/4 px-2 py-2">
-        <span className="px-1 text-[10px] font-semibold tracking-[0.16em] text-[var(--ps-text-dim)] uppercase">
-          Opacity
-        </span>
-        <Input
-          type="range"
-          min={0}
-          max={100}
-          value={activeLayer?.opacity ?? 100}
-          onChange={(event) => onChangeOpacity(Number(event.target.value))}
-          className="w-24 border-none bg-transparent px-0"
-        />
-      </div>
-      <select
-        value={activeLayer?.blendMode ?? "normal"}
-        onChange={(event) =>
-          onChangeBlendMode(event.target.value as PhotoStudioBlendMode)
-        }
-        className={selectClassName}
-      >
-        {blendModes.map((blendMode) => (
-          <option key={blendMode} value={blendMode}>
-            {blendMode}
-          </option>
-        ))}
-      </select>
-
-      {activeLayer?.type === "shape" ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/8 bg-white/4 px-2 py-2">
-          <Input
-            value={activeLayer.fill}
-            onChange={(event) => onChangeFill(event.target.value)}
-            className={cn(fieldClassName, "w-24")}
-          />
-          <Input
-            value={activeLayer.stroke ?? "#28353d"}
-            onChange={(event) => onChangeStroke(event.target.value)}
-            className={cn(fieldClassName, "w-24")}
-          />
-          <Input
-            type="number"
-            value={activeLayer.strokeWidth ?? 2}
-            onChange={(event) =>
-              onChangeStrokeWidth(Number(event.target.value) || 1)
-            }
-            className={cn(fieldClassName, "w-[4.5rem]")}
-          />
-        </div>
-      ) : null}
-
-      {activeLayer?.type === "text" ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/8 bg-white/4 px-2 py-2">
-          <Input
-            value={activeLayer.text}
-            onChange={(event) =>
-              onChangeTextStyle({ text: event.target.value })
-            }
-            className={cn(fieldClassName, "w-40")}
-          />
-          <Input
-            type="number"
-            value={activeLayer.fontSize}
-            onChange={(event) =>
-              onChangeTextStyle({ fontSize: Number(event.target.value) || 16 })
-            }
-            className={cn(fieldClassName, "w-[4.5rem]")}
-          />
-          <Input
-            value={activeLayer.fontFamily}
-            onChange={(event) =>
-              onChangeTextStyle({ fontFamily: event.target.value })
-            }
-            className={cn(fieldClassName, "w-28")}
-          />
-          <Input
-            value={activeLayer.fill}
-            onChange={(event) =>
-              onChangeTextStyle({ fill: event.target.value })
-            }
-            className={cn(fieldClassName, "w-24")}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-            onClick={() => onChangeTextStyle({ textAlign: "left" })}
-          >
-            <AlignLeft className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-            onClick={() => onChangeTextStyle({ textAlign: "center" })}
-          >
-            <AlignCenter className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-            onClick={() => onChangeTextStyle({ textAlign: "right" })}
-          >
-            <AlignRight className="size-4" />
-          </Button>
-        </div>
-      ) : null}
-
-      {activeLayer?.type === "image" ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/8 bg-white/4 px-2 py-2">
-          <select
-            value={deriveFilterValue(activeLayer)}
-            onChange={(event) =>
-              onChangeImageFilter(
-                event.target.value as
-                  | "none"
-                  | "mono"
-                  | "warm"
-                  | "invert"
-                  | "soft"
-              )
-            }
-            className={selectClassName}
-          >
-            <option value="none">Filter</option>
-            <option value="mono">Mono</option>
-            <option value="warm">Warm</option>
-            <option value="invert">Invert</option>
-            <option value="soft">Soft</option>
-          </select>
-          <select
-            value={activeLayer.adjustments.presetId ?? ""}
-            onChange={(event) => {
-              if (!event.target.value) {
-                onChangeImageFilter("none")
-                return
-              }
-
-              onApplyPreset(event.target.value)
-            }}
-            className={selectClassName}
-          >
-            <option value="">Preset</option>
-            {projectPresets.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {preset.name}
-              </option>
-            ))}
-          </select>
-          <Input
-            type="range"
-            min={-100}
-            max={100}
-            value={activeLayer.adjustments.brightness}
-            onChange={(event) =>
-              onChangeImageAdjustments({
-                brightness: Number(event.target.value),
-              })
-            }
-            className="w-20 border-none bg-transparent px-0"
-          />
-          <Input
-            type="range"
-            min={-100}
-            max={100}
-            value={activeLayer.adjustments.contrast}
-            onChange={(event) =>
-              onChangeImageAdjustments({ contrast: Number(event.target.value) })
-            }
-            className="w-20 border-none bg-transparent px-0"
-          />
-          <Input
-            type="range"
-            min={-100}
-            max={100}
-            value={activeLayer.adjustments.saturation}
-            onChange={(event) =>
-              onChangeImageAdjustments({
-                saturation: Number(event.target.value),
-              })
-            }
-            className="w-20 border-none bg-transparent px-0"
-          />
-          <Input
-            type="range"
-            min={0}
-            max={100}
-            value={activeLayer.adjustments.blur}
-            onChange={(event) =>
-              onChangeImageAdjustments({ blur: Number(event.target.value) })
-            }
-            className="w-20 border-none bg-transparent px-0"
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="rounded-xl border border-white/10 bg-white/5 text-[var(--ps-text)] hover:bg-white/8"
-            onClick={() =>
-              onChangeImageAdjustments({
-                grayscale: !activeLayer.adjustments.grayscale,
-                presetId: null,
-              })
-            }
-          >
-            <Minus className="size-4" />
-            Mono
-          </Button>
-          <details className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-[var(--ps-text-muted)]">
-              <Scissors className="size-4" />
-              Crop
-            </summary>
-            <div className="mt-2 flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 px-2 py-2">
-              <Input
-                type="number"
-                value={activeLayer.crop?.x ?? 0}
-                onChange={(event) =>
-                  onChangeImageCrop({ x: Number(event.target.value) || 0 })
-                }
-                className="h-8 w-14 border-none bg-transparent px-1 shadow-none"
-              />
-              <Input
-                type="number"
-                value={activeLayer.crop?.y ?? 0}
-                onChange={(event) =>
-                  onChangeImageCrop({ y: Number(event.target.value) || 0 })
-                }
-                className="h-8 w-14 border-none bg-transparent px-1 shadow-none"
-              />
-              <Input
-                type="number"
-                value={
-                  activeLayer.crop?.width ??
-                  Math.round(activeLayer.transform.width)
-                }
-                onChange={(event) =>
-                  onChangeImageCrop({ width: Number(event.target.value) || 1 })
-                }
-                className="h-8 w-14 border-none bg-transparent px-1 shadow-none"
-              />
-              <Input
-                type="number"
-                value={
-                  activeLayer.crop?.height ??
-                  Math.round(activeLayer.transform.height)
-                }
-                onChange={(event) =>
-                  onChangeImageCrop({ height: Number(event.target.value) || 1 })
-                }
-                className="h-8 w-14 border-none bg-transparent px-1 shadow-none"
-              />
+          <Popover key={activeLayer.id}>
+            <PopoverTrigger asChild>
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-                onClick={onResetImageCrop}
+                className="pointer-events-auto rounded-full border border-white/12 bg-[#0d1519] px-3 text-[var(--ps-text)] shadow-[0_14px_30px_rgba(0,0,0,0.3)] backdrop-blur-xl hover:bg-[#121c21] hover:text-[var(--ps-text)]"
               >
-                Reset
+                <SlidersHorizontal className="size-4" />
+                Edit Image
               </Button>
-            </div>
-          </details>
+            </PopoverTrigger>
+            <PopoverContent
+              side="bottom"
+              align="center"
+              sideOffset={14}
+              className="w-auto border-none bg-transparent p-0 shadow-none"
+            >
+              <ImageToolbarCard
+                activeLayer={activeLayer}
+                blendModes={blendModes}
+                projectPresets={projectPresets}
+                onDelete={onDelete}
+                onDuplicate={onDuplicate}
+                onChangeBlendMode={onChangeBlendMode}
+                onChangeOpacity={onChangeOpacity}
+                onChangeImageAdjustments={onChangeImageAdjustments}
+                onChangeImageFilter={onChangeImageFilter}
+                onApplyPreset={onApplyPreset}
+                onFlipHorizontal={onFlipHorizontal}
+                onFlipVertical={onFlipVertical}
+                onBringForward={onBringForward}
+                onSendBackward={onSendBackward}
+                onOpenAdjustments={onOpenAdjustments}
+              />
+            </PopoverContent>
+          </Popover>
         </div>
-      ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2">
+      <div className={toolbarShellClassName}>
+        <ToolbarActions
+          onBringForward={onBringForward}
+          onSendBackward={onSendBackward}
+          onFlipHorizontal={onFlipHorizontal}
+          onFlipVertical={onFlipVertical}
+          onDuplicate={onDuplicate}
+          onDelete={onDelete}
+        />
+        <div className="mx-1 h-7 w-px bg-white/10" />
+        <OpacityControl
+          opacity={activeLayer?.opacity ?? 100}
+          onChangeOpacity={onChangeOpacity}
+        />
+        <BlendModeSelect
+          value={activeLayer?.blendMode ?? "normal"}
+          blendModes={blendModes}
+          onChange={onChangeBlendMode}
+        />
+
+        {activeLayer?.type === "shape" ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/8 bg-white/4 px-2 py-2">
+            <Input
+              value={activeLayer.fill}
+              onChange={(event) => onChangeFill(event.target.value)}
+              className={cn(fieldClassName, "w-24")}
+            />
+            <Input
+              value={activeLayer.stroke ?? "#28353d"}
+              onChange={(event) => onChangeStroke(event.target.value)}
+              className={cn(fieldClassName, "w-24")}
+            />
+            <Input
+              type="number"
+              value={activeLayer.strokeWidth ?? 2}
+              onChange={(event) =>
+                onChangeStrokeWidth(Number(event.target.value) || 1)
+              }
+              className={cn(fieldClassName, "w-[4.5rem]")}
+            />
+          </div>
+        ) : null}
+
+        {activeLayer?.type === "text" ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/8 bg-white/4 px-2 py-2">
+            <Input
+              value={activeLayer.text}
+              onChange={(event) =>
+                onChangeTextStyle({ text: event.target.value })
+              }
+              className={cn(fieldClassName, "w-40")}
+            />
+            <Input
+              type="number"
+              value={activeLayer.fontSize}
+              onChange={(event) =>
+                onChangeTextStyle({ fontSize: Number(event.target.value) || 16 })
+              }
+              className={cn(fieldClassName, "w-[4.5rem]")}
+            />
+            <Input
+              value={activeLayer.fontFamily}
+              onChange={(event) =>
+                onChangeTextStyle({ fontFamily: event.target.value })
+              }
+              className={cn(fieldClassName, "w-28")}
+            />
+            <Input
+              value={activeLayer.fill}
+              onChange={(event) => onChangeTextStyle({ fill: event.target.value })}
+              className={cn(fieldClassName, "w-24")}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+              onClick={() => onChangeTextStyle({ textAlign: "left" })}
+            >
+              <AlignLeft className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+              onClick={() => onChangeTextStyle({ textAlign: "center" })}
+            >
+              <AlignCenter className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+              onClick={() => onChangeTextStyle({ textAlign: "right" })}
+            >
+              <AlignRight className="size-4" />
+            </Button>
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }

@@ -2,17 +2,20 @@
 
 import { Circle, Diamond, Minus, Square, Triangle } from "lucide-react"
 
-import type { PhotoStudioShapeKind } from "@/types/photo-studio"
+type VisiblePhotoStudioShapeKind =
+  | "rect"
+  | "circle"
+  | "ellipse"
+  | "triangle"
+  | "line"
 
 type PhotoStudioShapesPanelProps = {
-  onAddShape: (
-    kind: "rect" | "circle" | "ellipse" | "triangle" | "line"
-  ) => void
+  onAddShape: (kind: VisiblePhotoStudioShapeKind) => void
 }
 
 const SHAPES: Array<{
   label: string
-  kind: PhotoStudioShapeKind
+  kind: VisiblePhotoStudioShapeKind
   icon: typeof Square
 }> = [
   { label: "Rectangle", kind: "rect", icon: Square },

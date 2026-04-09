@@ -21,10 +21,11 @@ const LINKS = [
       pathname === `/dashboard/${projectId}`,
   },
   {
-    href: (projectId: string) => `/dashboard/${projectId}/photo-studio`,
-    label: "Photo Studio",
+    href: (projectId: string) => `/dashboard/${projectId}/studio`,
+    label: "Studio",
     icon: Aperture,
     match: (pathname: string, projectId: string) =>
+      pathname.startsWith(`/dashboard/${projectId}/studio`) ||
       pathname.startsWith(`/dashboard/${projectId}/photo-studio`),
   },
 ]

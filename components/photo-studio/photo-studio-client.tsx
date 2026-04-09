@@ -42,7 +42,7 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
   const [exportFormat, setExportFormat] = useState<"png" | "jpeg">("png")
   const [exportQuality, setExportQuality] = useState(92)
   const [exportRatio, setExportRatio] = useState(1)
-  const [exportFileName, setExportFileName] = useState("photo-studio-export")
+  const [exportFileName, setExportFileName] = useState("studio-export")
   const [fallbackDocument] = useState(() =>
     createBasePhotoStudioDocument({ name: "Untitled Studio" })
   )
@@ -82,9 +82,6 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onFit={editor.fitToScreen}
         onSave={() => void editor.saveDocumentNow()}
         onOpenExport={() => setExportOpen(true)}
-        onCreateBlank={() =>
-          void editor.createBlankDocument({ name: "Untitled Studio" })
-        }
         activeTool={editor.activeTool}
         onSelectCursor={() => editor.setActiveTool("select")}
         activePanel={editor.activePanel}
@@ -119,6 +116,7 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onRetrySurface={editor.retrySurface}
         onRetryAsset={() => void editor.retryLastAssetLoad()}
         isContextToolbarVisible={editor.isContextToolbarVisible}
+        contextToolbarAnchor={editor.contextToolbarAnchor}
         activeLayer={editor.activeLayer}
         blendModes={editor.blendModes}
         projectPresets={editor.projectPresets}
@@ -143,6 +141,9 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onZoomOut={editor.zoomOut}
         onChangeCanvasSize={editor.changeCanvasSize}
         onChangeCanvasBackground={editor.changeCanvasBackground}
+        isAdjustmentsPanelOpen={editor.isAdjustmentsPanelOpen}
+        onOpenAdjustments={editor.openAdjustmentsPanel}
+        onCloseAdjustments={editor.closeAdjustmentsPanel}
       />
 
       <PhotoStudioExportDialog

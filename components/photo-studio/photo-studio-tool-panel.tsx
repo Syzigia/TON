@@ -4,8 +4,6 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { PhotoStudioImageAdjustmentsPanel } from "@/components/photo-studio/photo-studio-image-adjustments-panel"
-import { PhotoStudioAiPanel } from "@/components/photo-studio/panels/photo-studio-ai-panel"
-import { PhotoStudioDrawPanel } from "@/components/photo-studio/panels/photo-studio-draw-panel"
 import { PhotoStudioLayersPanel } from "@/components/photo-studio/panels/photo-studio-layers-panel"
 import { PhotoStudioSettingsPanel } from "@/components/photo-studio/panels/photo-studio-settings-panel"
 import { PhotoStudioShapesPanel } from "@/components/photo-studio/panels/photo-studio-shapes-panel"
@@ -64,22 +62,6 @@ type PhotoStudioToolPanelProps = {
   onReorderLayers: (displayLayerIds: string[]) => void
   onDuplicateLayer: () => void
   onDeleteLayer: () => void
-  // Draw
-  isDrawing: boolean
-  brushWidth: number
-  brushColor: string
-  onToggleDrawing: () => void
-  onBrushWidthChange: (width: number) => void
-  onBrushColorChange: (color: string) => void
-  // AI
-  aiPrompt: string
-  isAiGenerating: boolean
-  aiGenerationError: string | null
-  aiGeneratedImageUrl: string | null
-  onAiPromptChange: (prompt: string) => void
-  onAiGenerate: () => void
-  onAddAiGeneratedImage: () => void
-  // Image adjustments sub-panel
   isAdjustmentsPanelOpen: boolean
   adjustmentsLayer: PhotoStudioImageLayer | null
   projectPresets: PhotoStudioPreset[]
@@ -126,19 +108,6 @@ export function PhotoStudioToolPanel({
   onReorderLayers,
   onDuplicateLayer,
   onDeleteLayer,
-  isDrawing,
-  brushWidth,
-  brushColor,
-  onToggleDrawing,
-  onBrushWidthChange,
-  onBrushColorChange,
-  aiPrompt,
-  isAiGenerating,
-  aiGenerationError,
-  aiGeneratedImageUrl,
-  onAiPromptChange,
-  onAiGenerate,
-  onAddAiGeneratedImage,
   isAdjustmentsPanelOpen,
   adjustmentsLayer,
   projectPresets,
@@ -213,29 +182,6 @@ export function PhotoStudioToolPanel({
 
       {activePanel === "shapes" ? (
         <PhotoStudioShapesPanel onAddShape={onAddShape} />
-      ) : null}
-
-      {activePanel === "draw" ? (
-        <PhotoStudioDrawPanel
-          isDrawing={isDrawing}
-          brushWidth={brushWidth}
-          brushColor={brushColor}
-          onToggleDrawing={onToggleDrawing}
-          onBrushWidthChange={onBrushWidthChange}
-          onBrushColorChange={onBrushColorChange}
-        />
-      ) : null}
-
-      {activePanel === "ai" ? (
-        <PhotoStudioAiPanel
-          prompt={aiPrompt}
-          isGenerating={isAiGenerating}
-          generationError={aiGenerationError}
-          generatedImageUrl={aiGeneratedImageUrl}
-          onPromptChange={onAiPromptChange}
-          onGenerate={onAiGenerate}
-          onAddGeneratedImage={onAddAiGeneratedImage}
-        />
       ) : null}
 
       {activePanel === "layers" ? (
