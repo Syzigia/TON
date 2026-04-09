@@ -72,7 +72,9 @@ type PhotoStudioShellProps = {
     fontWeight?: string
     fontStyle?: string
   }) => void
-  onAddShape: (kind: import("../../types/photo-studio").PhotoStudioShapeKind) => void
+  onAddShape: (
+    kind: import("../../types/photo-studio").PhotoStudioShapeKind
+  ) => void
   activePage: PhotoStudioPage | null
   pageThumbnails: Record<string, string>
   canDeletePage: boolean
@@ -148,6 +150,10 @@ type PhotoStudioShellProps = {
   isAdjustmentsPanelOpen: boolean
   onOpenAdjustments: () => void
   onCloseAdjustments: () => void
+  isCropping: boolean
+  onStartCrop: () => void
+  onCancelCrop: () => void
+  onApplyCrop: () => void
   drawState: PhotoStudioDrawState
   onDrawToolChange: (tool: PhotoStudioDrawTool) => void
   onBrushWidthChange: (width: number) => void
@@ -253,6 +259,10 @@ export function PhotoStudioShell({
   isAdjustmentsPanelOpen,
   onOpenAdjustments,
   onCloseAdjustments,
+  isCropping,
+  onStartCrop,
+  onCancelCrop,
+  onApplyCrop,
   drawState,
   onDrawToolChange,
   onBrushWidthChange,
@@ -385,6 +395,10 @@ export function PhotoStudioShell({
                 onBringForward={onBringForward}
                 onSendBackward={onSendBackward}
                 onOpenAdjustments={onOpenAdjustments}
+                isCropping={isCropping}
+                onStartCrop={onStartCrop}
+                onCancelCrop={onCancelCrop}
+                onApplyCrop={onApplyCrop}
                 pages={document.pages}
                 activePageId={document.activePageId}
                 pageThumbnails={pageThumbnails}

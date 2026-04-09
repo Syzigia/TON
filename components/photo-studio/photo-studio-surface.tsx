@@ -57,6 +57,10 @@ type PhotoStudioSurfaceProps = {
   onBringForward: () => void
   onSendBackward: () => void
   onOpenAdjustments: () => void
+  isCropping: boolean
+  onStartCrop: () => void
+  onCancelCrop: () => void
+  onApplyCrop: () => void
   pages: PhotoStudioPage[]
   activePageId: string
   pageThumbnails: Record<string, string>
@@ -107,6 +111,10 @@ export function PhotoStudioSurface({
   onBringForward,
   onSendBackward,
   onOpenAdjustments,
+  isCropping,
+  onStartCrop,
+  onCancelCrop,
+  onApplyCrop,
   pages,
   activePageId,
   pageThumbnails,
@@ -144,6 +152,10 @@ export function PhotoStudioSurface({
         onBringForward={onBringForward}
         onSendBackward={onSendBackward}
         onOpenAdjustments={onOpenAdjustments}
+        isCropping={isCropping}
+        onStartCrop={onStartCrop}
+        onCancelCrop={onCancelCrop}
+        onApplyCrop={onApplyCrop}
       />
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <PhotoStudioCanvasViewport

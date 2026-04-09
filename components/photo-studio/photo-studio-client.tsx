@@ -42,15 +42,20 @@ function prettySaveState(state: "saved" | "saving" | "unsaved" | "error") {
 export default function PhotoStudioClient(props: PhotoStudioClientProps) {
   const [assetQuery, setAssetQuery] = useState("")
   const [photoQuery, setPhotoQuery] = useState("")
-  const [photoResults, setPhotoResults] = useState<PhotoStudioPhotoSearchResult[]>([])
+  const [photoResults, setPhotoResults] = useState<
+    PhotoStudioPhotoSearchResult[]
+  >([])
   const [photoSearchError, setPhotoSearchError] = useState<string | null>(null)
   const [isPhotoSearchLoading, setIsPhotoSearchLoading] = useState(false)
   const [insertingPhotoId, setInsertingPhotoId] = useState<string | null>(null)
   const [iconQuery, setIconQuery] = useState("")
-  const [iconResults, setIconResults] = useState<PhotoStudioIconSearchResult[]>([])
+  const [iconResults, setIconResults] = useState<PhotoStudioIconSearchResult[]>(
+    []
+  )
   const [iconSearchError, setIconSearchError] = useState<string | null>(null)
   const [isIconSearchLoading, setIsIconSearchLoading] = useState(false)
   const [importingIconId, setImportingIconId] = useState<string | null>(null)
+  const [isCropping, setIsCropping] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportFormat, setExportFormat] = useState<"png" | "jpeg">("png")
   const [exportQuality, setExportQuality] = useState(92)
@@ -407,6 +412,10 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onSendBackward={editor.sendBackward}
         onZoomIn={editor.zoomIn}
         onZoomOut={editor.zoomOut}
+        isCropping={isCropping}
+        onStartCrop={() => setIsCropping(true)}
+        onCancelCrop={() => setIsCropping(false)}
+        onApplyCrop={() => setIsCropping(false)}
         onApplyCanvasPreset={editor.applyCanvasPreset}
         onApplyCanvasCustomSize={editor.updateCanvasCustomSize}
         onChangeCanvasBackground={editor.changeCanvasBackground}
