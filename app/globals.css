@@ -147,12 +147,12 @@
 @layer components {
   .photo-studio-theme {
     --ps-bg: #081013;
-    --ps-surface: rgba(12, 18, 22, 0.88);
-    --ps-panel: rgba(16, 24, 28, 0.92);
-    --ps-panel-strong: rgba(20, 30, 35, 0.98);
-    --ps-rail: rgba(9, 14, 17, 0.96);
-    --ps-chrome: rgba(15, 21, 25, 0.9);
-    --ps-canvas-grid-base: #11181c;
+    --ps-surface: #0c1216;
+    --ps-panel: #10181c;
+    --ps-panel-strong: #141e23;
+    --ps-rail: #090e11;
+    --ps-chrome: #0f1519;
+    --ps-canvas-grid-base: #242424;
     --ps-canvas-grid-accent: rgba(255, 255, 255, 0.03);
     --ps-border: rgba(201, 238, 233, 0.08);
     --ps-border-strong: rgba(201, 238, 233, 0.18);
@@ -164,7 +164,7 @@
     --ps-danger: #ef7c6d;
     --ps-danger-soft: rgba(239, 124, 109, 0.14);
     --ps-shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
-    --ps-toolbar: rgba(12, 20, 23, 0.94);
+    --ps-toolbar: #0c1417;
     --ps-toolbar-border: rgba(201, 238, 233, 0.06);
     color: var(--ps-text);
   }

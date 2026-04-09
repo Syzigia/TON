@@ -105,10 +105,8 @@ export function PhotoStudioSurface({
   onZoomOut,
 }: PhotoStudioSurfaceProps) {
   return (
-    <main className="relative flex min-h-[720px] flex-1 overflow-hidden bg-transparent">
+    <main className="relative flex min-h-[720px] flex-1 flex-col overflow-hidden bg-[var(--ps-bg)]">
       <PhotoStudioContextToolbar
-        visible={isContextToolbarVisible}
-        anchor={contextToolbarAnchor}
         activeLayer={activeLayer}
         selectedCount={selectedCount}
         blendModes={blendModes}
@@ -130,19 +128,21 @@ export function PhotoStudioSurface({
         onSendBackward={onSendBackward}
         onOpenAdjustments={onOpenAdjustments}
       />
-      <PhotoStudioCanvasViewport
-        projectId={projectId}
-        canvasRef={canvasRef}
-        containerRef={containerRef}
-        surfaceState={surfaceState}
-        surfaceError={surfaceError}
-        busyLabel={busyLabel}
-        loadError={loadError}
-        assetLoadError={assetLoadError}
-        lastAttemptedAssetPath={lastAttemptedAssetPath}
-        onRetry={onRetrySurface}
-        onRetryAsset={onRetryAsset}
-      />
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PhotoStudioCanvasViewport
+          projectId={projectId}
+          canvasRef={canvasRef}
+          containerRef={containerRef}
+          surfaceState={surfaceState}
+          surfaceError={surfaceError}
+          busyLabel={busyLabel}
+          loadError={loadError}
+          assetLoadError={assetLoadError}
+          lastAttemptedAssetPath={lastAttemptedAssetPath}
+          onRetry={onRetrySurface}
+          onRetryAsset={onRetryAsset}
+        />
+      </div>
       <PhotoStudioFooter
         selectedCount={selectedCount}
         canvasWidth={canvasWidth}

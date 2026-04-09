@@ -2,16 +2,9 @@
 
 import type { ChangeEvent } from "react"
 import Link from "next/link"
-import { ArrowLeft, Download, Redo2, Save, Undo2 } from "lucide-react"
+import { ChevronDown, Menu, User } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 
 type PhotoStudioNavbarProps = {
   projectId: string
@@ -28,133 +21,86 @@ type PhotoStudioNavbarProps = {
 }
 
 export function PhotoStudioNavbar({
-  projectId,
-  projectName,
   documentName,
   saveStateLabel,
   canUndo,
   canRedo,
-  onDocumentNameChange,
   onUndo,
   onRedo,
-  onSave,
+  onDocumentNameChange,
   onOpenExport,
+  projectId,
+  projectName,
 }: PhotoStudioNavbarProps) {
   return (
-    <TooltipProvider delayDuration={300}>
-      <header className="flex h-[52px] items-center justify-between gap-3 border-b border-white/8 bg-[var(--ps-chrome)] px-4 backdrop-blur-xl">
-        {/* Left: Menu/Back, Undo/Redo, Saved */}
-        <div className="flex items-center gap-1">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                asChild
-                variant="ghost"
-                size="icon-sm"
-                className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-                aria-label={`Back to ${projectName} studio`}
-              >
-                <Link href={`/dashboard/${projectId}/studio`}>
-                  <ArrowLeft className="size-4" />
-                </Link>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent
-              side="bottom"
-              className="rounded-lg bg-[var(--ps-panel-strong)] text-[var(--ps-text)]"
-            >
-              Back to studio
-            </TooltipContent>
-          </Tooltip>
-
-          <div className="mx-1 h-6 w-px bg-white/8" />
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-                disabled={!canUndo}
-                onClick={onUndo}
-              >
-                <Undo2 className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent
-              side="bottom"
-              className="rounded-lg bg-[var(--ps-panel-strong)] text-[var(--ps-text)]"
-            >
-              Undo
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-                disabled={!canRedo}
-                onClick={onRedo}
-              >
-                <Redo2 className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent
-              side="bottom"
-              className="rounded-lg bg-[var(--ps-panel-strong)] text-[var(--ps-text)]"
-            >
-              Redo
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="rounded-xl text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
-                onClick={onSave}
-              >
-                <Save className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent
-              side="bottom"
-              className="rounded-lg bg-[var(--ps-panel-strong)] text-[var(--ps-text)]"
-            >
-              Save
-            </TooltipContent>
-          </Tooltip>
-
-          <span className="ml-2 rounded-full border border-white/10 bg-white/6 px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.12em] text-[var(--ps-text-muted)] uppercase">
-            {saveStateLabel}
-          </span>
+    <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-[var(--ps-border)] bg-[var(--ps-chrome)] px-4 backdrop-blur-xl">
+      {/* Left: Logo, Menu, Document Name */}
+      <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2">
+          <div className="size-5 bg-[var(--ps-accent)] rounded-sm" />
+          <span className="text-xl font-bold tracking-tight text-[var(--ps-text)]">Studio</span>
         </div>
+        
+        <Button
+          asChild
+          variant="ghost"
+          size="icon-sm"
+          className="rounded-lg text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)] ml-2"
+          aria-label={`Back to ${projectName} studio`}
+        >
+          <Link href={`/dashboard/${projectId}/studio`}>
+            <Menu className="size-5" />
+          </Link>
+        </Button>
 
-        {/* Right: Document name + Export */}
-        <div className="flex items-center gap-3">
-          <Input
-            value={documentName}
-            onChange={onDocumentNameChange}
-            className="h-8 w-48 max-w-[280px] min-w-0 rounded-xl border-transparent bg-transparent px-2 text-sm font-medium text-[var(--ps-text)] shadow-none hover:border-white/10 hover:bg-white/5 focus:border-white/14 focus:bg-black/20"
-          />
-
+        <div className="ml-2 flex items-center gap-1">
           <Button
             type="button"
-            className="rounded-xl bg-white text-black hover:bg-white/90"
-            size="sm"
-            onClick={onOpenExport}
+            variant="ghost"
+            size="icon-sm"
+            className="rounded-lg text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)] disabled:opacity-50"
+            disabled={!canUndo}
+            onClick={onUndo}
           >
-            <Download className="mr-1 size-3.5" />
-            Export
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-undo-2"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="rounded-lg text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)] disabled:opacity-50"
+            disabled={!canRedo}
+            onClick={onRedo}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-redo-2"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg>
           </Button>
         </div>
-      </header>
-    </TooltipProvider>
+
+        <div className="ml-2 flex items-center rounded-xl bg-black/20 px-2 py-1">
+          <input
+            type="text"
+            value={documentName}
+            onChange={onDocumentNameChange}
+            className="h-6 w-32 bg-transparent text-sm text-[var(--ps-text)] placeholder:text-[var(--ps-text-dim)] hover:text-[var(--ps-text)] focus:outline-none focus:ring-0"
+            placeholder="Design name"
+          />
+        </div>
+      </div>
+
+      {/* Right: Actions */}
+      <div className="flex items-center gap-4">
+        <Button 
+          className="h-8 gap-2 rounded-xl bg-[var(--ps-accent)] text-xs font-semibold text-black hover:bg-[var(--ps-accent)] hover:brightness-110"
+          onClick={onOpenExport}
+        >
+          <ChevronDown className="size-3.5" />
+          Export
+        </Button>
+
+        <div className="flex size-8 items-center justify-center rounded-full border border-[var(--ps-border-strong)] text-[var(--ps-text-muted)] bg-[var(--ps-panel)]">
+          <User className="size-4" />
+        </div>
+      </div>
+    </header>
   )
 }

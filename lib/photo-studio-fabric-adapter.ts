@@ -76,6 +76,10 @@ type CropRuntimeObject = PhotoStudioRuntimeObject & {
   cropY?: number
 }
 
+type PathRuntimeObject = PhotoStudioRuntimeObject & {
+  path?: (string | number)[][]
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
@@ -424,6 +428,28 @@ async function createObjectFromLayer(params: {
         stroke: layer.stroke ?? layer.fill,
         strokeWidth: layer.strokeWidth ?? 4,
       }) as PhotoStudioRuntimeObject
+    } else if (layer.shape === "star") {
+      const points = [
+        { x: 100, y: 10 },
+        { x: 125, y: 70 },
+        { x: 190, y: 70 },
+        { x: 140, y: 110 },
+        { x: 160, y: 170 },
+        { x: 100, y: 135 },
+        { x: 40, y: 170 },
+        { x: 60, y: 110 },
+        { x: 10, y: 70 },
+        { x: 75, y: 70 },
+      ]
+      object = new fabricModule.Polygon(points, {
+        fill: layer.fill,
+      }) as PhotoStudioRuntimeObject
+    } else if (layer.shape === 'freehand' && layer.path) {
+      object = new fabricModule.Path(layer.path, {
+        fill: layer.fill,
+        stroke: layer.stroke ?? layer.fill,
+        strokeWidth: layer.strokeWidth ?? 4,
+      }) as PhotoStudioRuntimeObject
     } else {
       object = new fabricModule.Rect({
         width: layer.transform.width,
@@ -575,6 +601,7 @@ function serializeObjectToLayer(params: {
     fill: typeof object.fill === "string" ? object.fill : "#ffffff",
     fillOpacity: Math.round((object.opacity ?? 1) * 100),
     cornerRadius: (object as RadiusRuntimeObject).rx ?? 0,
+    path: object.photoStudioShapeKind === 'freehand' && (object as PathRuntimeObject).path ? (object as PathRuntimeObject).path!.map((cmd: (string | number)[]) => cmd.join(' ')).join(' ') : undefined,
   }
 
   return layerId

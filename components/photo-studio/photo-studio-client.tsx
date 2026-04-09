@@ -144,6 +144,10 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         isAdjustmentsPanelOpen={editor.isAdjustmentsPanelOpen}
         onOpenAdjustments={editor.openAdjustmentsPanel}
         onCloseAdjustments={editor.closeAdjustmentsPanel}
+        drawState={editor.drawState}
+        onDrawToolChange={editor.onDrawToolChange}
+        onBrushWidthChange={editor.onBrushWidthChange}
+        onBrushColorChange={editor.onBrushColorChange}
       />
 
       <PhotoStudioExportDialog

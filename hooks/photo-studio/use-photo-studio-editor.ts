@@ -37,6 +37,8 @@ import type {
   PhotoStudioPanel,
   PhotoStudioPreset,
   PhotoStudioShapeKind,
+  PhotoStudioDrawState,
+  PhotoStudioDrawTool,
   PhotoStudioTool,
 } from "@/types/photo-studio"
 import type { ProjectFileWithUrls } from "@/types/workspace"
@@ -160,7 +162,9 @@ function getContextToolbarAnchor(
     return null
   }
 
-  const activeObject = canvas.getActiveObject() as BoundsRuntimeObject | undefined
+  const activeObject = canvas.getActiveObject() as
+    | BoundsRuntimeObject
+    | undefined
   const bounds = activeObject?.getBoundingRect?.()
   if (!bounds) {
     return null
@@ -202,6 +206,24 @@ export function usePhotoStudioEditor({
     initialDocument?.activeLayerIds ?? []
   )
   const [activeTool, setActiveTool] = useState<PhotoStudioTool>("select")
+  const [drawState, setDrawState] = useState<PhotoStudioDrawState>({
+    drawTool: "brush",
+    brushWidth: 10,
+    brushColor: "#000000",
+  })
+
+  const onDrawToolChange = useCallback((drawTool: PhotoStudioDrawTool) => {
+    setDrawState((prev) => ({ ...prev, drawTool }))
+  }, [])
+
+  const onBrushWidthChange = useCallback((brushWidth: number) => {
+    setDrawState((prev) => ({ ...prev, brushWidth }))
+  }, [])
+
+  const onBrushColorChange = useCallback((brushColor: string) => {
+    setDrawState((prev) => ({ ...prev, brushColor }))
+  }, [])
+
   const [isLeftPanelCollapsed, setIsLeftPanelCollapsed] = useState(false)
   const [isAdjustmentsPanelOpen, setIsAdjustmentsPanelOpen] = useState(false)
   const [contextToolbarAnchor, setContextToolbarAnchor] = useState<{
@@ -697,6 +719,25 @@ export function usePhotoStudioEditor({
         object = new fabricModule.Line([0, 0, 260, 0], {
           stroke: "#28353d",
           strokeWidth: 4,
+        }) as PhotoStudioRuntimeObject
+      } else if (kind === "star") {
+        // A simple 5-pointed star polygon
+        const points = [
+          { x: 100, y: 10 },
+          { x: 125, y: 70 },
+          { x: 190, y: 70 },
+          { x: 140, y: 110 },
+          { x: 160, y: 170 },
+          { x: 100, y: 135 },
+          { x: 40, y: 170 },
+          { x: 60, y: 110 },
+          { x: 10, y: 70 },
+          { x: 75, y: 70 },
+        ]
+        object = new fabricModule.Polygon(points, {
+          fill: "#f3efe8",
+          stroke: "#28353d",
+          strokeWidth: 2,
         }) as PhotoStudioRuntimeObject
       } else {
         object = new fabricModule.Rect({
@@ -1614,6 +1655,63 @@ export function usePhotoStudioEditor({
     setIsAdjustmentsPanelOpen(false)
   }, [activeDocument?.id])
 
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const fabricModule = fabricRef.current
+    if (!canvas || !fabricModule) {
+      return
+    }
+
+    if (drawState.drawTool === "brush" || drawState.drawTool === "highlighter") {
+      canvas.isDrawingMode = true
+      const brush = new fabricModule.PencilBrush(canvas)
+      brush.width = drawState.brushWidth
+      
+      if (drawState.drawTool === "highlighter") {
+        const color = new fabricModule.Color(drawState.brushColor)
+        color.setAlpha(0.5)
+        brush.color = color.toRgba()
+      } else {
+        const color = new fabricModule.Color(drawState.brushColor)
+        color.setAlpha(1)
+        brush.color = color.toRgba()
+      }
+      canvas.freeDrawingBrush = brush
+    } else {
+      canvas.isDrawingMode = false
+    }
+  }, [drawState, canvasInstance, fabricModule])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) {
+      return
+    }
+
+    const onPathCreated = (e: { path?: PhotoStudioRuntimeObject }) => {
+      const path = e.path
+      if (!path) return
+
+      const currentDocument = activeDocumentRef.current
+      if (currentDocument) {
+        history.push(currentDocument)
+      }
+
+      path.photoStudioLayerId = crypto.randomUUID()
+      path.photoStudioLayerType = "shape"
+      path.photoStudioLayerName = "Freehand Path"
+      path.photoStudioShapeKind = "freehand"
+      
+      syncDocumentFromCanvas(false)
+    }
+
+    canvas.on("path:created", onPathCreated)
+    return () => {
+      canvas.off("path:created", onPathCreated)
+    }
+  }, [canvasInstance, history, syncDocumentFromCanvas])
+
   usePhotoStudioCanvasEvents({
     canvas: canvasInstance,
     onSelectionChange: syncSelectionFromCanvas,
@@ -1800,5 +1898,9 @@ export function usePhotoStudioEditor({
     exportDocument,
     updateDocumentName,
     isTextInputTarget,
+    drawState,
+    onDrawToolChange,
+    onBrushWidthChange,
+    onBrushColorChange,
   }
 }

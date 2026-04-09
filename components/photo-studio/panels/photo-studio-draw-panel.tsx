@@ -1,16 +1,16 @@
 "use client"
 
-import { Pencil } from "lucide-react"
+import { MousePointer2, Pencil, Highlighter } from "lucide-react"
 
 import { PhotoStudioColorPicker } from "@/components/photo-studio/photo-studio-color-picker"
-import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
+import type { PhotoStudioDrawTool } from "@/types/photo-studio"
 
 type PhotoStudioDrawPanelProps = {
-  isDrawing: boolean
+  drawTool: PhotoStudioDrawTool
   brushWidth: number
   brushColor: string
-  onToggleDrawing: () => void
+  onDrawToolChange: (tool: PhotoStudioDrawTool) => void
   onBrushWidthChange: (width: number) => void
   onBrushColorChange: (color: string) => void
 }
@@ -19,51 +19,75 @@ const sliderTrackClass =
   "[&_[data-slot=slider-range]]:bg-[var(--ps-accent)] [&_[data-slot=slider-thumb]]:size-3 [&_[data-slot=slider-thumb]]:border-[var(--ps-accent)] [&_[data-slot=slider-thumb]]:rounded-full [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-track]]:rounded-full [&_[data-slot=slider-track]]:bg-white/10"
 
 export function PhotoStudioDrawPanel({
-  isDrawing,
+  drawTool,
   brushWidth,
   brushColor,
-  onToggleDrawing,
+  onDrawToolChange,
   onBrushWidthChange,
   onBrushColorChange,
 }: PhotoStudioDrawPanelProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-[var(--ps-border)] px-4 py-4">
-        <h3 className="text-sm font-medium text-[var(--ps-text)]">
-          Freehand Draw
+        <h3 className="text-sm font-bold tracking-wider text-white uppercase">
+          Tool
         </h3>
-        <p className="mt-1 text-[11px] text-[var(--ps-text-dim)]">
-          Draw directly on the canvas with a brush
-        </p>
       </div>
 
-      <div className="space-y-5 px-4 py-4">
-        <Button
-          type="button"
-          variant={isDrawing ? "default" : "outline"}
-          className={
-            isDrawing
-              ? "w-full rounded-xl bg-[var(--ps-accent)] text-white hover:bg-[var(--ps-accent)]/90"
-              : "w-full rounded-xl border-white/10 bg-white/5 text-[var(--ps-text)] hover:bg-white/8"
-          }
-          onClick={onToggleDrawing}
-        >
-          <Pencil className="size-4" />
-          {isDrawing ? "Stop Drawing" : "Start Drawing"}
-        </Button>
+      <div className="space-y-6 px-4 py-4">
+        {/* Tool Selection */}
+        <div className="flex w-full overflow-hidden rounded-md border border-[var(--ps-border)] bg-[var(--ps-panel-strong)]">
+          <button
+            type="button"
+            className={`flex flex-1 items-center justify-center gap-2 border-r border-[var(--ps-border)] px-2 py-2.5 text-xs transition ${
+              drawTool === "selection"
+                ? "border-b-2 border-b-[var(--ps-accent)] bg-[var(--ps-accent)]/20 text-[var(--ps-accent)]"
+                : "text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)]"
+            }`}
+            onClick={() => onDrawToolChange("selection")}
+          >
+            <MousePointer2 className="size-4" />
+            Selection
+          </button>
+          <button
+            type="button"
+            className={`flex flex-1 items-center justify-center gap-2 border-r border-[var(--ps-border)] px-2 py-2.5 text-xs transition ${
+              drawTool === "brush"
+                ? "border-b-2 border-b-[var(--ps-accent)] bg-[var(--ps-accent)]/20 text-[var(--ps-accent)]"
+                : "text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)]"
+            }`}
+            onClick={() => onDrawToolChange("brush")}
+          >
+            <Pencil className="size-4" />
+            Brush
+          </button>
+          <button
+            type="button"
+            className={`flex flex-1 items-center justify-center gap-2 px-2 py-2.5 text-xs transition ${
+              drawTool === "highlighter"
+                ? "border-b-2 border-b-[var(--ps-accent)] bg-[var(--ps-accent)]/20 text-[var(--ps-accent)]"
+                : "text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)]"
+            }`}
+            onClick={() => onDrawToolChange("highlighter")}
+          >
+            <Highlighter className="size-4" />
+            Highlighter
+          </button>
+        </div>
 
-        <div>
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs text-[var(--ps-text-muted)]">
-              Brush Size
+        {/* Stroke Width */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-[var(--ps-text)]">
+              Stroke Width
             </span>
-            <span className="text-[11px] tabular-nums text-[var(--ps-text-dim)]">
-              {brushWidth}px
-            </span>
+            <div className="flex h-8 w-16 items-center justify-center rounded-md border border-[var(--ps-border-strong)] bg-black/20 text-sm text-[var(--ps-text)]">
+              {brushWidth}
+            </div>
           </div>
           <Slider
             min={1}
-            max={50}
+            max={100}
             step={1}
             value={[brushWidth]}
             onValueChange={([v]) => onBrushWidthChange(v)}
@@ -71,22 +95,23 @@ export function PhotoStudioDrawPanel({
           />
         </div>
 
+        {/* Color */}
         <div>
-          <span className="mb-2 block text-xs text-[var(--ps-text-muted)]">
-            Brush Color
-          </span>
-          <div className="flex items-center gap-3">
-            <PhotoStudioColorPicker
-              value={brushColor}
-              onChange={onBrushColorChange}
-              label="Brush color"
-            />
-            <span className="text-xs text-[var(--ps-text-dim)]">
-              {brushColor}
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-sm font-medium text-[var(--ps-text)]">
+              Color
             </span>
+            <div className="h-8 w-10 overflow-hidden rounded-sm border border-[var(--ps-border-strong)]">
+              <PhotoStudioColorPicker
+                value={brushColor}
+                onChange={onBrushColorChange}
+                label="Brush color"
+                className="h-full w-full border-0 p-0"
+              />
+            </div>
           </div>
         </div>
-      </div>
+</div>
     </div>
   )
 }

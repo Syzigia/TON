@@ -1,6 +1,6 @@
 "use client"
 
-import { Circle, Diamond, Minus, Square, Triangle } from "lucide-react"
+import { Circle, Diamond, Minus, Square, Star, Triangle } from "lucide-react"
 
 type VisiblePhotoStudioShapeKind =
   | "rect"
@@ -8,21 +8,22 @@ type VisiblePhotoStudioShapeKind =
   | "ellipse"
   | "triangle"
   | "line"
+  | "star"
 
 type PhotoStudioShapesPanelProps = {
   onAddShape: (kind: VisiblePhotoStudioShapeKind) => void
 }
 
 const SHAPES: Array<{
-  label: string
   kind: VisiblePhotoStudioShapeKind
   icon: typeof Square
 }> = [
-  { label: "Rectangle", kind: "rect", icon: Square },
-  { label: "Circle", kind: "circle", icon: Circle },
-  { label: "Ellipse", kind: "ellipse", icon: Diamond },
-  { label: "Triangle", kind: "triangle", icon: Triangle },
-  { label: "Line", kind: "line", icon: Minus },
+  { kind: "rect", icon: Square },
+  { kind: "circle", icon: Circle },
+  { kind: "ellipse", icon: Diamond },
+  { kind: "triangle", icon: Triangle },
+  { kind: "line", icon: Minus },
+  { kind: "star", icon: Star },
 ]
 
 export function PhotoStudioShapesPanel({
@@ -38,25 +39,15 @@ export function PhotoStudioShapesPanel({
           Add geometric elements and style them from the floating toolbar.
         </p>
       </div>
-      <div className="grid grid-cols-2 gap-3 p-4">
-        {SHAPES.map(({ label, kind, icon: Icon }) => (
+      <div className="grid grid-cols-3 gap-3 p-4">
+        {SHAPES.map(({ kind, icon: Icon }) => (
           <button
             key={kind}
             type="button"
             onClick={() => onAddShape(kind)}
-            className="flex flex-col items-start gap-3 rounded-[22px] border border-white/8 bg-[var(--ps-panel-strong)] px-4 py-4 text-left transition hover:border-[var(--ps-border-strong)] hover:bg-[#162125]"
+            className="flex aspect-square items-center justify-center rounded-md border border-transparent bg-[var(--ps-panel-strong)] text-[var(--ps-text)] transition hover:bg-[var(--ps-accent-soft)] hover:text-[var(--ps-accent)] focus:border-[var(--ps-accent)] focus:outline-none"
           >
-            <div className="flex size-10 items-center justify-center rounded-xl bg-[var(--ps-accent-soft)] text-[var(--ps-accent)]">
-              <Icon className="size-4" />
-            </div>
-            <div>
-              <div className="text-sm font-medium text-[var(--ps-text)]">
-                {label}
-              </div>
-              <div className="text-xs text-[var(--ps-text-muted)]">
-                Insert shape layer
-              </div>
-            </div>
+            <Icon className="size-8 stroke-[1.5]" />
           </button>
         ))}
       </div>

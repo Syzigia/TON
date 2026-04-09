@@ -36,17 +36,7 @@ export function PhotoStudioCanvasViewport({
   return (
     <div
       ref={containerRef}
-      className="photo-studio-grid relative flex flex-1 items-center justify-center overflow-hidden bg-[#161a1d]"
-      style={{
-        backgroundImage: `
-          linear-gradient(45deg, rgba(0, 0, 0, 0.1) 25%, transparent 25%),
-          linear-gradient(-45deg, rgba(0, 0, 0, 0.1) 25%, transparent 25%),
-          linear-gradient(45deg, transparent 75%, rgba(0, 0, 0, 0.1) 75%),
-          linear-gradient(-45deg, transparent 75%, rgba(0, 0, 0, 0.1) 75%)
-        `,
-        backgroundSize: "20px 20px",
-        backgroundPosition: "0 0, 0 10px, 10px -10px, -10px 0px",
-      }}
+      className="photo-studio-grid relative flex h-full w-full flex-1 items-center justify-center overflow-hidden"
     >
       <canvas ref={canvasRef} />
 

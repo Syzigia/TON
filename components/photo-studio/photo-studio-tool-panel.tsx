@@ -4,6 +4,7 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { PhotoStudioImageAdjustmentsPanel } from "@/components/photo-studio/photo-studio-image-adjustments-panel"
+import { PhotoStudioDrawPanel } from "@/components/photo-studio/panels/photo-studio-draw-panel"
 import { PhotoStudioLayersPanel } from "@/components/photo-studio/panels/photo-studio-layers-panel"
 import { PhotoStudioSettingsPanel } from "@/components/photo-studio/panels/photo-studio-settings-panel"
 import { PhotoStudioShapesPanel } from "@/components/photo-studio/panels/photo-studio-shapes-panel"
@@ -15,6 +16,8 @@ import type {
   PhotoStudioLayer,
   PhotoStudioPanel,
   PhotoStudioPreset,
+  PhotoStudioDrawState,
+  PhotoStudioDrawTool,
 } from "@/types/photo-studio"
 import type { ProjectFileWithUrls } from "@/types/workspace"
 
@@ -36,17 +39,7 @@ type PhotoStudioToolPanelProps = {
     fontWeight?: string
     fontStyle?: string
   }) => void
-  onAddShape: (
-    kind:
-      | "rect"
-      | "circle"
-      | "ellipse"
-      | "triangle"
-      | "line"
-      | "diamond"
-      | "rounded-rect"
-      | "inverse-triangle"
-  ) => void
+  onAddShape: (kind: import("../../types/photo-studio").PhotoStudioShapeKind) => void
   canvasWidth: number
   canvasHeight: number
   canvasBackground: string
@@ -66,9 +59,7 @@ type PhotoStudioToolPanelProps = {
   adjustmentsLayer: PhotoStudioImageLayer | null
   projectPresets: PhotoStudioPreset[]
   onCloseAdjustments: () => void
-  onChangeImageAdjustments: (
-    patch: Partial<PhotoStudioAdjustmentStack>
-  ) => void
+  onChangeImageAdjustments: (patch: Partial<PhotoStudioAdjustmentStack>) => void
   onChangeImageFilter: (
     filterName: "none" | "mono" | "warm" | "invert" | "soft"
   ) => void
@@ -80,6 +71,10 @@ type PhotoStudioToolPanelProps = {
   }) => void
   onResetImageCrop: () => void
   onApplyPreset: (presetId: string) => void
+  drawState: PhotoStudioDrawState
+  onDrawToolChange: (tool: PhotoStudioDrawTool) => void
+  onBrushWidthChange: (width: number) => void
+  onBrushColorChange: (color: string) => void
 }
 
 export function PhotoStudioToolPanel({
@@ -117,6 +112,10 @@ export function PhotoStudioToolPanel({
   onChangeImageCrop,
   onResetImageCrop,
   onApplyPreset,
+  drawState,
+  onDrawToolChange,
+  onBrushWidthChange,
+  onBrushColorChange,
 }: PhotoStudioToolPanelProps) {
   if (isCollapsed) {
     return (
@@ -125,7 +124,7 @@ export function PhotoStudioToolPanel({
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="rounded-full border border-white/10 bg-white/5 text-[var(--ps-text-muted)] hover:bg-white/8"
+          className="rounded border border-[#333] bg-[#2a2a2a] text-[#aaa] hover:bg-[#333] hover:text-white"
           onClick={onToggleCollapsed}
         >
           <PanelLeftOpen className="size-4" />
@@ -159,7 +158,7 @@ export function PhotoStudioToolPanel({
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="rounded-full border border-white/10 bg-white/5 text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+          className="rounded border border-[#333] bg-[#2a2a2a] text-[#aaa] hover:bg-[#333] hover:text-white"
           onClick={onToggleCollapsed}
         >
           <PanelLeftClose className="size-4" />
@@ -182,6 +181,17 @@ export function PhotoStudioToolPanel({
 
       {activePanel === "shapes" ? (
         <PhotoStudioShapesPanel onAddShape={onAddShape} />
+      ) : null}
+
+      {activePanel === "draw" ? (
+        <PhotoStudioDrawPanel
+          drawTool={drawState.drawTool}
+          brushWidth={drawState.brushWidth}
+          brushColor={drawState.brushColor}
+          onDrawToolChange={onDrawToolChange}
+          onBrushWidthChange={onBrushWidthChange}
+          onBrushColorChange={onBrushColorChange}
+        />
       ) : null}
 
       {activePanel === "layers" ? (

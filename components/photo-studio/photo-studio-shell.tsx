@@ -14,6 +14,8 @@ import type {
   PhotoStudioLayer,
   PhotoStudioPanel,
   PhotoStudioPreset,
+  PhotoStudioDrawState,
+  PhotoStudioDrawTool,
   PhotoStudioTool,
 } from "@/types/photo-studio"
 import type { ProjectFileWithUrls } from "@/types/workspace"
@@ -52,17 +54,7 @@ type PhotoStudioShellProps = {
     fontWeight?: string
     fontStyle?: string
   }) => void
-  onAddShape: (
-    kind:
-      | "rect"
-      | "circle"
-      | "ellipse"
-      | "triangle"
-      | "line"
-      | "diamond"
-      | "rounded-rect"
-      | "inverse-triangle"
-  ) => void
+  onAddShape: (kind: import("../../types/photo-studio").PhotoStudioShapeKind) => void
   layers: PhotoStudioLayer[]
   selectedLayerIds: string[]
   onSelectLayer: (layerId: string) => void
@@ -128,6 +120,10 @@ type PhotoStudioShellProps = {
   isAdjustmentsPanelOpen: boolean
   onOpenAdjustments: () => void
   onCloseAdjustments: () => void
+  drawState: PhotoStudioDrawState
+  onDrawToolChange: (tool: PhotoStudioDrawTool) => void
+  onBrushWidthChange: (width: number) => void
+  onBrushColorChange: (color: string) => void
 }
 
 export function PhotoStudioShell({
@@ -205,11 +201,14 @@ export function PhotoStudioShell({
   isAdjustmentsPanelOpen,
   onOpenAdjustments,
   onCloseAdjustments,
+  drawState,
+  onDrawToolChange,
+  onBrushWidthChange,
+  onBrushColorChange,
 }: PhotoStudioShellProps) {
   return (
-    <div className="photo-studio-theme relative flex min-h-0 flex-1 flex-col">
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(1200px_480px_at_32%_-12%,rgba(25,184,170,0.14),transparent_70%),radial-gradient(760px_360px_at_100%_0%,rgba(7,91,85,0.28),transparent_72%),linear-gradient(180deg,#091013_0%,#081114_36%,#070d10_100%)]" />
-      <div className="mx-auto flex min-h-0 w-full max-w-[1800px] flex-1 flex-col">
+    <div className="photo-studio-theme relative flex h-screen w-full flex-col overflow-hidden bg-[var(--ps-bg)]">
+      <div className="flex h-full w-full flex-1 flex-col">
         <PhotoStudioNavbar
           projectId={projectId}
           projectName={projectName}
@@ -224,8 +223,8 @@ export function PhotoStudioShell({
           onOpenExport={onOpenExport}
         />
 
-        <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[30px] border border-[var(--ps-border)] bg-[var(--ps-surface)] shadow-[var(--ps-shadow)]">
-          <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 w-full flex-1">
+          <div className="flex h-full w-full border-t border-[var(--ps-border)] bg-[var(--ps-surface)] shadow-[var(--ps-shadow)]">
             <PhotoStudioSidebarRail
               activePanel={activePanel}
               isSelectActive={activeTool === "select"}
@@ -276,6 +275,10 @@ export function PhotoStudioShell({
               onChangeImageCrop={onChangeImageCrop}
               onResetImageCrop={onResetImageCrop}
               onApplyPreset={onApplyPreset}
+              drawState={drawState}
+              onDrawToolChange={onDrawToolChange}
+              onBrushWidthChange={onBrushWidthChange}
+              onBrushColorChange={onBrushColorChange}
             />
 
             <div className="flex min-w-0 flex-1">

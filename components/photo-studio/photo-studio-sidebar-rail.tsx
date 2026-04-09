@@ -2,12 +2,13 @@
 
 import type { ComponentType } from "react"
 import {
-  Files,
-  Layers3,
-  MousePointer2,
-  PanelsTopLeft,
+  Image as ImageIcon,
+  LayoutTemplate,
+  PenTool,
   Shapes,
+  Smile,
   Type,
+  UploadCloud,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -19,11 +20,18 @@ const PANELS: Array<{
   shortLabel: string
   icon: ComponentType<{ className?: string }>
 }> = [
-  { panel: "workspace", label: "Assets", shortLabel: "A", icon: Files },
+  {
+    panel: "templates",
+    label: "Templates",
+    shortLabel: "T",
+    icon: LayoutTemplate,
+  },
   { panel: "text", label: "Text", shortLabel: "T", icon: Type },
+  { panel: "workspace", label: "Images", shortLabel: "I", icon: ImageIcon },
+  { panel: "icons", label: "Icons", shortLabel: "I", icon: Smile },
   { panel: "shapes", label: "Shapes", shortLabel: "S", icon: Shapes },
-  { panel: "layers", label: "Layers", shortLabel: "L", icon: Layers3 },
-  { panel: "canvas", label: "Canvas", shortLabel: "C", icon: PanelsTopLeft },
+  { panel: "draw", label: "Draw", shortLabel: "D", icon: PenTool },
+  { panel: "upload", label: "Upload", shortLabel: "U", icon: UploadCloud },
 ]
 
 type PhotoStudioSidebarRailProps = {
@@ -40,7 +48,7 @@ export function PhotoStudioSidebarRail({
   onSelectPanel,
 }: PhotoStudioSidebarRailProps) {
   return (
-    <aside className="flex h-full w-[72px] flex-col items-center border-r border-[var(--ps-border)] bg-[var(--ps-rail)] py-2">
+    <aside className="flex h-full w-[80px] flex-col items-center border-r border-[#333] bg-[#1a1a1a] py-2">
       <div className="flex w-full flex-col items-center gap-1">
         {PANELS.map(({ panel, label, icon: Icon }) => (
           <button
@@ -49,16 +57,13 @@ export function PhotoStudioSidebarRail({
             onClick={() => onSelectPanel(panel)}
             aria-label={label}
             className={cn(
-              "group relative flex w-full flex-col items-center gap-1.5 py-3 text-[10px] font-medium transition",
+              "group relative flex w-[72px] flex-col items-center gap-1.5 rounded-lg py-3 text-[10px] font-medium transition",
               activePanel === panel
-                ? "bg-white/5 text-[var(--ps-text)]"
-                : "text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)]"
+                ? "bg-[#2b2b2b] text-white"
+                : "text-[#aaaaaa] hover:bg-[#2b2b2b] hover:text-white"
             )}
           >
-            {activePanel === panel && (
-              <div className="absolute top-1/2 left-0 h-8 w-1 -translate-y-1/2 rounded-r-full bg-[var(--ps-accent)]" />
-            )}
-            <Icon className="size-6" />
+            <Icon className="size-6 stroke-[1.5]" />
             <span className="leading-none">{label}</span>
           </button>
         ))}

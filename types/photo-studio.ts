@@ -25,6 +25,9 @@ export type PhotoStudioTool =
   | "ai"
   | "layers"
   | "canvas"
+  | "templates"
+  | "icons"
+  | "upload"
 
 export type PhotoStudioPanel =
   | "workspace"
@@ -34,6 +37,9 @@ export type PhotoStudioPanel =
   | "ai"
   | "layers"
   | "canvas"
+  | "templates"
+  | "icons"
+  | "upload"
 
 export type PhotoStudioSurfaceState = "idle" | "booting" | "ready" | "failed"
 
@@ -59,6 +65,7 @@ export type PhotoStudioShapeKind =
   | "rounded-rect"
   | "inverse-triangle"
   | "freehand"
+  | "star"
 
 export type PhotoStudioMaskShape = "rect" | "circle" | "ellipse" | "polygon"
 
@@ -147,6 +154,7 @@ export type PhotoStudioShapeLayer = PhotoStudioLayerBase & {
   fill: string
   fillOpacity?: number
   cornerRadius?: number
+  path?: string
 }
 
 export type PhotoStudioGroupLayer = PhotoStudioLayerBase & {
@@ -249,8 +257,10 @@ export type PhotoStudioGeneratedFileRequest = {
   dataUrl: string
 }
 
+export type PhotoStudioDrawTool = "selection" | "brush" | "highlighter"
+
 export type PhotoStudioDrawState = {
-  isDrawing: boolean
+  drawTool: PhotoStudioDrawTool
   brushWidth: number
   brushColor: string
 }
