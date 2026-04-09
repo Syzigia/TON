@@ -15,6 +15,7 @@ import {
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { PhotoStudioColorField } from "@/components/photo-studio/photo-studio-color-picker"
 import { Input } from "@/components/ui/input"
 import {
   Popover,
@@ -35,6 +36,25 @@ import type {
   PhotoStudioLayer,
   PhotoStudioPreset,
 } from "@/types/photo-studio"
+
+const TEXT_FONT_FAMILIES = [
+  "Arial",
+  "Helvetica Neue",
+  "Verdana",
+  "Trebuchet MS",
+  "Tahoma",
+  "Georgia",
+  "Palatino Linotype",
+  "Times New Roman",
+  "Garamond",
+  "Courier New",
+  "Lucida Console",
+  "Impact",
+] as const
+
+const TEXT_FONT_SIZES = [
+  12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 56, 64, 72, 84, 96,
+] as const
 
 function deriveFilterValue(layer: PhotoStudioLayer | null) {
   if (layer?.type !== "image") {
@@ -64,6 +84,16 @@ function deriveFilterValue(layer: PhotoStudioLayer | null) {
   }
 
   return "none"
+}
+
+function getTextFontSizeOptions(currentSize: number) {
+  return Array.from(new Set([...TEXT_FONT_SIZES, currentSize])).sort(
+    (left, right) => left - right
+  )
+}
+
+function getTextFontFamilyOptions(currentFamily: string) {
+  return Array.from(new Set([...TEXT_FONT_FAMILIES, currentFamily]))
 }
 
 const fieldClassName =
@@ -526,15 +556,17 @@ export function PhotoStudioContextToolbar({
 
         {activeLayer?.type === "shape" ? (
           <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/8 bg-white/4 px-2 py-2">
-            <Input
+            <PhotoStudioColorField
               value={activeLayer.fill}
-              onChange={(event) => onChangeFill(event.target.value)}
-              className={cn(fieldClassName, "w-24")}
+              onChange={onChangeFill}
+              label="Fill color"
+              inputClassName={cn(fieldClassName, "w-24")}
             />
-            <Input
+            <PhotoStudioColorField
               value={activeLayer.stroke ?? "#28353d"}
-              onChange={(event) => onChangeStroke(event.target.value)}
-              className={cn(fieldClassName, "w-24")}
+              onChange={onChangeStroke}
+              label="Stroke color"
+              inputClassName={cn(fieldClassName, "w-24")}
             />
             <Input
               type="number"
@@ -556,25 +588,47 @@ export function PhotoStudioContextToolbar({
               }
               className={cn(fieldClassName, "w-40")}
             />
-            <Input
-              type="number"
-              value={activeLayer.fontSize}
-              onChange={(event) =>
-                onChangeTextStyle({ fontSize: Number(event.target.value) || 16 })
+            <Select
+              value={String(activeLayer.fontSize)}
+              onValueChange={(value) =>
+                onChangeTextStyle({ fontSize: Number(value) || 16 })
               }
-              className={cn(fieldClassName, "w-[4.5rem]")}
-            />
-            <Input
+            >
+              <SelectTrigger className="w-[5.5rem]">
+                <SelectValue placeholder="Size" />
+              </SelectTrigger>
+              <SelectContent>
+                {getTextFontSizeOptions(activeLayer.fontSize).map((fontSize) => (
+                  <SelectItem key={fontSize} value={String(fontSize)}>
+                    {fontSize}px
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
               value={activeLayer.fontFamily}
-              onChange={(event) =>
-                onChangeTextStyle({ fontFamily: event.target.value })
+              onValueChange={(value) =>
+                onChangeTextStyle({ fontFamily: value })
               }
-              className={cn(fieldClassName, "w-28")}
-            />
-            <Input
+            >
+              <SelectTrigger className="w-[11rem]">
+                <SelectValue placeholder="Font" />
+              </SelectTrigger>
+              <SelectContent>
+                {getTextFontFamilyOptions(activeLayer.fontFamily).map(
+                  (fontFamily) => (
+                    <SelectItem key={fontFamily} value={fontFamily}>
+                      <span style={{ fontFamily }}>{fontFamily}</span>
+                    </SelectItem>
+                  )
+                )}
+              </SelectContent>
+            </Select>
+            <PhotoStudioColorField
               value={activeLayer.fill}
-              onChange={(event) => onChangeTextStyle({ fill: event.target.value })}
-              className={cn(fieldClassName, "w-24")}
+              onChange={(color) => onChangeTextStyle({ fill: color })}
+              label="Text color"
+              inputClassName={cn(fieldClassName, "w-24")}
             />
             <Button
               type="button"

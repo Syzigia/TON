@@ -1,5 +1,6 @@
 "use client"
 
+import { PhotoStudioColorField } from "@/components/photo-studio/photo-studio-color-picker"
 import { Input } from "@/components/ui/input"
 
 type PhotoStudioSettingsPanelProps = {
@@ -90,17 +91,12 @@ export function PhotoStudioSettingsPanel({
           <span className="text-xs font-semibold tracking-[0.16em] text-[var(--ps-text-dim)] uppercase">
             Background
           </span>
-          <div className="flex items-center gap-3 rounded-[22px] border border-white/10 bg-black/20 p-2">
-            <input
-              type="color"
+          <div className="rounded-[22px] border border-white/10 bg-black/20 p-2">
+            <PhotoStudioColorField
               value={canvasBackground}
-              onChange={(event) => onCanvasBackgroundChange(event.target.value)}
-              className="h-10 w-12 border border-white/10 bg-transparent"
-            />
-            <Input
-              value={canvasBackground}
-              onChange={(event) => onCanvasBackgroundChange(event.target.value)}
-              className="h-10 border-none bg-transparent px-1 text-[var(--ps-text)] shadow-none"
+              onChange={onCanvasBackgroundChange}
+              label="Canvas background"
+              inputClassName="h-10 border-none bg-transparent px-1 text-[var(--ps-text)] shadow-none"
             />
           </div>
         </label>

@@ -3,6 +3,7 @@
 import { useCallback } from "react"
 import { HexColorPicker, HexColorInput } from "react-colorful"
 
+import { Input } from "@/components/ui/input"
 import {
   Popover,
   PopoverContent,
@@ -26,6 +27,15 @@ type PhotoStudioColorPickerProps = {
   onChange: (color: string) => void
   label?: string
   className?: string
+}
+
+type PhotoStudioColorFieldProps = {
+  value: string
+  onChange: (color: string) => void
+  label?: string
+  className?: string
+  inputClassName?: string
+  pickerClassName?: string
 }
 
 export function PhotoStudioColorPicker({
@@ -97,5 +107,33 @@ export function PhotoStudioColorPicker({
         </div>
       </PopoverContent>
     </Popover>
+  )
+}
+
+export function PhotoStudioColorField({
+  value,
+  onChange,
+  label,
+  className,
+  inputClassName,
+  pickerClassName,
+}: PhotoStudioColorFieldProps) {
+  return (
+    <div className={cn("flex items-center gap-2", className)}>
+      <PhotoStudioColorPicker
+        value={value}
+        onChange={onChange}
+        label={label}
+        className={pickerClassName}
+      />
+      <Input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={cn(
+          "h-9 rounded-xl border-white/10 bg-black/20 px-3 text-xs text-[var(--ps-text)] shadow-none placeholder:text-[var(--ps-text-dim)]",
+          inputClassName
+        )}
+      />
+    </div>
   )
 }
