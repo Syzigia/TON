@@ -1,20 +1,36 @@
 "use client"
 
 import { memo } from "react"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { Download, Expand } from "lucide-react"
+import { Aperture, Download, Expand } from "lucide-react"
 
 export type FileActionButtonsProps = {
   onExpand?: (event: React.MouseEvent) => void
   downloadUrl: string | null
+  photoStudioHref?: string | null
 }
 
 export const FileActionButtons = memo(function FileActionButtons({
   onExpand,
   downloadUrl,
+  photoStudioHref = null,
 }: FileActionButtonsProps) {
   return (
     <div className="flex items-center gap-1">
+      {photoStudioHref ? (
+        <Link href={photoStudioHref} onClick={(event) => event.stopPropagation()}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="rounded-md border border-[#18a094]/35 bg-[#102125] text-[#b5f2ea] hover:bg-[#15343a]"
+          >
+            <Aperture className="size-3.5" />
+          </Button>
+        </Link>
+      ) : null}
+
       {onExpand && (
         <Button
           type="button"

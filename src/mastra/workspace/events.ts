@@ -27,7 +27,10 @@ export function isInternalWorkspacePath(filePath: string): boolean {
     return false
   }
 
-  return INTERNAL_PATH_PREFIXES.some((prefix) => normalized.startsWith(prefix))
+  return (
+    INTERNAL_PATH_PREFIXES.some((prefix) => normalized.startsWith(prefix)) ||
+    normalized.startsWith(".studio/")
+  )
 }
 
 export type WorkspaceEventType =

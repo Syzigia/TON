@@ -1,5 +1,6 @@
 import pLimit from "p-limit"
 import type { WorkspaceFilesystem } from "@mastra/core/workspace"
+import { isPhotoStudioInternalPath } from "@/src/server/projects/photo-studio"
 
 const WORKSPACE_SCAN_CONCURRENCY = 8
 
@@ -40,6 +41,9 @@ export async function scanWorkspaceFiles(
         const entryPath = directoryPath
           ? `${directoryPath}/${entry.name}`
           : entry.name
+        if (isPhotoStudioInternalPath(entryPath)) {
+          continue
+        }
 
         if (entry.type === "directory") {
           queue.push(entryPath)

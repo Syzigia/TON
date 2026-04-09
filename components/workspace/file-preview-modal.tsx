@@ -1,7 +1,8 @@
 "use client"
 
+import Link from "next/link"
 import { useEffect, useState } from "react"
-import { Download } from "lucide-react"
+import { Aperture, Download } from "lucide-react"
 import Lightbox from "yet-another-react-lightbox"
 import Zoom from "yet-another-react-lightbox/plugins/zoom"
 
@@ -96,6 +97,8 @@ export function FilePreviewModal({
   })
 
   if (file.kind === "image") {
+    const photoStudioHref = `/dashboard/${projectId}/photo-studio?source=${encodeURIComponent(file.path)}`
+
     return (
       <Lightbox
         open={open}
@@ -142,6 +145,16 @@ export function FilePreviewModal({
                     Download
                   </Button>
                 </a>
+
+                <Link href={photoStudioHref}>
+                  <Button
+                    type="button"
+                    className="rounded-lg border border-[#1aa99d]/35 bg-[#102125] text-[#c9fbf4] hover:bg-[#16353b]"
+                  >
+                    <Aperture className="size-4" />
+                    Open In Photo Studio
+                  </Button>
+                </Link>
               </div>
             </div>
           ),

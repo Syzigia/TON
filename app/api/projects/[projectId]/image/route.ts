@@ -114,12 +114,14 @@ export async function GET(req: Request, { params }: Params) {
   }
 
   const download = searchParams.get("download") === "1"
+  const mode = searchParams.get("mode") === "source" ? "source" : "preview"
   const width = clampNumber(searchParams.get("w"), 1200, 24, 2400)
   const quality = clampNumber(searchParams.get("q"), 72, 40, 90)
   const version = searchParams.get("v")
   const cacheKey = [
     project.id,
     relativePath,
+    mode,
     width,
     quality,
     download ? 1 : 0,
@@ -129,7 +131,7 @@ export async function GET(req: Request, { params }: Params) {
     ? "private, max-age=31536000, immutable"
     : "private, max-age=300, stale-while-revalidate=86400"
 
-  if (!download) {
+  if (!download && mode === "preview") {
     const cached = getCachedImage(cacheKey)
     if (cached) {
       return new NextResponse(cached.body, {
@@ -179,6 +181,23 @@ export async function GET(req: Request, { params }: Params) {
   }
 
   try {
+    if (mode === "source") {
+      const normalized = await sharp(objectBody, { failOn: "none" })
+        .rotate()
+        .toBuffer()
+
+      const body = new Uint8Array(normalized).buffer
+      const contentDisposition = `inline; filename="${safeFileName}"`
+
+      return new NextResponse(body, {
+        headers: {
+          "Content-Type": originalContentType,
+          "Content-Disposition": contentDisposition,
+          "Cache-Control": cacheControl,
+        },
+      })
+    }
+
     const optimized = await sharp(objectBody, { failOn: "none" })
       .rotate()
       .resize({

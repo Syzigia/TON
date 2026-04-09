@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { ArrowLeft, ChevronRight, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -10,6 +11,7 @@ type WorkspaceBreadcrumb = {
 }
 
 type WorkspaceToolbarProps = {
+  projectId: string
   activeWorkspacePath: string | null
   breadcrumbs: WorkspaceBreadcrumb[]
   visibleItemCount: number
@@ -22,6 +24,7 @@ type WorkspaceToolbarProps = {
 }
 
 export function WorkspaceToolbar({
+  projectId,
   activeWorkspacePath,
   breadcrumbs,
   visibleItemCount,
@@ -75,6 +78,16 @@ export function WorkspaceToolbar({
       </div>
 
       <div className="flex items-center gap-2">
+        <Link href={`/dashboard/${projectId}/photo-studio`}>
+          <Button
+            type="button"
+            size="sm"
+            className="h-9 rounded-lg border border-[#1aa99d]/40 bg-[#102125] px-3.5 text-[10px] font-semibold tracking-[0.16em] text-[#c8f7f0] hover:bg-[#16353b]"
+          >
+            PHOTO STUDIO
+          </Button>
+        </Link>
+
         {activeWorkspacePath && (
           <Button
             type="button"

@@ -3,6 +3,7 @@ type ProjectImageUrlOptions = {
   quality?: number
   version?: string | null
   download?: boolean
+  mode?: "preview" | "source"
 }
 
 export function buildProjectImageUrl(
@@ -26,6 +27,10 @@ export function buildProjectImageUrl(
 
   if (options?.download) {
     params.set("download", "1")
+  }
+
+  if (options?.mode) {
+    params.set("mode", options.mode)
   }
 
   return `/api/projects/${projectId}/image?${params.toString()}`
