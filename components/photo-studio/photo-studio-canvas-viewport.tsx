@@ -36,7 +36,7 @@ export function PhotoStudioCanvasViewport({
   return (
     <div
       ref={containerRef}
-      className="photo-studio-grid relative flex h-full w-full flex-1 items-center justify-center overflow-hidden"
+      className="photo-studio-grid relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden"
     >
       <canvas ref={canvasRef} />
 

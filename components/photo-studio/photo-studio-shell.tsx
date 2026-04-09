@@ -9,10 +9,14 @@ import { PhotoStudioToolPanel } from "@/components/photo-studio/photo-studio-too
 import type {
   PhotoStudioAdjustmentStack,
   PhotoStudioBlendMode,
+  PhotoStudioCanvasPreset,
   PhotoStudioDocument,
   PhotoStudioImageLayer,
+  PhotoStudioIconSearchResult,
   PhotoStudioLayer,
+  PhotoStudioPage,
   PhotoStudioPanel,
+  PhotoStudioPhotoSearchResult,
   PhotoStudioPreset,
   PhotoStudioDrawState,
   PhotoStudioDrawTool,
@@ -45,6 +49,20 @@ type PhotoStudioShellProps = {
   onAssetQueryChange: (value: string) => void
   imageAssets: ProjectFileWithUrls[]
   onAddImage: (file: ProjectFileWithUrls) => void
+  photoQuery: string
+  onPhotoQueryChange: (value: string) => void
+  photoResults: PhotoStudioPhotoSearchResult[]
+  isPhotoSearchLoading: boolean
+  photoSearchError: string | null
+  insertingPhotoId: string | null
+  onInsertPhoto: (photo: PhotoStudioPhotoSearchResult) => Promise<void>
+  iconQuery: string
+  onIconQueryChange: (value: string) => void
+  iconResults: PhotoStudioIconSearchResult[]
+  isIconSearchLoading: boolean
+  iconSearchError: string | null
+  importingIconId: string | null
+  onImportIcon: (iconId: string) => Promise<void>
   onAddText: (preset?: {
     text?: string
     width?: number
@@ -55,6 +73,10 @@ type PhotoStudioShellProps = {
     fontStyle?: string
   }) => void
   onAddShape: (kind: import("../../types/photo-studio").PhotoStudioShapeKind) => void
+  activePage: PhotoStudioPage | null
+  pageThumbnails: Record<string, string>
+  canDeletePage: boolean
+  canvasPresets: PhotoStudioCanvasPreset[]
   layers: PhotoStudioLayer[]
   selectedLayerIds: string[]
   onSelectLayer: (layerId: string) => void
@@ -64,7 +86,13 @@ type PhotoStudioShellProps = {
   onReorderLayers: (displayLayerIds: string[]) => void
   onDuplicateLayer: () => void
   onDeleteLayer: () => void
-  onChangeCanvasSize: (width: number, height: number) => void
+  onApplyCanvasPreset: (presetId: string) => void
+  onApplyCanvasCustomSize: (params: {
+    width: number
+    height: number
+    unit: "px" | "cm" | "in"
+    dpi?: number | null
+  }) => void
   onChangeCanvasBackground: (background: string) => void
   canvasRef: (node: HTMLCanvasElement | null) => void
   containerRef: (node: HTMLDivElement | null) => void
@@ -124,6 +152,11 @@ type PhotoStudioShellProps = {
   onDrawToolChange: (tool: PhotoStudioDrawTool) => void
   onBrushWidthChange: (width: number) => void
   onBrushColorChange: (color: string) => void
+  onSelectPage: (pageId: string) => void
+  onAddPage: () => void
+  onDuplicatePage: () => void
+  onDeletePage: () => void
+  onReorderPages: (pageIds: string[]) => void
 }
 
 export function PhotoStudioShell({
@@ -151,8 +184,26 @@ export function PhotoStudioShell({
   onAssetQueryChange,
   imageAssets,
   onAddImage,
+  photoQuery,
+  onPhotoQueryChange,
+  photoResults,
+  isPhotoSearchLoading,
+  photoSearchError,
+  insertingPhotoId,
+  onInsertPhoto,
+  iconQuery,
+  onIconQueryChange,
+  iconResults,
+  isIconSearchLoading,
+  iconSearchError,
+  importingIconId,
+  onImportIcon,
   onAddText,
   onAddShape,
+  activePage,
+  pageThumbnails,
+  canDeletePage,
+  canvasPresets,
   layers,
   selectedLayerIds,
   onSelectLayer,
@@ -162,7 +213,8 @@ export function PhotoStudioShell({
   onReorderLayers,
   onDuplicateLayer,
   onDeleteLayer,
-  onChangeCanvasSize,
+  onApplyCanvasPreset,
+  onApplyCanvasCustomSize,
   onChangeCanvasBackground,
   canvasRef,
   containerRef,
@@ -205,7 +257,14 @@ export function PhotoStudioShell({
   onDrawToolChange,
   onBrushWidthChange,
   onBrushColorChange,
+  onSelectPage,
+  onAddPage,
+  onDuplicatePage,
+  onDeletePage,
+  onReorderPages,
 }: PhotoStudioShellProps) {
+  const pageCanvas = activePage?.canvas ?? document.pages[0]?.canvas
+
   return (
     <div className="photo-studio-theme relative flex h-screen w-full flex-col overflow-hidden bg-[var(--ps-bg)]">
       <div className="flex h-full w-full flex-1 flex-col">
@@ -241,17 +300,26 @@ export function PhotoStudioShell({
               onAssetQueryChange={onAssetQueryChange}
               imageAssets={imageAssets}
               onAddImage={onAddImage}
+              photoQuery={photoQuery}
+              onPhotoQueryChange={onPhotoQueryChange}
+              photoResults={photoResults}
+              isPhotoSearchLoading={isPhotoSearchLoading}
+              photoSearchError={photoSearchError}
+              insertingPhotoId={insertingPhotoId}
+              onInsertPhoto={onInsertPhoto}
+              iconQuery={iconQuery}
+              onIconQueryChange={onIconQueryChange}
+              iconResults={iconResults}
+              isIconSearchLoading={isIconSearchLoading}
+              iconSearchError={iconSearchError}
+              importingIconId={importingIconId}
+              onImportIcon={onImportIcon}
               onAddText={onAddText}
               onAddShape={onAddShape}
-              canvasWidth={document.canvas.width}
-              canvasHeight={document.canvas.height}
-              canvasBackground={document.canvas.background}
-              onCanvasWidthChange={(value) =>
-                onChangeCanvasSize(value, document.canvas.height)
-              }
-              onCanvasHeightChange={(value) =>
-                onChangeCanvasSize(document.canvas.width, value)
-              }
+              canvas={pageCanvas ?? document.pages[0].canvas}
+              canvasPresets={canvasPresets}
+              onApplyCanvasPreset={onApplyCanvasPreset}
+              onApplyCanvasCustomSize={onApplyCanvasCustomSize}
               onCanvasBackgroundChange={onChangeCanvasBackground}
               layers={layers}
               selectedLayerIds={selectedLayerIds}
@@ -284,6 +352,7 @@ export function PhotoStudioShell({
             <div className="flex min-w-0 flex-1">
               <PhotoStudioSurface
                 projectId={projectId}
+                documentId={document.id}
                 canvasRef={canvasRef}
                 containerRef={containerRef}
                 surfaceState={surfaceState}
@@ -316,12 +385,19 @@ export function PhotoStudioShell({
                 onBringForward={onBringForward}
                 onSendBackward={onSendBackward}
                 onOpenAdjustments={onOpenAdjustments}
-                canvasWidth={document.canvas.width}
-                canvasHeight={document.canvas.height}
+                pages={document.pages}
+                activePageId={document.activePageId}
+                pageThumbnails={pageThumbnails}
+                canDeletePage={canDeletePage}
                 zoom={zoom}
                 onFit={onFit}
                 onZoomIn={onZoomIn}
                 onZoomOut={onZoomOut}
+                onSelectPage={onSelectPage}
+                onAddPage={onAddPage}
+                onDuplicatePage={onDuplicatePage}
+                onDeletePage={onDeletePage}
+                onReorderPages={onReorderPages}
               />
             </div>
           </div>

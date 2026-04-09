@@ -5,16 +5,23 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PhotoStudioImageAdjustmentsPanel } from "@/components/photo-studio/photo-studio-image-adjustments-panel"
 import { PhotoStudioDrawPanel } from "@/components/photo-studio/panels/photo-studio-draw-panel"
+import { PhotoStudioIconsPanel } from "@/components/photo-studio/panels/photo-studio-icons-panel"
 import { PhotoStudioLayersPanel } from "@/components/photo-studio/panels/photo-studio-layers-panel"
+import { PhotoStudioPhotosPanel } from "@/components/photo-studio/panels/photo-studio-photos-panel"
 import { PhotoStudioSettingsPanel } from "@/components/photo-studio/panels/photo-studio-settings-panel"
 import { PhotoStudioShapesPanel } from "@/components/photo-studio/panels/photo-studio-shapes-panel"
 import { PhotoStudioTextPanel } from "@/components/photo-studio/panels/photo-studio-text-panel"
 import { PhotoStudioWorkspacePanel } from "@/components/photo-studio/panels/photo-studio-workspace-panel"
 import type {
   PhotoStudioAdjustmentStack,
+  PhotoStudioCanvas,
+  PhotoStudioCanvasPreset,
+  PhotoStudioCanvasUnit,
   PhotoStudioImageLayer,
+  PhotoStudioIconSearchResult,
   PhotoStudioLayer,
   PhotoStudioPanel,
+  PhotoStudioPhotoSearchResult,
   PhotoStudioPreset,
   PhotoStudioDrawState,
   PhotoStudioDrawTool,
@@ -30,6 +37,20 @@ type PhotoStudioToolPanelProps = {
   onAssetQueryChange: (value: string) => void
   imageAssets: ProjectFileWithUrls[]
   onAddImage: (file: ProjectFileWithUrls) => void
+  photoQuery: string
+  onPhotoQueryChange: (value: string) => void
+  photoResults: PhotoStudioPhotoSearchResult[]
+  isPhotoSearchLoading: boolean
+  photoSearchError: string | null
+  insertingPhotoId: string | null
+  onInsertPhoto: (photo: PhotoStudioPhotoSearchResult) => Promise<void>
+  iconQuery: string
+  onIconQueryChange: (value: string) => void
+  iconResults: PhotoStudioIconSearchResult[]
+  isIconSearchLoading: boolean
+  iconSearchError: string | null
+  importingIconId: string | null
+  onImportIcon: (iconId: string) => Promise<void>
   onAddText: (preset?: {
     text?: string
     width?: number
@@ -40,11 +61,15 @@ type PhotoStudioToolPanelProps = {
     fontStyle?: string
   }) => void
   onAddShape: (kind: import("../../types/photo-studio").PhotoStudioShapeKind) => void
-  canvasWidth: number
-  canvasHeight: number
-  canvasBackground: string
-  onCanvasWidthChange: (value: number) => void
-  onCanvasHeightChange: (value: number) => void
+  canvas: PhotoStudioCanvas
+  canvasPresets: PhotoStudioCanvasPreset[]
+  onApplyCanvasPreset: (presetId: string) => void
+  onApplyCanvasCustomSize: (params: {
+    width: number
+    height: number
+    unit: PhotoStudioCanvasUnit
+    dpi?: number | null
+  }) => void
   onCanvasBackgroundChange: (value: string) => void
   layers: PhotoStudioLayer[]
   selectedLayerIds: string[]
@@ -86,13 +111,26 @@ export function PhotoStudioToolPanel({
   onAssetQueryChange,
   imageAssets,
   onAddImage,
+  photoQuery,
+  onPhotoQueryChange,
+  photoResults,
+  isPhotoSearchLoading,
+  photoSearchError,
+  insertingPhotoId,
+  onInsertPhoto,
+  iconQuery,
+  onIconQueryChange,
+  iconResults,
+  isIconSearchLoading,
+  iconSearchError,
+  importingIconId,
+  onImportIcon,
   onAddText,
   onAddShape,
-  canvasWidth,
-  canvasHeight,
-  canvasBackground,
-  onCanvasWidthChange,
-  onCanvasHeightChange,
+  canvas,
+  canvasPresets,
+  onApplyCanvasPreset,
+  onApplyCanvasCustomSize,
   onCanvasBackgroundChange,
   layers,
   selectedLayerIds,
@@ -175,8 +213,32 @@ export function PhotoStudioToolPanel({
         />
       ) : null}
 
+      {activePanel === "photos" ? (
+        <PhotoStudioPhotosPanel
+          photoQuery={photoQuery}
+          onPhotoQueryChange={onPhotoQueryChange}
+          photoResults={photoResults}
+          isLoading={isPhotoSearchLoading}
+          error={photoSearchError}
+          insertingPhotoId={insertingPhotoId}
+          onInsertPhoto={onInsertPhoto}
+        />
+      ) : null}
+
       {activePanel === "text" ? (
         <PhotoStudioTextPanel onAddText={onAddText} />
+      ) : null}
+
+      {activePanel === "icons" ? (
+        <PhotoStudioIconsPanel
+          iconQuery={iconQuery}
+          onIconQueryChange={onIconQueryChange}
+          iconResults={iconResults}
+          isLoading={isIconSearchLoading}
+          error={iconSearchError}
+          importingIconId={importingIconId}
+          onImportIcon={onImportIcon}
+        />
       ) : null}
 
       {activePanel === "shapes" ? (
@@ -210,11 +272,11 @@ export function PhotoStudioToolPanel({
 
       {activePanel === "canvas" ? (
         <PhotoStudioSettingsPanel
-          canvasWidth={canvasWidth}
-          canvasHeight={canvasHeight}
-          canvasBackground={canvasBackground}
-          onCanvasWidthChange={onCanvasWidthChange}
-          onCanvasHeightChange={onCanvasHeightChange}
+          key={`${canvas.width}-${canvas.height}-${canvas.displayUnit}-${canvas.displayWidth}-${canvas.displayHeight}-${canvas.dpi ?? "none"}-${canvas.presetId ?? "custom"}-${canvas.background}`}
+          canvas={canvas}
+          presets={canvasPresets}
+          onApplyPreset={onApplyCanvasPreset}
+          onApplyCustomSize={onApplyCanvasCustomSize}
           onCanvasBackgroundChange={onCanvasBackgroundChange}
         />
       ) : null}

@@ -3,13 +3,13 @@ import type { Canvas as FabricCanvas, FabricObject } from "fabric"
 import { buildProjectImageUrl } from "@/lib/project-image-url"
 import {
   createDefaultPhotoStudioAdjustments,
-  migratePhotoStudioDocument,
 } from "@/lib/photo-studio-shared"
 import type {
   PhotoStudioBlendMode,
-  PhotoStudioDocument,
+  PhotoStudioImageAttribution,
   PhotoStudioImageLayer,
   PhotoStudioLayer,
+  PhotoStudioPage,
   PhotoStudioShapeKind,
 } from "@/types/photo-studio"
 
@@ -20,6 +20,10 @@ export type PhotoStudioRuntimeObject = FabricObject & {
   photoStudioLayerType?: PhotoStudioLayer["type"]
   photoStudioLayerName?: string
   photoStudioWorkspacePath?: string
+  photoStudioSourceKind?: PhotoStudioImageLayer["sourceKind"]
+  photoStudioSourceUrl?: string | null
+  photoStudioAttribution?: PhotoStudioImageAttribution | null
+  photoStudioTintColor?: string | null
   photoStudioShapeKind?: PhotoStudioShapeKind
   photoStudioAdjustments?: PhotoStudioImageLayer["adjustments"]
   photoStudioCrop?: PhotoStudioImageLayer["crop"]
@@ -150,15 +154,15 @@ export function compositeOperationToBlendMode(
 
 export function createWorkspaceRect(
   fabricModule: PhotoStudioFabricModule,
-  document: PhotoStudioDocument
+  page: PhotoStudioPage
 ) {
   return new fabricModule.Rect({
     name: PHOTO_STUDIO_WORKSPACE_NAME,
     left: 0,
     top: 0,
-    width: document.canvas.width,
-    height: document.canvas.height,
-    fill: document.canvas.background,
+    width: page.canvas.width,
+    height: page.canvas.height,
+    fill: page.canvas.background,
     selectable: false,
     evented: false,
     hasControls: false,
@@ -231,7 +235,7 @@ export function getCanvasSelectionLayerIds(canvas: FabricCanvas | null) {
     : []
 }
 
-export function getPhotoStudioSourceUrl(
+export function getPhotoStudioWorkspaceSourceUrl(
   projectId: string,
   workspacePath: string,
   version?: string | null
@@ -240,6 +244,112 @@ export function getPhotoStudioSourceUrl(
     mode: "source",
     version,
   })
+}
+
+export function isPhotoStudioSvgAsset(workspacePath: string) {
+  return workspacePath.trim().toLowerCase().endsWith(".svg")
+}
+
+function tintSvgMarkup(svg: string, color: string) {
+  const parser = new DOMParser()
+  const document = parser.parseFromString(svg, "image/svg+xml")
+  const root = document.documentElement
+
+  root.setAttribute("color", color)
+  root.style.color = color
+
+  const elements = [root, ...Array.from(root.querySelectorAll("*"))]
+  for (const element of elements) {
+    const fill = element.getAttribute("fill")
+    if (fill && fill !== "none" && !fill.startsWith("url(") && fill !== "currentColor") {
+      element.setAttribute("fill", color)
+    }
+
+    const stroke = element.getAttribute("stroke")
+    if (
+      stroke &&
+      stroke !== "none" &&
+      !stroke.startsWith("url(") &&
+      stroke !== "currentColor"
+    ) {
+      element.setAttribute("stroke", color)
+    }
+
+    const style = element.getAttribute("style")
+    if (style) {
+      const nextStyle = style
+        .replace(/fill:\s*(?!none\b|url\(|currentColor\b)[^;]+/gi, `fill:${color}`)
+        .replace(
+          /stroke:\s*(?!none\b|url\(|currentColor\b)[^;]+/gi,
+          `stroke:${color}`
+        )
+
+      if (nextStyle !== style) {
+        element.setAttribute("style", nextStyle)
+      }
+    }
+  }
+
+  return new XMLSerializer().serializeToString(document)
+}
+
+export async function resolvePhotoStudioImageSource(params: {
+  projectId: string
+  workspacePath: string
+  sourceUrl?: string | null
+  version?: string | null
+  tintColor?: string | null
+}) {
+  const sourceUrl =
+    typeof params.sourceUrl === "string" && params.sourceUrl.trim().length > 0
+      ? params.sourceUrl
+      : getPhotoStudioWorkspaceSourceUrl(
+          params.projectId,
+          params.workspacePath,
+          params.version
+        )
+
+  if (!params.tintColor || !isPhotoStudioSvgAsset(params.workspacePath)) {
+    return sourceUrl
+  }
+
+  const response = await fetch(sourceUrl, {
+    cache: "no-store",
+  })
+  if (!response.ok) {
+    return sourceUrl
+  }
+
+  const svg = await response.text()
+  if (!svg.includes("<svg")) {
+    return sourceUrl
+  }
+
+  const tinted = tintSvgMarkup(svg, params.tintColor)
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(tinted)}`
+}
+
+export async function loadPhotoStudioImageObject(params: {
+  fabricModule: PhotoStudioFabricModule
+  projectId: string
+  workspacePath: string
+  sourceUrl?: string | null
+  version?: string | null
+  tintColor?: string | null
+}) {
+  const sourceUrl = await resolvePhotoStudioImageSource({
+    projectId: params.projectId,
+    workspacePath: params.workspacePath,
+    sourceUrl: params.sourceUrl,
+    version: params.version,
+    tintColor: params.tintColor,
+  })
+
+  return (await params.fabricModule.FabricImage.fromURL(
+    sourceUrl,
+    { crossOrigin: "anonymous" },
+    { objectCaching: false }
+  )) as PhotoStudioRuntimeObject
 }
 
 export function applyImageAdjustmentsToObject(
@@ -343,7 +453,7 @@ function applyCommonObjectState(
 async function createObjectFromLayer(params: {
   fabricModule: PhotoStudioFabricModule
   layerId: string
-  entities: PhotoStudioDocument["layers"]["entities"]
+  entities: PhotoStudioPage["layers"]["entities"]
   projectId: string
   version?: string | null
 }) {
@@ -355,19 +465,21 @@ async function createObjectFromLayer(params: {
   const { fabricModule } = params
 
   if (layer.type === "image") {
-    const sourceUrl = getPhotoStudioSourceUrl(
-      params.projectId,
-      layer.workspacePath,
-      params.version
-    )
-    const object = (await fabricModule.FabricImage.fromURL(
-      sourceUrl,
-      { crossOrigin: "anonymous" },
-      { objectCaching: false }
-    )) as PhotoStudioRuntimeObject
+    const object = await loadPhotoStudioImageObject({
+      fabricModule,
+      projectId: params.projectId,
+      workspacePath: layer.workspacePath,
+      sourceUrl: layer.sourceUrl ?? null,
+      version: params.version,
+      tintColor: layer.tintColor ?? null,
+    })
 
     applyCommonObjectState(fabricModule, object, layer)
     object.photoStudioWorkspacePath = layer.workspacePath
+    object.photoStudioSourceKind = layer.sourceKind ?? "workspace"
+    object.photoStudioSourceUrl = layer.sourceUrl ?? null
+    object.photoStudioAttribution = layer.attribution ?? null
+    object.photoStudioTintColor = layer.tintColor ?? null
     object.photoStudioAdjustments = layer.adjustments
     object.photoStudioCrop = layer.crop
     object.photoStudioMaskId = layer.maskId ?? null
@@ -490,7 +602,7 @@ async function createObjectFromLayer(params: {
 
 function serializeObjectToLayer(params: {
   object: PhotoStudioRuntimeObject
-  entities: PhotoStudioDocument["layers"]["entities"]
+  entities: PhotoStudioPage["layers"]["entities"]
 }) {
   const { object, entities } = params
   const layerId = object.photoStudioLayerId ?? crypto.randomUUID()
@@ -548,6 +660,10 @@ function serializeObjectToLayer(params: {
       ...baseLayer,
       type: "image",
       workspacePath: object.photoStudioWorkspacePath ?? "",
+      sourceKind: object.photoStudioSourceKind ?? "workspace",
+      sourceUrl: object.photoStudioSourceUrl ?? null,
+      attribution: object.photoStudioAttribution ?? null,
+      tintColor: object.photoStudioTintColor ?? null,
       crop: object.photoStudioCrop ?? null,
       maskId: object.photoStudioMaskId ?? null,
       adjustments:
@@ -607,12 +723,11 @@ function serializeObjectToLayer(params: {
   return layerId
 }
 
-export function serializePhotoStudioDocumentFromCanvas(params: {
+export function serializePhotoStudioPageFromCanvas(params: {
   canvas: FabricCanvas
-  document: PhotoStudioDocument
-}): PhotoStudioDocument {
-  const document = migratePhotoStudioDocument(params.document)
-  const entities: PhotoStudioDocument["layers"]["entities"] = {}
+  page: PhotoStudioPage
+}): PhotoStudioPage {
+  const entities: PhotoStudioPage["layers"]["entities"] = {}
   const order: string[] = []
 
   const objects = params.canvas
@@ -630,91 +745,78 @@ export function serializePhotoStudioDocumentFromCanvas(params: {
     )
   }
 
-  const sourcePaths = Array.from(
-    new Set(
-      Object.values(entities)
-        .filter(
-          (layer): layer is PhotoStudioImageLayer => layer.type === "image"
-        )
-        .map((layer) => layer.workspacePath)
-        .filter(Boolean)
-    )
-  )
-
   const workspace = findWorkspaceRect(params.canvas)
 
   return {
-    ...document,
-    version: 2,
-    sourcePaths,
+    ...params.page,
     layers: {
       order,
       entities,
     },
     activeLayerIds: getCanvasSelectionLayerIds(params.canvas),
     canvas: {
-      width: workspace?.width ?? document.canvas.width,
-      height: workspace?.height ?? document.canvas.height,
+      ...params.page.canvas,
+      width: workspace?.width ?? params.page.canvas.width,
+      height: workspace?.height ?? params.page.canvas.height,
       background:
         typeof workspace?.fill === "string"
           ? workspace.fill
-          : document.canvas.background,
-      pixelRatioBase: document.canvas.pixelRatioBase,
+          : params.page.canvas.background,
     },
     scene: null,
     updatedAt: new Date().toISOString(),
   }
 }
 
-export async function loadPhotoStudioDocumentIntoCanvas(params: {
+export async function loadPhotoStudioPageIntoCanvas(params: {
   fabricModule: PhotoStudioFabricModule
   canvas: FabricCanvas
-  document: PhotoStudioDocument
+  page: PhotoStudioPage
   projectId: string
 }) {
-  const document = migratePhotoStudioDocument(params.document)
   const canvas = params.canvas
 
   canvas.clear()
 
-  const workspace = createWorkspaceRect(params.fabricModule, document)
+  const workspace = createWorkspaceRect(params.fabricModule, params.page)
   canvas.add(workspace)
   canvas.sendObjectToBack(workspace)
 
   const nestedChildIds = new Set<string>()
-  for (const layer of Object.values(document.layers.entities)) {
+  for (const layer of Object.values(params.page.layers.entities)) {
     if (layer.type === "group") {
       layer.childIds.forEach((childId) => nestedChildIds.add(childId))
     }
   }
 
-  const topLevelOrder = document.layers.order.filter((layerId) => {
+  const topLevelOrder = params.page.layers.order.filter((layerId) => {
     return !nestedChildIds.has(layerId)
   })
 
   const failedAssetPaths: string[] = []
 
   for (const layerId of topLevelOrder) {
-    const layer = document.layers.entities[layerId]
+    const layer = params.page.layers.entities[layerId]
     let object: PhotoStudioRuntimeObject | null = null
 
     try {
       object = await createObjectFromLayer({
         fabricModule: params.fabricModule,
         layerId,
-        entities: document.layers.entities,
+        entities: params.page.layers.entities,
         projectId: params.projectId,
-        version: document.updatedAt,
+        version: params.page.updatedAt,
       })
     } catch (error) {
       console.error("Failed to load photo studio layer", {
         layerId,
         layerType: layer?.type,
         workspacePath: layer?.type === "image" ? layer.workspacePath : null,
+        sourceUrl: layer?.type === "image" ? layer.sourceUrl ?? null : null,
         error,
       })
       if (layer?.type === "image") {
-        failedAssetPaths.push(layer.workspacePath)
+        failedAssetPaths.push(layer.sourceUrl ?? layer.workspacePath)
       }
     }
 

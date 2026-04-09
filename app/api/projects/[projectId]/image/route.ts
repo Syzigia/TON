@@ -31,6 +31,7 @@ const transformedImageCache = new LruCache<string, CachedImageResponse>({
 })
 
 const IMAGE_EXTENSIONS = new Set([
+  ".svg",
   ".png",
   ".jpg",
   ".jpeg",
@@ -181,6 +182,16 @@ export async function GET(req: Request, { params }: Params) {
   }
 
   try {
+    if (ext === ".svg" && mode === "source") {
+      return new NextResponse(new Uint8Array(objectBody).buffer, {
+        headers: {
+          "Content-Type": "image/svg+xml",
+          "Content-Disposition": `inline; filename="${safeFileName}"`,
+          "Cache-Control": cacheControl,
+        },
+      })
+    }
+
     if (mode === "source") {
       const normalized = await sharp(objectBody, { failOn: "none" })
         .rotate()

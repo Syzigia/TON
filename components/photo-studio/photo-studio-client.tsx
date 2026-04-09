@@ -1,14 +1,17 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { PhotoStudioExportDialog } from "@/components/photo-studio/photo-studio-export-dialog"
 import { PhotoStudioShell } from "@/components/photo-studio/photo-studio-shell"
 import { usePhotoStudioEditor } from "@/hooks/photo-studio/use-photo-studio-editor"
 import { createBasePhotoStudioDocument } from "@/lib/photo-studio-shared"
 import type {
+  PhotoStudioCanvasAssetRef,
   PhotoStudioDocument,
   PhotoStudioDocumentSummary,
+  PhotoStudioIconSearchResult,
+  PhotoStudioPhotoSearchResult,
   PhotoStudioPreset,
 } from "@/types/photo-studio"
 import type { ProjectFileWithUrls } from "@/types/workspace"
@@ -38,26 +41,273 @@ function prettySaveState(state: "saved" | "saving" | "unsaved" | "error") {
 
 export default function PhotoStudioClient(props: PhotoStudioClientProps) {
   const [assetQuery, setAssetQuery] = useState("")
+  const [photoQuery, setPhotoQuery] = useState("")
+  const [photoResults, setPhotoResults] = useState<PhotoStudioPhotoSearchResult[]>([])
+  const [photoSearchError, setPhotoSearchError] = useState<string | null>(null)
+  const [isPhotoSearchLoading, setIsPhotoSearchLoading] = useState(false)
+  const [insertingPhotoId, setInsertingPhotoId] = useState<string | null>(null)
+  const [iconQuery, setIconQuery] = useState("")
+  const [iconResults, setIconResults] = useState<PhotoStudioIconSearchResult[]>([])
+  const [iconSearchError, setIconSearchError] = useState<string | null>(null)
+  const [isIconSearchLoading, setIsIconSearchLoading] = useState(false)
+  const [importingIconId, setImportingIconId] = useState<string | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportFormat, setExportFormat] = useState<"png" | "jpeg">("png")
   const [exportQuality, setExportQuality] = useState(92)
   const [exportRatio, setExportRatio] = useState(1)
   const [exportFileName, setExportFileName] = useState("studio-export")
+  const iconSearchAbortRef = useRef<AbortController | null>(null)
+  const photoSearchAbortRef = useRef<AbortController | null>(null)
   const [fallbackDocument] = useState(() =>
     createBasePhotoStudioDocument({ name: "Untitled Studio" })
   )
 
   const editor = usePhotoStudioEditor(props)
-
-  const imageAssets = useMemo(() => {
+  const imageAssets = props.initialFiles.filter((file) => {
     const query = assetQuery.trim().toLowerCase()
-    return props.initialFiles.filter((file) =>
-      query
-        ? file.name.toLowerCase().includes(query) ||
+    return query
+      ? file.name.toLowerCase().includes(query) ||
           file.path.toLowerCase().includes(query)
-        : true
-    )
-  }, [assetQuery, props.initialFiles])
+      : true
+  })
+
+  useEffect(() => {
+    const query = photoQuery.trim()
+    if (query.length > 0 && query.length < 2) {
+      photoSearchAbortRef.current?.abort()
+      photoSearchAbortRef.current = null
+      setPhotoResults([])
+      setIsPhotoSearchLoading(false)
+      setPhotoSearchError(null)
+      return
+    }
+
+    const controller = new AbortController()
+    photoSearchAbortRef.current?.abort()
+    photoSearchAbortRef.current = controller
+
+    const timeout = window.setTimeout(async () => {
+      setIsPhotoSearchLoading(true)
+      setPhotoSearchError(null)
+
+      try {
+        const params = new URLSearchParams({
+          q: query,
+          limit: "24",
+        })
+        const response = await fetch(
+          `/api/projects/${props.projectId}/photo-studio/photos/search?${params.toString()}`,
+          {
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        )
+
+        if (!response.ok) {
+          let details = "Could not load photos right now."
+          try {
+            const payload = (await response.json()) as { details?: string }
+            if (payload.details) {
+              details = payload.details
+            }
+          } catch {
+            // Ignore invalid error payloads.
+          }
+          throw new Error(details)
+        }
+
+        const payload = (await response.json()) as {
+          results?: PhotoStudioPhotoSearchResult[]
+        }
+        if (!controller.signal.aborted) {
+          setPhotoResults(Array.isArray(payload.results) ? payload.results : [])
+        }
+      } catch (error) {
+        if (controller.signal.aborted) {
+          return
+        }
+
+        setPhotoResults([])
+        setPhotoSearchError(
+          error instanceof Error
+            ? error.message
+            : "Could not load photos right now."
+        )
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsPhotoSearchLoading(false)
+        }
+      }
+    }, 250)
+
+    return () => {
+      controller.abort()
+      if (photoSearchAbortRef.current === controller) {
+        photoSearchAbortRef.current = null
+      }
+      window.clearTimeout(timeout)
+    }
+  }, [photoQuery, props.projectId])
+
+  useEffect(() => {
+    const query = iconQuery.trim()
+    if (query.length > 0 && query.length < 2) {
+      iconSearchAbortRef.current?.abort()
+      iconSearchAbortRef.current = null
+      setIconResults([])
+      setIsIconSearchLoading(false)
+      setIconSearchError(null)
+      return
+    }
+
+    const controller = new AbortController()
+    iconSearchAbortRef.current?.abort()
+    iconSearchAbortRef.current = controller
+
+    const timeout = window.setTimeout(async () => {
+      setIsIconSearchLoading(true)
+      setIconSearchError(null)
+
+      try {
+        const params = new URLSearchParams({
+          q: query,
+          limit: "64",
+        })
+        const response = await fetch(
+          `/api/projects/${props.projectId}/photo-studio/icons/search?${params.toString()}`,
+          {
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        )
+
+        if (!response.ok) {
+          let details = "Could not search icons right now."
+          try {
+            const payload = (await response.json()) as { details?: string }
+            if (payload.details) {
+              details = payload.details
+            }
+          } catch {
+            // Ignore invalid error payloads.
+          }
+          throw new Error(details)
+        }
+
+        const payload = (await response.json()) as {
+          results?: PhotoStudioIconSearchResult[]
+        }
+        if (!controller.signal.aborted) {
+          setIconResults(Array.isArray(payload.results) ? payload.results : [])
+        }
+      } catch (error) {
+        if (controller.signal.aborted) {
+          return
+        }
+
+        setIconResults([])
+        setIconSearchError(
+          error instanceof Error
+            ? error.message
+            : "Could not search icons right now."
+        )
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsIconSearchLoading(false)
+        }
+      }
+    }, 250)
+
+    return () => {
+      controller.abort()
+      if (iconSearchAbortRef.current === controller) {
+        iconSearchAbortRef.current = null
+      }
+      window.clearTimeout(timeout)
+    }
+  }, [iconQuery, props.projectId])
+
+  const insertPhoto = async (photo: PhotoStudioPhotoSearchResult) => {
+    setInsertingPhotoId(photo.id)
+
+    try {
+      void fetch(`/api/projects/${props.projectId}/photo-studio/photos/track`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          downloadLocation: photo.downloadLocation,
+        }),
+      }).catch(() => undefined)
+
+      await editor.addImageAsset({
+        name: photo.description ?? `${photo.photographer} photo`,
+        modifiedAt: null,
+        path: null,
+        sourceKind: "unsplash",
+        sourceUrl: photo.insertUrl,
+        attribution: {
+          provider: "unsplash",
+          photographer: photo.photographer,
+          photographerUrl: photo.photographerUrl,
+          photoUrl: photo.photoUrl,
+          downloadLocation: photo.downloadLocation,
+        },
+      } satisfies PhotoStudioCanvasAssetRef)
+    } catch (error) {
+      window.alert(
+        error instanceof Error ? error.message : "Could not insert photo."
+      )
+    } finally {
+      setInsertingPhotoId((current) => (current === photo.id ? null : current))
+    }
+  }
+
+  const importIcon = async (iconId: string) => {
+    setImportingIconId(iconId)
+
+    try {
+      const response = await fetch(
+        `/api/projects/${props.projectId}/photo-studio/icons/import`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ icon: iconId }),
+        }
+      )
+
+      if (!response.ok) {
+        let details = "Could not import icon."
+        try {
+          const payload = (await response.json()) as { details?: string }
+          if (payload.details) {
+            details = payload.details
+          }
+        } catch {
+          // Ignore invalid error payloads.
+        }
+        throw new Error(details)
+      }
+
+      const payload = (await response.json()) as {
+        asset?: PhotoStudioCanvasAssetRef
+      }
+      if (!payload.asset) {
+        throw new Error("The imported icon response did not include an asset.")
+      }
+
+      await editor.addImageAsset(payload.asset)
+    } catch (error) {
+      window.alert(
+        error instanceof Error ? error.message : "Could not import icon."
+      )
+    } finally {
+      setImportingIconId((current) => (current === iconId ? null : current))
+    }
+  }
 
   const currentDocument = editor.activeDocument ?? fallbackDocument
 
@@ -92,8 +342,26 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onAssetQueryChange={setAssetQuery}
         imageAssets={imageAssets}
         onAddImage={(file) => void editor.addImageFromWorkspace(file)}
+        photoQuery={photoQuery}
+        onPhotoQueryChange={setPhotoQuery}
+        photoResults={photoResults}
+        isPhotoSearchLoading={isPhotoSearchLoading}
+        photoSearchError={photoSearchError}
+        insertingPhotoId={insertingPhotoId}
+        onInsertPhoto={insertPhoto}
+        iconQuery={iconQuery}
+        onIconQueryChange={setIconQuery}
+        iconResults={iconResults}
+        isIconSearchLoading={isIconSearchLoading}
+        iconSearchError={iconSearchError}
+        importingIconId={importingIconId}
+        onImportIcon={importIcon}
         onAddText={editor.addText}
         onAddShape={editor.addShape}
+        activePage={editor.activePage}
+        pageThumbnails={editor.pageThumbnails}
+        canDeletePage={editor.canDeletePage}
+        canvasPresets={editor.canvasPresets}
         layers={editor.topLevelLayers}
         selectedLayerIds={editor.selectedLayerIds}
         onSelectLayer={editor.selectLayer}
@@ -139,7 +407,8 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onSendBackward={editor.sendBackward}
         onZoomIn={editor.zoomIn}
         onZoomOut={editor.zoomOut}
-        onChangeCanvasSize={editor.changeCanvasSize}
+        onApplyCanvasPreset={editor.applyCanvasPreset}
+        onApplyCanvasCustomSize={editor.updateCanvasCustomSize}
         onChangeCanvasBackground={editor.changeCanvasBackground}
         isAdjustmentsPanelOpen={editor.isAdjustmentsPanelOpen}
         onOpenAdjustments={editor.openAdjustmentsPanel}
@@ -148,6 +417,11 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onDrawToolChange={editor.onDrawToolChange}
         onBrushWidthChange={editor.onBrushWidthChange}
         onBrushColorChange={editor.onBrushColorChange}
+        onSelectPage={(pageId) => void editor.selectPage(pageId)}
+        onAddPage={() => void editor.addPage()}
+        onDuplicatePage={() => void editor.duplicateCurrentPage()}
+        onDeletePage={() => void editor.deleteCurrentPage()}
+        onReorderPages={editor.reorderPages}
       />
 
       <PhotoStudioExportDialog

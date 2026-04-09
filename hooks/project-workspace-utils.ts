@@ -11,6 +11,7 @@ export const URL_EXPIRY_GUARD_MS = 25_000
 export const MAX_INCREMENTAL_REFRESH_PATHS = 50
 
 const IMAGE_EXTENSIONS = new Set([
+  ".svg",
   ".png",
   ".jpg",
   ".jpeg",

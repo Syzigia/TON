@@ -3,22 +3,32 @@ import type { ChangeEvent } from "react"
 import type { Canvas as FabricCanvas } from "fabric"
 
 import {
+  PHOTO_STUDIO_CANVAS_PRESETS,
+  PHOTO_STUDIO_PRINT_DPI,
+  convertSizeToPixels,
   PHOTO_STUDIO_BLEND_MODES,
   createBasePhotoStudioDocument,
+  createBlankPhotoStudioPage,
   createBundledPhotoStudioPresets,
   createDefaultPhotoStudioAdjustments,
+  duplicatePhotoStudioPage,
+  getActivePage,
+  getNextPhotoStudioPageName,
   migratePhotoStudioDocument,
+  replaceActivePage,
 } from "@/lib/photo-studio-shared"
 import {
   applyImageAdjustmentsToObject,
   findCanvasObjectByLayerId,
   findWorkspaceRect,
   getCanvasSelectionLayerIds,
-  getPhotoStudioSourceUrl,
+  isPhotoStudioSvgAsset,
   getWorkspaceExportBounds,
   isTextObjectType,
-  loadPhotoStudioDocumentIntoCanvas,
-  serializePhotoStudioDocumentFromCanvas,
+  loadPhotoStudioImageObject,
+  loadPhotoStudioPageIntoCanvas,
+  resolvePhotoStudioImageSource,
+  serializePhotoStudioPageFromCanvas,
   type PhotoStudioFabricModule,
   type PhotoStudioRuntimeObject,
 } from "@/lib/photo-studio-fabric-adapter"
@@ -31,9 +41,12 @@ import { usePhotoStudioSelectionUi } from "@/hooks/photo-studio/use-photo-studio
 import { usePhotoStudioViewport } from "@/hooks/photo-studio/use-photo-studio-viewport"
 import type {
   PhotoStudioAdjustmentStack,
+  PhotoStudioCanvasAssetRef,
   PhotoStudioBlendMode,
+  PhotoStudioCanvasUnit,
   PhotoStudioDocument,
   PhotoStudioDocumentSummary,
+  PhotoStudioPage,
   PhotoStudioPanel,
   PhotoStudioPreset,
   PhotoStudioShapeKind,
@@ -73,6 +86,12 @@ type ImageRuntimeObject = PhotoStudioRuntimeObject & {
   getElement?: () => ImageElementLike | undefined
   cropX?: number
   cropY?: number
+  setSrc?: (
+    src: string,
+    options?: {
+      crossOrigin?: string
+    }
+  ) => Promise<unknown> | unknown
 }
 
 type EditableTextRuntimeObject = PhotoStudioRuntimeObject & {
@@ -99,15 +118,34 @@ function clamp(value: number, min: number, max: number) {
 function getLayerSummary(
   document: PhotoStudioDocument
 ): PhotoStudioDocumentSummary {
+  const activePage = getActivePage(document) ?? document.pages[0]
+
   return {
     id: document.id,
     name: document.name,
     createdAt: document.createdAt,
     updatedAt: document.updatedAt,
     sourcePaths: document.sourcePaths,
-    canvas: document.canvas,
-    thumbnailPath: `.studio/photo-studio/thumbnails/${document.id}.webp`,
+    canvas: activePage?.canvas ?? createBlankPhotoStudioPage().canvas,
+    activePageId: activePage?.id ?? document.activePageId,
+    pageCount: document.pages.length,
+    thumbnailPath: activePage
+      ? `.studio/photo-studio/thumbnails/${document.id}/${activePage.id}.webp`
+      : `.studio/photo-studio/thumbnails/${document.id}.webp`,
   }
+}
+
+function getDocumentSourcePaths(document: PhotoStudioDocument) {
+  return Array.from(
+    new Set(
+      document.pages.flatMap((page) =>
+        Object.values(page.layers.entities)
+          .filter((layer) => layer.type === "image")
+          .map((layer) => layer.workspacePath)
+          .filter(Boolean)
+      )
+    )
+  )
 }
 
 function getDisplayLayerName(name: string) {
@@ -202,8 +240,9 @@ export function usePhotoStudioEditor({
     useState<PhotoStudioDocument | null>(
       initialDocument ? migratePhotoStudioDocument(initialDocument) : null
     )
+  const [pageThumbnails, setPageThumbnails] = useState<Record<string, string>>({})
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>(
-    initialDocument?.activeLayerIds ?? []
+    initialDocument ? (getActivePage(migratePhotoStudioDocument(initialDocument))?.activeLayerIds ?? []) : []
   )
   const [activeTool, setActiveTool] = useState<PhotoStudioTool>("select")
   const [drawState, setDrawState] = useState<PhotoStudioDrawState>({
@@ -273,15 +312,23 @@ export function usePhotoStudioEditor({
       fabricModule,
     })
 
-  const selectedLayers = useMemo(() => {
+  const activePage = useMemo(() => {
     if (!activeDocument) {
+      return null
+    }
+
+    return getActivePage(activeDocument)
+  }, [activeDocument])
+
+  const selectedLayers = useMemo(() => {
+    if (!activePage) {
       return []
     }
 
     return selectedLayerIds
-      .map((layerId) => activeDocument.layers.entities[layerId])
+      .map((layerId) => activePage.layers.entities[layerId])
       .filter(Boolean)
-  }, [activeDocument, selectedLayerIds])
+  }, [activePage, selectedLayerIds])
 
   const activeLayer = useMemo(() => {
     if (selectedLayers.length !== 1) {
@@ -292,15 +339,15 @@ export function usePhotoStudioEditor({
   }, [selectedLayers])
 
   const topLevelLayers = useMemo(() => {
-    if (!activeDocument) {
+    if (!activePage) {
       return []
     }
 
-    return [...activeDocument.layers.order]
+    return [...activePage.layers.order]
       .reverse()
-      .map((layerId) => activeDocument.layers.entities[layerId])
+      .map((layerId) => activePage.layers.entities[layerId])
       .filter(Boolean)
-  }, [activeDocument])
+  }, [activePage])
 
   const activePanel = useMemo<PhotoStudioPanel>(() => {
     if (activeTool === "select" || activeTool === "images") {
@@ -344,6 +391,28 @@ export function usePhotoStudioEditor({
     )
   }, [canvasElement, containerElement])
 
+  const buildDocumentFromCanvas = useCallback(
+    (document: PhotoStudioDocument) => {
+      const canvas = canvasRef.current
+      const currentPage = getActivePage(document)
+      if (!canvas || !currentPage) {
+        return document
+      }
+
+      const serializedPage = serializePhotoStudioPageFromCanvas({
+        canvas,
+        page: currentPage,
+      })
+      const nextDocument = replaceActivePage(document, serializedPage)
+
+      return {
+        ...nextDocument,
+        sourcePaths: getDocumentSourcePaths(nextDocument),
+      } satisfies PhotoStudioDocument
+    },
+    []
+  )
+
   const syncDocumentFromCanvas = useCallback(
     (pushHistory = true) => {
       const canvas = canvasRef.current
@@ -352,10 +421,7 @@ export function usePhotoStudioEditor({
         return
       }
 
-      const next = serializePhotoStudioDocumentFromCanvas({
-        canvas,
-        document: current,
-      })
+      const next = buildDocumentFromCanvas(current)
 
       if (pushHistory) {
         history.push(current)
@@ -363,17 +429,18 @@ export function usePhotoStudioEditor({
 
       activeDocumentRef.current = next
       setActiveDocument(next)
-      setSelectedLayerIds(next.activeLayerIds)
+      setSelectedLayerIds(getActivePage(next)?.activeLayerIds ?? [])
       setSaveState("unsaved")
     },
-    [history]
+    [buildDocumentFromCanvas, history]
   )
 
   const hydrateCanvasFromDocument = useCallback(
     async (document: PhotoStudioDocument) => {
       const canvas = canvasRef.current
       const fabricModule = fabricRef.current
-      if (!canvas || !fabricModule) {
+      const currentPage = getActivePage(document)
+      if (!canvas || !fabricModule || !currentPage) {
         return
       }
 
@@ -383,10 +450,10 @@ export function usePhotoStudioEditor({
       setAssetLoadError(null)
 
       try {
-        const result = await loadPhotoStudioDocumentIntoCanvas({
+        const result = await loadPhotoStudioPageIntoCanvas({
           fabricModule,
           canvas,
-          document,
+          page: currentPage,
           projectId,
         })
         if (result.failedAssetPaths.length) {
@@ -409,14 +476,12 @@ export function usePhotoStudioEditor({
   )
 
   const openDocument = useCallback(
-    async (
-      document: PhotoStudioDocument,
-      options?: { resetHistory?: boolean }
-    ) => {
+    async (document: PhotoStudioDocument, options?: { resetHistory?: boolean }) => {
       const migrated = migratePhotoStudioDocument(document)
+      const currentPage = getActivePage(migrated)
       activeDocumentRef.current = migrated
       setActiveDocument(migrated)
-      setSelectedLayerIds(migrated.activeLayerIds)
+      setSelectedLayerIds(currentPage?.activeLayerIds ?? [])
       setSaveState("saved")
       if (options?.resetHistory) {
         history.reset()
@@ -427,14 +492,18 @@ export function usePhotoStudioEditor({
   )
 
   const saveDocumentNow = useCallback(async () => {
-    const document = activeDocumentRef.current
+    const current = activeDocumentRef.current
     const canvas = canvasRef.current
-    if (!document) {
+    if (!current) {
       return
     }
 
     setSaveState("saving")
     try {
+      const document = buildDocumentFromCanvas(current)
+      activeDocumentRef.current = document
+      setActiveDocument(document)
+
       const response = await fetch(
         `/api/projects/${projectId}/photo-studio/documents/${document.id}`,
         {
@@ -463,25 +532,34 @@ export function usePhotoStudioEditor({
         )
       })
 
-      if (canvas) {
+      const savedPage = getActivePage(savedDocument)
+      if (canvas && savedPage) {
         const thumbnailDataUrl = canvas.toDataURL({
           format: "png",
           multiplier: Math.max(
             0.18,
             320 /
               Math.max(
-                savedDocument.canvas.width || 1,
-                savedDocument.canvas.height || 1
+                savedPage.canvas.width || 1,
+                savedPage.canvas.height || 1
               )
           ),
         })
+
+        setPageThumbnails((currentMap) => ({
+          ...currentMap,
+          [savedPage.id]: thumbnailDataUrl,
+        }))
 
         await fetch(
           `/api/projects/${projectId}/photo-studio/documents/${savedDocument.id}/thumbnail`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ dataUrl: thumbnailDataUrl }),
+            body: JSON.stringify({
+              dataUrl: thumbnailDataUrl,
+              pageId: savedPage.id,
+            }),
           }
         )
       }
@@ -489,7 +567,7 @@ export function usePhotoStudioEditor({
       console.error(error)
       setSaveState("error")
     }
-  }, [projectId])
+  }, [buildDocumentFromCanvas, projectId])
 
   const queueAutosave = useCallback(() => {
     if (autosaveTimerRef.current) {
@@ -542,8 +620,8 @@ export function usePhotoStudioEditor({
     [history, syncDocumentFromCanvas]
   )
 
-  const addImageFromWorkspace = useCallback(
-    async (file: ProjectFileWithUrls) => {
+  const addImageAsset = useCallback(
+    async (asset: PhotoStudioCanvasAssetRef) => {
       const canvas = canvasRef.current
       const fabricModule = fabricRef.current
       const workspace = findWorkspaceRect(canvas)
@@ -552,30 +630,32 @@ export function usePhotoStudioEditor({
         return
       }
 
-      setBusyLabel(`Adding ${file.name}`)
-      setLastAttemptedAssetPath(file.path)
+      setBusyLabel(`Adding ${asset.name}`)
+      setLastAttemptedAssetPath(asset.path ?? asset.sourceUrl ?? asset.name)
       setAssetLoadError(null)
       try {
-        const sourceUrl = getPhotoStudioSourceUrl(
+        const object = await loadPhotoStudioImageObject({
+          fabricModule,
           projectId,
-          file.path,
-          file.modifiedAt
-        )
-        const object = (await fabricModule.FabricImage.fromURL(
-          sourceUrl,
-          { crossOrigin: "anonymous" },
-          { objectCaching: false }
-        )) as PhotoStudioRuntimeObject
+          workspacePath: asset.path ?? "",
+          sourceUrl: asset.sourceUrl ?? null,
+          version: asset.modifiedAt,
+        })
 
         if (currentDocument) {
           history.push(currentDocument)
         }
 
+        const longestEdge = Math.max(object.width ?? 1, object.height ?? 1)
+        const isSvgAsset = (asset.path ?? "").toLowerCase().endsWith(".svg")
         const targetWidth = Math.max(240, (workspace?.width ?? 1200) * 0.58)
-        const ratio = Math.min(
-          1,
-          targetWidth / Math.max(object.width ?? 1, object.height ?? 1)
+        const targetIconSize = Math.min(
+          220,
+          Math.max(120, (workspace?.width ?? 1200) * 0.18)
         )
+        const ratio = isSvgAsset
+          ? Math.min(12, targetIconSize / longestEdge)
+          : Math.min(1, targetWidth / longestEdge)
 
         object.scale(ratio)
         object.set({
@@ -589,8 +669,12 @@ export function usePhotoStudioEditor({
         })
         object.photoStudioLayerId = crypto.randomUUID()
         object.photoStudioLayerType = "image"
-        object.photoStudioLayerName = file.name.replace(/\.[^.]+$/, "")
-        object.photoStudioWorkspacePath = file.path
+        object.photoStudioLayerName = asset.name.replace(/\.[^.]+$/, "")
+        object.photoStudioWorkspacePath = asset.path ?? ""
+        object.photoStudioSourceKind = asset.sourceKind ?? "workspace"
+        object.photoStudioSourceUrl = asset.sourceUrl ?? null
+        object.photoStudioAttribution = asset.attribution ?? null
+        object.photoStudioTintColor = null
         object.photoStudioAdjustments = createDefaultPhotoStudioAdjustments()
 
         canvas.add(object)
@@ -599,12 +683,23 @@ export function usePhotoStudioEditor({
         syncDocumentFromCanvas(false)
       } catch (error) {
         console.error(error)
-        setAssetLoadError(`Could not load "${file.name}" into the canvas.`)
+        setAssetLoadError(`Could not load "${asset.name}" into the canvas.`)
       } finally {
         setBusyLabel(null)
       }
     },
     [history, projectId, syncDocumentFromCanvas]
+  )
+
+  const addImageFromWorkspace = useCallback(
+    async (file: ProjectFileWithUrls) => {
+      await addImageAsset({
+        path: file.path,
+        name: file.name,
+        modifiedAt: file.modifiedAt,
+      })
+    },
+    [addImageAsset]
   )
 
   const createFromSource = useCallback(
@@ -625,9 +720,13 @@ export function usePhotoStudioEditor({
         return
       }
 
-      await addImageFromWorkspace(file)
+      await addImageAsset({
+        path: file.path,
+        name: file.name,
+        modifiedAt: file.modifiedAt,
+      })
     },
-    [addImageFromWorkspace, createBlankDocument, initialFiles]
+    [addImageAsset, createBlankDocument, initialFiles]
   )
 
   const addText = useCallback(
@@ -743,8 +842,6 @@ export function usePhotoStudioEditor({
         object = new fabricModule.Rect({
           width: 240,
           height: 160,
-          rx: 18,
-          ry: 18,
           fill: "#f3efe8",
           stroke: "#28353d",
           strokeWidth: 2,
@@ -933,18 +1030,57 @@ export function usePhotoStudioEditor({
   }, [history, syncDocumentFromCanvas])
 
   const changeCanvasSize = useCallback(
-    (width: number, height: number) => {
+    (params: {
+      width: number
+      height: number
+      displayWidth: number
+      displayHeight: number
+      displayUnit: PhotoStudioCanvasUnit
+      dpi: number | null
+      presetId?: string | null
+    }) => {
       const canvas = canvasRef.current
       const workspace = findWorkspaceRect(canvas)
       const currentDocument = activeDocumentRef.current
+      const currentPage = currentDocument ? getActivePage(currentDocument) : null
       if (!canvas || !workspace || !currentDocument) {
         return
       }
 
       history.push(currentDocument)
-      workspace.set({ width, height })
+      workspace.set({ width: params.width, height: params.height })
       canvas.requestRenderAll()
       syncDocumentFromCanvas(false)
+
+      const nextDocument = activeDocumentRef.current
+      const nextPage = nextDocument ? getActivePage(nextDocument) : null
+      if (nextDocument && nextPage) {
+        const patchedPage: PhotoStudioPage = {
+          ...nextPage,
+          canvas: {
+            ...nextPage.canvas,
+            width: params.width,
+            height: params.height,
+            displayWidth: params.displayWidth,
+            displayHeight: params.displayHeight,
+            displayUnit: params.displayUnit,
+            dpi: params.displayUnit === "px" ? null : params.dpi,
+            presetId: params.presetId ?? null,
+          },
+          updatedAt: new Date().toISOString(),
+        }
+        const replaced = {
+          ...replaceActivePage(nextDocument, patchedPage),
+          sourcePaths: getDocumentSourcePaths(nextDocument),
+        }
+        activeDocumentRef.current = replaced
+        setActiveDocument(replaced)
+        setSelectedLayerIds(patchedPage.activeLayerIds)
+      } else if (currentPage) {
+        setSelectedLayerIds(currentPage.activeLayerIds)
+      }
+
+      setSaveState("unsaved")
       fitToScreen()
     },
     [fitToScreen, history, syncDocumentFromCanvas]
@@ -963,26 +1099,159 @@ export function usePhotoStudioEditor({
       workspace.set({ fill: background })
       canvas.requestRenderAll()
       syncDocumentFromCanvas(false)
+
+      const nextDocument = activeDocumentRef.current
+      const nextPage = nextDocument ? getActivePage(nextDocument) : null
+      if (nextDocument && nextPage) {
+        const patchedPage: PhotoStudioPage = {
+          ...nextPage,
+          canvas: {
+            ...nextPage.canvas,
+            background,
+          },
+          updatedAt: new Date().toISOString(),
+        }
+        const replaced = {
+          ...replaceActivePage(nextDocument, patchedPage),
+          sourcePaths: getDocumentSourcePaths(nextDocument),
+        }
+        activeDocumentRef.current = replaced
+        setActiveDocument(replaced)
+        setSelectedLayerIds(patchedPage.activeLayerIds)
+      }
+
+      setSaveState("unsaved")
     },
     [history, syncDocumentFromCanvas]
   )
 
+  const applyCanvasPreset = useCallback(
+    (presetId: string) => {
+      const preset = PHOTO_STUDIO_CANVAS_PRESETS.find((item) => item.id === presetId)
+      if (!preset) {
+        return
+      }
+
+      changeCanvasSize({
+        width: preset.width,
+        height: preset.height,
+        displayWidth: preset.displayWidth,
+        displayHeight: preset.displayHeight,
+        displayUnit: preset.displayUnit,
+        dpi: preset.dpi,
+        presetId: preset.id,
+      })
+    },
+    [changeCanvasSize]
+  )
+
+  const updateCanvasCustomSize = useCallback(
+    (params: {
+      width: number
+      height: number
+      unit: PhotoStudioCanvasUnit
+      dpi?: number | null
+    }) => {
+      const converted = convertSizeToPixels({
+        width: params.width,
+        height: params.height,
+        unit: params.unit,
+        dpi: params.dpi ?? PHOTO_STUDIO_PRINT_DPI,
+      })
+
+      changeCanvasSize({
+        width: converted.width,
+        height: converted.height,
+        displayWidth: params.width,
+        displayHeight: params.height,
+        displayUnit: params.unit,
+        dpi: converted.dpi,
+        presetId: null,
+      })
+    },
+    [changeCanvasSize]
+  )
+
   const changeFill = useCallback(
-    (fill: string) => {
+    async (fill: string) => {
       const canvas = canvasRef.current
+      const fabricModule = fabricRef.current
       const currentDocument = activeDocumentRef.current
-      if (!canvas || !currentDocument) {
+      if (!canvas || !currentDocument || !fabricModule) {
         return
       }
 
       history.push(currentDocument)
-      canvas.getActiveObjects().forEach((object) => {
-        object.set({ fill })
-      })
+      const activeObjects = canvas.getActiveObjects() as PhotoStudioRuntimeObject[]
+
+      await Promise.all(
+        activeObjects.map(async (object) => {
+          if (
+            object.photoStudioLayerType === "image" &&
+            object.photoStudioWorkspacePath &&
+            isPhotoStudioSvgAsset(object.photoStudioWorkspacePath)
+          ) {
+            const runtimeObject = object as ImageRuntimeObject
+            const sourceUrl = await resolvePhotoStudioImageSource({
+              projectId,
+              workspacePath: object.photoStudioWorkspacePath,
+              sourceUrl: object.photoStudioSourceUrl ?? null,
+              tintColor: fill,
+            })
+
+            object.photoStudioTintColor = fill
+            if (typeof runtimeObject.setSrc === "function") {
+              await Promise.resolve(
+                runtimeObject.setSrc(sourceUrl, { crossOrigin: "anonymous" })
+              )
+              object.setCoords()
+            } else {
+              const replacement = await loadPhotoStudioImageObject({
+                fabricModule,
+                projectId,
+                workspacePath: object.photoStudioWorkspacePath,
+                sourceUrl: object.photoStudioSourceUrl ?? null,
+                tintColor: fill,
+              })
+
+              replacement.set({
+                left: object.left,
+                top: object.top,
+                scaleX: object.scaleX,
+                scaleY: object.scaleY,
+                angle: object.angle,
+                flipX: object.flipX,
+                flipY: object.flipY,
+              })
+              replacement.photoStudioLayerId = object.photoStudioLayerId
+              replacement.photoStudioLayerType = object.photoStudioLayerType
+              replacement.photoStudioLayerName = object.photoStudioLayerName
+              replacement.photoStudioWorkspacePath = object.photoStudioWorkspacePath
+              replacement.photoStudioSourceKind = object.photoStudioSourceKind
+              replacement.photoStudioSourceUrl = object.photoStudioSourceUrl ?? null
+              replacement.photoStudioAttribution = object.photoStudioAttribution ?? null
+              replacement.photoStudioTintColor = fill
+              replacement.photoStudioAdjustments = object.photoStudioAdjustments
+              replacement.photoStudioCrop = object.photoStudioCrop
+              replacement.photoStudioMaskId = object.photoStudioMaskId ?? null
+
+              canvas.remove(object)
+              canvas.add(replacement)
+              canvas.setActiveObject(replacement)
+              replacement.setCoords()
+            }
+            return
+          }
+
+          object.set({ fill })
+          object.setCoords()
+        })
+      )
+
       canvas.requestRenderAll()
       syncDocumentFromCanvas(false)
     },
-    [history, syncDocumentFromCanvas]
+    [history, projectId, syncDocumentFromCanvas]
   )
 
   const changeStroke = useCallback(
@@ -1529,6 +1798,206 @@ export function usePhotoStudioEditor({
     [openDocument, projectId]
   )
 
+  const selectPage = useCallback(
+    async (pageId: string) => {
+      const currentDocument = activeDocumentRef.current
+      if (!currentDocument || currentDocument.activePageId === pageId) {
+        return
+      }
+
+      const currentPage = getActivePage(currentDocument)
+      const currentCanvas = canvasRef.current
+      if (currentPage && currentCanvas) {
+        const thumbnailDataUrl = currentCanvas.toDataURL({
+          format: "png",
+          multiplier: Math.max(
+            0.18,
+            320 /
+              Math.max(currentPage.canvas.width || 1, currentPage.canvas.height || 1)
+          ),
+        })
+        setPageThumbnails((currentMap) => ({
+          ...currentMap,
+          [currentPage.id]: thumbnailDataUrl,
+        }))
+
+        void fetch(
+          `/api/projects/${projectId}/photo-studio/documents/${currentDocument.id}/thumbnail`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              dataUrl: thumbnailDataUrl,
+              pageId: currentPage.id,
+            }),
+          }
+        ).catch(() => undefined)
+      }
+
+      const syncedDocument = buildDocumentFromCanvas(currentDocument)
+      const nextPage = syncedDocument.pages.find((page) => page.id === pageId)
+      if (!nextPage) {
+        return
+      }
+
+      const nextDocument: PhotoStudioDocument = {
+        ...syncedDocument,
+        activePageId: nextPage.id,
+      }
+
+      activeDocumentRef.current = nextDocument
+      setActiveDocument(nextDocument)
+      setSelectedLayerIds(nextPage.activeLayerIds)
+      setIsAdjustmentsPanelOpen(false)
+      await hydrateCanvasFromDocument(nextDocument)
+    },
+    [buildDocumentFromCanvas, hydrateCanvasFromDocument, projectId]
+  )
+
+  const addPage = useCallback(async () => {
+    const currentDocument = activeDocumentRef.current
+    const currentPage = currentDocument ? getActivePage(currentDocument) : null
+    if (!currentDocument || !currentPage) {
+      return
+    }
+
+    const syncedDocument = buildDocumentFromCanvas(currentDocument)
+    const freshCurrentPage = getActivePage(syncedDocument) ?? currentPage
+    const newPage = createBlankPhotoStudioPage({
+      name: getNextPhotoStudioPageName(syncedDocument.pages),
+      canvas: {
+        ...freshCurrentPage.canvas,
+      },
+    })
+
+    const nextDocument: PhotoStudioDocument = {
+      ...syncedDocument,
+      pages: [...syncedDocument.pages, newPage],
+      activePageId: newPage.id,
+    }
+
+    history.push(currentDocument)
+    activeDocumentRef.current = nextDocument
+    setActiveDocument(nextDocument)
+    setSelectedLayerIds([])
+    setSaveState("unsaved")
+    await hydrateCanvasFromDocument(nextDocument)
+  }, [buildDocumentFromCanvas, history, hydrateCanvasFromDocument])
+
+  const duplicateCurrentPage = useCallback(async () => {
+    const currentDocument = activeDocumentRef.current
+    const currentPage = currentDocument ? getActivePage(currentDocument) : null
+    if (!currentDocument || !currentPage) {
+      return
+    }
+
+    const syncedDocument = buildDocumentFromCanvas(currentDocument)
+    const freshCurrentPage = getActivePage(syncedDocument) ?? currentPage
+    const duplicatedPage = duplicatePhotoStudioPage(freshCurrentPage, {
+      name: getNextPhotoStudioPageName(syncedDocument.pages),
+    })
+
+    const pageIndex = syncedDocument.pages.findIndex(
+      (page) => page.id === freshCurrentPage.id
+    )
+    const nextPages = [...syncedDocument.pages]
+    nextPages.splice(pageIndex + 1, 0, duplicatedPage)
+
+    const nextDocument: PhotoStudioDocument = {
+      ...syncedDocument,
+      pages: nextPages,
+      activePageId: duplicatedPage.id,
+    }
+
+    history.push(currentDocument)
+    activeDocumentRef.current = nextDocument
+    setActiveDocument(nextDocument)
+    setSelectedLayerIds(duplicatedPage.activeLayerIds)
+    setPageThumbnails((currentMap) => {
+      const currentThumb = currentMap[freshCurrentPage.id]
+      return currentThumb
+        ? { ...currentMap, [duplicatedPage.id]: currentThumb }
+        : currentMap
+    })
+    setSaveState("unsaved")
+    await hydrateCanvasFromDocument(nextDocument)
+  }, [buildDocumentFromCanvas, history, hydrateCanvasFromDocument])
+
+  const deleteCurrentPage = useCallback(async () => {
+    const currentDocument = activeDocumentRef.current
+    const currentPage = currentDocument ? getActivePage(currentDocument) : null
+    if (!currentDocument || !currentPage || currentDocument.pages.length <= 1) {
+      return
+    }
+
+    const syncedDocument = buildDocumentFromCanvas(currentDocument)
+    const pageIndex = syncedDocument.pages.findIndex(
+      (page) => page.id === currentPage.id
+    )
+    if (pageIndex < 0) {
+      return
+    }
+
+    const nextPages = syncedDocument.pages.filter((page) => page.id !== currentPage.id)
+    const fallbackPage =
+      nextPages[Math.min(pageIndex, nextPages.length - 1)] ?? nextPages[0]
+    if (!fallbackPage) {
+      return
+    }
+
+    const nextDocument: PhotoStudioDocument = {
+      ...syncedDocument,
+      pages: nextPages,
+      activePageId: fallbackPage.id,
+      sourcePaths: getDocumentSourcePaths({
+        ...syncedDocument,
+        pages: nextPages,
+      } as PhotoStudioDocument),
+    }
+
+    history.push(currentDocument)
+    activeDocumentRef.current = nextDocument
+    setActiveDocument(nextDocument)
+    setSelectedLayerIds(fallbackPage.activeLayerIds)
+    setPageThumbnails((currentMap) => {
+      const nextMap = { ...currentMap }
+      delete nextMap[currentPage.id]
+      return nextMap
+    })
+    setSaveState("unsaved")
+    await hydrateCanvasFromDocument(nextDocument)
+  }, [buildDocumentFromCanvas, history, hydrateCanvasFromDocument])
+
+  const reorderPages = useCallback(
+    (orderedPageIds: string[]) => {
+      const currentDocument = activeDocumentRef.current
+      if (!currentDocument) {
+        return
+      }
+
+      const syncedDocument = buildDocumentFromCanvas(currentDocument)
+      const pageMap = new Map(syncedDocument.pages.map((page) => [page.id, page]))
+      const nextPages = orderedPageIds
+        .map((pageId) => pageMap.get(pageId) ?? null)
+        .filter(Boolean) as PhotoStudioPage[]
+
+      if (nextPages.length !== syncedDocument.pages.length) {
+        return
+      }
+
+      const nextDocument: PhotoStudioDocument = {
+        ...syncedDocument,
+        pages: nextPages,
+      }
+
+      history.push(currentDocument)
+      activeDocumentRef.current = nextDocument
+      setActiveDocument(nextDocument)
+      setSaveState("unsaved")
+    },
+    [buildDocumentFromCanvas, history]
+  )
+
   const closeDocument = useCallback(() => {
     setActiveDocument(null)
     activeDocumentRef.current = null
@@ -1551,9 +2020,11 @@ export function usePhotoStudioEditor({
     const currentDocument = activeDocumentRef.current
     const documentUsesAsset = Boolean(
       currentDocument &&
-      Object.values(currentDocument.layers.entities).some((layer) => {
-        return layer.type === "image" && layer.workspacePath === attemptedPath
-      })
+      currentDocument.pages.some((page) =>
+        Object.values(page.layers.entities).some((layer) => {
+          return layer.type === "image" && layer.workspacePath === attemptedPath
+        })
+      )
     )
 
     if (currentDocument && documentUsesAsset) {
@@ -1563,7 +2034,21 @@ export function usePhotoStudioEditor({
 
     const file = initialFiles.find((item) => item.path === attemptedPath)
     if (file) {
-      await addImageFromWorkspace(file)
+      await addImageAsset({
+        path: file.path,
+        name: file.name,
+        modifiedAt: file.modifiedAt,
+      })
+      return
+    }
+
+    const assetName = attemptedPath.split("/").pop()
+    if (assetName) {
+      await addImageAsset({
+        path: attemptedPath,
+        name: assetName,
+        modifiedAt: null,
+      })
       return
     }
 
@@ -1571,7 +2056,7 @@ export function usePhotoStudioEditor({
       "The selected asset is no longer available in this project."
     )
   }, [
-    addImageFromWorkspace,
+    addImageAsset,
     hydrateCanvasFromDocument,
     initialFiles,
     lastAttemptedAssetPath,
@@ -1653,8 +2138,18 @@ export function usePhotoStudioEditor({
 
   useEffect(() => {
     setIsAdjustmentsPanelOpen(false)
-  }, [activeDocument?.id])
+  }, [activeDocument?.id, activePage?.id])
 
+
+  useEffect(() => {
+    if (activeTool !== "draw" && drawState.drawTool !== "selection") {
+      setDrawState((prev) =>
+        prev.drawTool === "selection"
+          ? prev
+          : { ...prev, drawTool: "selection" }
+      )
+    }
+  }, [activeTool, drawState.drawTool])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -1663,7 +2158,10 @@ export function usePhotoStudioEditor({
       return
     }
 
-    if (drawState.drawTool === "brush" || drawState.drawTool === "highlighter") {
+    if (
+      activeTool === "draw" &&
+      (drawState.drawTool === "brush" || drawState.drawTool === "highlighter")
+    ) {
       canvas.isDrawingMode = true
       const brush = new fabricModule.PencilBrush(canvas)
       brush.width = drawState.brushWidth
@@ -1681,7 +2179,7 @@ export function usePhotoStudioEditor({
     } else {
       canvas.isDrawingMode = false
     }
-  }, [drawState, canvasInstance, fabricModule])
+  }, [activeTool, drawState, canvasInstance, fabricModule])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -1818,8 +2316,10 @@ export function usePhotoStudioEditor({
   return {
     documents,
     projectPresets,
+    canvasPresets: PHOTO_STUDIO_CANVAS_PRESETS,
     blendModes: PHOTO_STUDIO_BLEND_MODES,
     activeDocument,
+    activePage,
     activeLayer,
     topLevelLayers,
     selectedLayerIds,
@@ -1834,8 +2334,10 @@ export function usePhotoStudioEditor({
     surfaceState,
     surfaceError,
     zoom,
+    pageThumbnails,
     canUndo: history.canUndo,
     canRedo: history.canRedo,
+    canDeletePage: (activeDocument?.pages.length ?? 0) > 1,
     isContextToolbarVisible: selectionUi.isContextToolbarVisible,
     isAdjustmentsPanelOpen,
     contextToolbarAnchor,
@@ -1860,6 +2362,12 @@ export function usePhotoStudioEditor({
     createBlankDocument,
     createFromSource,
     loadDocumentById,
+    selectPage,
+    addPage,
+    duplicateCurrentPage,
+    deleteCurrentPage,
+    reorderPages,
+    addImageAsset,
     addImageFromWorkspace,
     addText,
     addShape,
@@ -1869,6 +2377,8 @@ export function usePhotoStudioEditor({
     ungroupSelection,
     bringForward,
     sendBackward,
+    applyCanvasPreset,
+    updateCanvasCustomSize,
     changeBlendMode,
     flipSelectionHorizontal,
     flipSelectionVertical,

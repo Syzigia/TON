@@ -125,6 +125,9 @@ export function PhotoStudioHome({
                             <div className="truncate text-[11px] uppercase tracking-[0.12em] text-[#7f929c]">
                               {document.canvas.width} x {document.canvas.height}
                             </div>
+                            <div className="mt-1 truncate text-[11px] text-[#6fd2c6]">
+                              {document.pageCount} page{document.pageCount === 1 ? "" : "s"}
+                            </div>
                             <div className="mt-1 truncate text-[11px] text-[#8ba0a9]">
                               Updated {formatFileDate(document.updatedAt)}
                             </div>

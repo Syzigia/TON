@@ -19,27 +19,25 @@ export type PhotoStudioBlendMode =
 export type PhotoStudioTool =
   | "select"
   | "images"
+  | "photos"
   | "text"
   | "shapes"
   | "draw"
   | "ai"
   | "layers"
   | "canvas"
-  | "templates"
   | "icons"
-  | "upload"
 
 export type PhotoStudioPanel =
   | "workspace"
+  | "photos"
   | "text"
   | "shapes"
   | "draw"
   | "ai"
   | "layers"
   | "canvas"
-  | "templates"
   | "icons"
-  | "upload"
 
 export type PhotoStudioSurfaceState = "idle" | "booting" | "ready" | "failed"
 
@@ -125,6 +123,10 @@ export type PhotoStudioLayerBase = {
 export type PhotoStudioImageLayer = PhotoStudioLayerBase & {
   type: "image"
   workspacePath: string
+  sourceKind?: "workspace" | "unsplash"
+  sourceUrl?: string | null
+  attribution?: PhotoStudioImageAttribution | null
+  tintColor?: string | null
   crop: {
     x: number
     y: number
@@ -176,11 +178,18 @@ export type PhotoStudioPreset = {
   updatedAt: string
 }
 
+export type PhotoStudioCanvasUnit = "px" | "cm" | "in"
+
 export type PhotoStudioCanvas = {
   width: number
   height: number
   background: string
   pixelRatioBase: number
+  displayUnit: PhotoStudioCanvasUnit
+  displayWidth: number
+  displayHeight: number
+  dpi: number | null
+  presetId: string | null
 }
 
 export type PhotoStudioGrid = {
@@ -201,12 +210,10 @@ export type PhotoStudioScene = {
   background?: string
 }
 
-export type PhotoStudioDocument = {
+export type PhotoStudioPage = {
   id: string
-  version: 1 | 2
   name: string
   canvas: PhotoStudioCanvas
-  sourcePaths: string[]
   layers: {
     order: string[]
     entities: Record<string, PhotoStudioLayer>
@@ -220,6 +227,17 @@ export type PhotoStudioDocument = {
   createdAt: string
 }
 
+export type PhotoStudioDocument = {
+  id: string
+  version: 1 | 2 | 3
+  name: string
+  sourcePaths: string[]
+  pages: PhotoStudioPage[]
+  activePageId: string
+  updatedAt: string
+  createdAt: string
+}
+
 export type PhotoStudioDocumentSummary = {
   id: string
   name: string
@@ -227,7 +245,49 @@ export type PhotoStudioDocumentSummary = {
   updatedAt: string
   sourcePaths: string[]
   canvas: PhotoStudioCanvas
+  activePageId: string
+  pageCount: number
   thumbnailPath: string | null
+}
+
+export type PhotoStudioImageAttribution = {
+  provider: "unsplash"
+  photographer: string
+  photographerUrl: string
+  photoUrl: string
+  downloadLocation?: string | null
+}
+
+export type PhotoStudioCanvasAssetRef = {
+  path?: string | null
+  name: string
+  modifiedAt: string | null
+  sourceKind?: "workspace" | "unsplash"
+  sourceUrl?: string | null
+  attribution?: PhotoStudioImageAttribution | null
+}
+
+export type PhotoStudioIconSearchResult = {
+  id: string
+  prefix: string
+  name: string
+  collection: string
+  license: string | null
+  previewUrl: string
+}
+
+export type PhotoStudioPhotoSearchResult = {
+  id: string
+  previewUrl: string
+  insertUrl: string
+  description: string | null
+  photographer: string
+  photographerUrl: string
+  photoUrl: string
+  downloadLocation: string
+  color: string | null
+  width: number
+  height: number
 }
 
 export type PhotoStudioPresetCollection = {
@@ -255,6 +315,25 @@ export type PhotoStudioGeneratedFileRequest = {
   path: string
   contentType: string
   dataUrl: string
+}
+
+export type PhotoStudioCanvasPreset = {
+  id: string
+  name: string
+  category:
+    | "quick"
+    | "instagram"
+    | "facebook"
+    | "youtube"
+    | "linkedin"
+    | "twitter"
+    | "print"
+  width: number
+  height: number
+  displayUnit: PhotoStudioCanvasUnit
+  displayWidth: number
+  displayHeight: number
+  dpi: number | null
 }
 
 export type PhotoStudioDrawTool = "selection" | "brush" | "highlighter"

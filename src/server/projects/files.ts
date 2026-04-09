@@ -27,6 +27,7 @@ const imageMetaCache = new LruCache<string, ImageMetaCacheEntry>({
 })
 
 const IMAGE_EXTENSIONS = new Set([
+  ".svg",
   ".png",
   ".jpg",
   ".jpeg",
@@ -114,6 +115,8 @@ export function inferProjectFileMimeType(fileName: string): string {
       return "application/pdf"
     case ".png":
       return "image/png"
+    case ".svg":
+      return "image/svg+xml"
     case ".jpg":
     case ".jpeg":
       return "image/jpeg"

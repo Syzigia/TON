@@ -33,6 +33,22 @@ type UsePhotoStudioViewportProps = {
   fabricModule: PhotoStudioFabricModule | null
 }
 
+type CanvasPointerEvent = {
+  e: (MouseEvent | TouchEvent) & {
+    code?: string
+    button?: number
+    clientX?: number
+    clientY?: number
+  }
+}
+
+type CanvasWheelEvent = {
+  e: WheelEvent & {
+    offsetX: number
+    offsetY: number
+  }
+}
+
 export function usePhotoStudioViewport({
   canvas,
   container,
@@ -118,13 +134,13 @@ export function usePhotoStudioViewport({
     let lastPosX = 0
     let lastPosY = 0
 
-    const handleWheel = (opt: any) => {
+    const handleWheel = (opt: CanvasWheelEvent) => {
       const evt = opt.e
+      evt.preventDefault()
+      evt.stopPropagation()
+
       if (evt.ctrlKey || evt.metaKey) {
-        // Zoom
-        evt.preventDefault()
-        evt.stopPropagation()
-        let delta = evt.deltaY
+        const delta = evt.deltaY
         let newZoom = canvas.getZoom()
         newZoom *= 0.999 ** delta
         newZoom = clamp(newZoom, 0.2, 4)
@@ -133,20 +149,18 @@ export function usePhotoStudioViewport({
           newZoom
         )
         setZoom(newZoom)
-      } else {
-        // Pan
-        const vpt = canvas.viewportTransform
-        if (vpt) {
-          vpt[4] -= evt.deltaX
-          vpt[5] -= evt.deltaY
-          canvas.setViewportTransform(vpt)
-          canvas.requestRenderAll()
-        }
       }
     }
 
-    const handleMouseDown = (opt: any) => {
+    const handleMouseDown = (opt: CanvasPointerEvent) => {
       const evt = opt.e
+      if (
+        typeof evt.clientX !== "number" ||
+        typeof evt.clientY !== "number"
+      ) {
+        return
+      }
+
       if (evt.altKey || evt.button === 1 || evt.code === "Space") {
         isDragging = true
         canvas.selection = false
@@ -157,9 +171,16 @@ export function usePhotoStudioViewport({
       }
     }
 
-    const handleMouseMove = (opt: any) => {
+    const handleMouseMove = (opt: CanvasPointerEvent) => {
       if (isDragging) {
         const e = opt.e
+        if (
+          typeof e.clientX !== "number" ||
+          typeof e.clientY !== "number"
+        ) {
+          return
+        }
+
         const vpt = canvas.viewportTransform
         if (vpt) {
           vpt[4] += e.clientX - lastPosX

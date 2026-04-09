@@ -139,6 +139,9 @@ export function PhotoStudioContextToolbar({
   onBringForward,
   onSendBackward,
 }: PhotoStudioContextToolbarProps) {
+  const isClosedShape =
+    activeLayer?.type === "shape" && activeLayer.shape !== "line"
+
   return (
     <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--ps-border)] bg-[var(--ps-chrome)] px-4">
       {/* Left side tools */}
@@ -212,13 +215,18 @@ export function PhotoStudioContextToolbar({
         {/* Shape Tools */}
         {activeLayer?.type === "shape" && (
           <div className="flex flex-wrap items-center gap-1 rounded-md bg-white/5 px-2 py-1">
-            <PhotoStudioColorField
-              value={activeLayer.fill}
-              onChange={onChangeFill}
-              label="Fill color"
-              inputClassName="h-8 w-16 border-none bg-transparent px-1 hover:bg-white/5 shadow-none text-[var(--ps-text)]"
-            />
-            <div className="h-4 w-px bg-[var(--ps-border)]" />
+            {isClosedShape ? (
+              <>
+                <PhotoStudioColorField
+                  value={activeLayer.fill}
+                  onChange={onChangeFill}
+                  label="Fill color"
+                  allowTransparent
+                  inputClassName="h-8 w-20 border-none bg-transparent px-1 hover:bg-white/5 shadow-none text-[var(--ps-text)]"
+                />
+                <div className="h-4 w-px bg-[var(--ps-border)]" />
+              </>
+            ) : null}
             <PhotoStudioColorField
               value={activeLayer.stroke ?? "#000000"}
               onChange={onChangeStroke}
@@ -236,6 +244,18 @@ export function PhotoStudioContextToolbar({
             />
           </div>
         )}
+
+        {activeLayer?.type === "image" &&
+        activeLayer.workspacePath.toLowerCase().endsWith(".svg") ? (
+          <div className="flex flex-wrap items-center gap-1 rounded-md bg-white/5 px-2 py-1">
+            <PhotoStudioColorField
+              value={activeLayer.tintColor ?? "#111111"}
+              onChange={onChangeFill}
+              label="Icon color"
+              inputClassName="h-8 w-16 border-none bg-transparent px-1 hover:bg-white/5 shadow-none text-[var(--ps-text)]"
+            />
+          </div>
+        ) : null}
       </div>
 
       {/* Right side tools */}

@@ -24,7 +24,7 @@ export async function POST(req: Request, { params }: Params) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 
-  let body: { dataUrl?: string }
+  let body: { dataUrl?: string; pageId?: string | null }
   try {
     body = await req.json()
   } catch {
@@ -40,10 +40,19 @@ export async function POST(req: Request, { params }: Params) {
 
   const { filesystem } = createProjectWorkspace(project.s3Prefix)
   const path = await writePhotoStudioGeneratedFile(filesystem, {
-    path: getPhotoStudioThumbnailPath(documentId),
+    path: getPhotoStudioThumbnailPath(
+      documentId,
+      typeof body.pageId === "string" ? body.pageId : null
+    ),
     contentType: "image/webp",
     dataUrl: body.dataUrl,
   })
 
-  return NextResponse.json({ ok: true, projectId, documentId, path })
+  return NextResponse.json({
+    ok: true,
+    projectId,
+    documentId,
+    pageId: typeof body.pageId === "string" ? body.pageId : null,
+    path,
+  })
 }

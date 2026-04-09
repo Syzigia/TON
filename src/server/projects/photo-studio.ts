@@ -1,9 +1,13 @@
+import path from "node:path"
+
 import type { WorkspaceFilesystem } from "@mastra/core/workspace"
 
 import {
   createBasePhotoStudioDocument,
   createDefaultPhotoStudioAdjustments,
   createDefaultPhotoStudioCanvas,
+  getActivePage,
+  migratePhotoStudioDocument,
 } from "@/lib/photo-studio-shared"
 import type {
   PhotoStudioDocument,
@@ -17,6 +21,7 @@ export const PHOTO_STUDIO_ROOT = ".studio/photo-studio"
 export const PHOTO_STUDIO_DOCUMENTS_DIR = `${PHOTO_STUDIO_ROOT}/documents`
 export const PHOTO_STUDIO_THUMBNAILS_DIR = `${PHOTO_STUDIO_ROOT}/thumbnails`
 export const PHOTO_STUDIO_PRESETS_DIR = `${PHOTO_STUDIO_ROOT}/presets`
+export const PHOTO_STUDIO_ICONS_DIR = `${PHOTO_STUDIO_ROOT}/icons`
 export const PHOTO_STUDIO_PRESETS_PATH = `${PHOTO_STUDIO_PRESETS_DIR}/project-presets.json`
 export const PHOTO_STUDIO_EXPORTS_DIR = "exports/photo-studio"
 
@@ -59,7 +64,7 @@ export function createBlankPhotoStudioDocument(params?: {
   name?: string
   canvas?: Partial<ReturnType<typeof createDefaultPhotoStudioCanvas>>
   sourcePath?: string
-}): PhotoStudioDocument {
+}) {
   return createBasePhotoStudioDocument({
     id: params?.id,
     name: params?.name,
@@ -72,8 +77,19 @@ export function getPhotoStudioDocumentPath(documentId: string) {
   return `${PHOTO_STUDIO_DOCUMENTS_DIR}/${documentId}.json`
 }
 
-export function getPhotoStudioThumbnailPath(documentId: string) {
+export function getPhotoStudioThumbnailPath(
+  documentId: string,
+  pageId?: string | null
+) {
+  if (pageId) {
+    return `${PHOTO_STUDIO_THUMBNAILS_DIR}/${documentId}/${pageId}.webp`
+  }
+
   return `${PHOTO_STUDIO_THUMBNAILS_DIR}/${documentId}.webp`
+}
+
+export function getPhotoStudioImportedIconPath(prefix: string, name: string) {
+  return `${PHOTO_STUDIO_ICONS_DIR}/iconify/${prefix}/${name}.svg`
 }
 
 export function getPhotoStudioExportPath(params: {
@@ -93,14 +109,22 @@ export function getPhotoStudioExportPath(params: {
   return `${PHOTO_STUDIO_EXPORTS_DIR}/${folder}/${stamp}-${baseName}.${ext}`
 }
 
+async function ensureDirectory(
+  filesystem: WorkspaceFilesystem,
+  directoryPath: string
+) {
+  await filesystem.mkdir?.(directoryPath).catch(() => undefined)
+}
+
 export async function ensurePhotoStudioDirectories(
   filesystem: WorkspaceFilesystem
 ) {
   await Promise.all([
-    filesystem.mkdir?.(PHOTO_STUDIO_DOCUMENTS_DIR).catch(() => undefined),
-    filesystem.mkdir?.(PHOTO_STUDIO_THUMBNAILS_DIR).catch(() => undefined),
-    filesystem.mkdir?.(PHOTO_STUDIO_PRESETS_DIR).catch(() => undefined),
-    filesystem.mkdir?.(PHOTO_STUDIO_EXPORTS_DIR).catch(() => undefined),
+    ensureDirectory(filesystem, PHOTO_STUDIO_DOCUMENTS_DIR),
+    ensureDirectory(filesystem, PHOTO_STUDIO_THUMBNAILS_DIR),
+    ensureDirectory(filesystem, PHOTO_STUDIO_PRESETS_DIR),
+    ensureDirectory(filesystem, PHOTO_STUDIO_ICONS_DIR),
+    ensureDirectory(filesystem, PHOTO_STUDIO_EXPORTS_DIR),
   ])
 }
 
@@ -110,7 +134,7 @@ export async function readPhotoStudioDocument(
 ) {
   const content = await filesystem.readFile(getPhotoStudioDocumentPath(documentId))
   const parsed = JSON.parse(toText(content)) as PhotoStudioDocument
-  return parsed
+  return migratePhotoStudioDocument(parsed)
 }
 
 export async function writePhotoStudioDocument(
@@ -118,14 +142,15 @@ export async function writePhotoStudioDocument(
   document: PhotoStudioDocument
 ) {
   await ensurePhotoStudioDirectories(filesystem)
+  const migrated = migratePhotoStudioDocument(document)
   const nextDocument: PhotoStudioDocument = {
-    ...document,
-    version: 1,
+    ...migrated,
+    version: 3,
     updatedAt: nowIso(),
   }
 
   await filesystem.writeFile(
-    getPhotoStudioDocumentPath(document.id),
+    getPhotoStudioDocumentPath(nextDocument.id),
     JSON.stringify(nextDocument, null, 2)
   )
 
@@ -137,10 +162,23 @@ export async function deletePhotoStudioDocument(
   documentId: string
 ) {
   const docPath = getPhotoStudioDocumentPath(documentId)
-  const thumbnailPath = getPhotoStudioThumbnailPath(documentId)
+  const legacyThumbnailPath = getPhotoStudioThumbnailPath(documentId)
+  const pageThumbnailDir = `${PHOTO_STUDIO_THUMBNAILS_DIR}/${documentId}`
 
   await filesystem.deleteFile(docPath).catch(() => undefined)
-  await filesystem.deleteFile(thumbnailPath).catch(() => undefined)
+  await filesystem.deleteFile(legacyThumbnailPath).catch(() => undefined)
+
+  const thumbnailEntries = await filesystem
+    .readdir(pageThumbnailDir)
+    .catch(() => [] as Array<{ name: string; type?: string }>)
+
+  await Promise.all(
+    thumbnailEntries.map((entry) =>
+      filesystem
+        .deleteFile(`${pageThumbnailDir}/${entry.name}`)
+        .catch(() => undefined)
+    )
+  )
 }
 
 export async function listPhotoStudioDocumentSummaries(
@@ -166,8 +204,20 @@ export async function listPhotoStudioDocumentSummaries(
       continue
     }
 
-    const thumbnailPath = getPhotoStudioThumbnailPath(document.id)
-    const thumbnailExists = await filesystem.exists(thumbnailPath).catch(() => false)
+    const activePage = getActivePage(document)
+    if (!activePage) {
+      continue
+    }
+
+    const activeThumbnailPath = getPhotoStudioThumbnailPath(
+      document.id,
+      activePage.id
+    )
+    const legacyThumbnailPath = getPhotoStudioThumbnailPath(document.id)
+    const [activeThumbnailExists, legacyThumbnailExists] = await Promise.all([
+      filesystem.exists(activeThumbnailPath).catch(() => false),
+      filesystem.exists(legacyThumbnailPath).catch(() => false),
+    ])
 
     summaries.push({
       id: document.id,
@@ -175,8 +225,14 @@ export async function listPhotoStudioDocumentSummaries(
       createdAt: document.createdAt,
       updatedAt: document.updatedAt,
       sourcePaths: document.sourcePaths,
-      canvas: document.canvas,
-      thumbnailPath: thumbnailExists ? thumbnailPath : null,
+      canvas: activePage.canvas,
+      activePageId: activePage.id,
+      pageCount: document.pages.length,
+      thumbnailPath: activeThumbnailExists
+        ? activeThumbnailPath
+        : legacyThumbnailExists
+          ? legacyThumbnailPath
+          : null,
     })
   }
 
@@ -257,6 +313,7 @@ export async function writePhotoStudioGeneratedFile(
   const filePath = sanitizePhotoStudioGeneratedPath(payload.path)
   const { buffer } = parsePhotoStudioDataUrl(payload.dataUrl)
   await ensurePhotoStudioDirectories(filesystem)
+  await ensureDirectory(filesystem, path.posix.dirname(filePath))
   await filesystem.writeFile(filePath, buffer)
   return filePath
 }

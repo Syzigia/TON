@@ -7,12 +7,14 @@ import type {
   PhotoStudioAdjustmentStack,
   PhotoStudioBlendMode,
   PhotoStudioLayer,
+  PhotoStudioPage,
   PhotoStudioPreset,
   PhotoStudioSurfaceState,
 } from "@/types/photo-studio"
 
 type PhotoStudioSurfaceProps = {
   projectId: string
+  documentId: string
   canvasRef: (node: HTMLCanvasElement | null) => void
   containerRef: (node: HTMLDivElement | null) => void
   surfaceState: PhotoStudioSurfaceState
@@ -55,16 +57,24 @@ type PhotoStudioSurfaceProps = {
   onBringForward: () => void
   onSendBackward: () => void
   onOpenAdjustments: () => void
-  canvasWidth: number
-  canvasHeight: number
+  pages: PhotoStudioPage[]
+  activePageId: string
+  pageThumbnails: Record<string, string>
+  canDeletePage: boolean
   zoom: number
   onFit: () => void
   onZoomIn: () => void
   onZoomOut: () => void
+  onSelectPage: (pageId: string) => void
+  onAddPage: () => void
+  onDuplicatePage: () => void
+  onDeletePage: () => void
+  onReorderPages: (pageIds: string[]) => void
 }
 
 export function PhotoStudioSurface({
   projectId,
+  documentId,
   canvasRef,
   containerRef,
   surfaceState,
@@ -97,15 +107,22 @@ export function PhotoStudioSurface({
   onBringForward,
   onSendBackward,
   onOpenAdjustments,
-  canvasWidth,
-  canvasHeight,
+  pages,
+  activePageId,
+  pageThumbnails,
+  canDeletePage,
   zoom,
   onFit,
   onZoomIn,
   onZoomOut,
+  onSelectPage,
+  onAddPage,
+  onDuplicatePage,
+  onDeletePage,
+  onReorderPages,
 }: PhotoStudioSurfaceProps) {
   return (
-    <main className="relative flex min-h-[720px] flex-1 flex-col overflow-hidden bg-[var(--ps-bg)]">
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--ps-bg)]">
       <PhotoStudioContextToolbar
         activeLayer={activeLayer}
         selectedCount={selectedCount}
@@ -144,13 +161,21 @@ export function PhotoStudioSurface({
         />
       </div>
       <PhotoStudioFooter
-        selectedCount={selectedCount}
-        canvasWidth={canvasWidth}
-        canvasHeight={canvasHeight}
+        projectId={projectId}
+        documentId={documentId}
+        pages={pages}
+        activePageId={activePageId}
+        pageThumbnails={pageThumbnails}
+        canDeletePage={canDeletePage}
         zoom={zoom}
         onFit={onFit}
         onZoomIn={onZoomIn}
         onZoomOut={onZoomOut}
+        onSelectPage={onSelectPage}
+        onAddPage={onAddPage}
+        onDuplicatePage={onDuplicatePage}
+        onDeletePage={onDeletePage}
+        onReorderPages={onReorderPages}
       />
     </main>
   )

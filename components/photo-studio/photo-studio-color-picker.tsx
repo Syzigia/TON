@@ -22,11 +22,23 @@ const PRESET_COLORS = [
   "#f59e0b",
 ]
 
+function isTransparentColor(value: string) {
+  const normalized = value.trim().toLowerCase()
+  return (
+    normalized === "transparent" ||
+    normalized === "#0000" ||
+    normalized === "#00000000" ||
+    normalized === "rgba(0,0,0,0)" ||
+    normalized === "rgba(0, 0, 0, 0)"
+  )
+}
+
 type PhotoStudioColorPickerProps = {
   value: string
   onChange: (color: string) => void
   label?: string
   className?: string
+  allowTransparent?: boolean
 }
 
 type PhotoStudioColorFieldProps = {
@@ -36,6 +48,7 @@ type PhotoStudioColorFieldProps = {
   className?: string
   inputClassName?: string
   pickerClassName?: string
+  allowTransparent?: boolean
 }
 
 export function PhotoStudioColorPicker({
@@ -43,7 +56,10 @@ export function PhotoStudioColorPicker({
   onChange,
   label,
   className,
+  allowTransparent = false,
 }: PhotoStudioColorPickerProps) {
+  const transparent = isTransparentColor(value)
+  const pickerColor = transparent ? "#ffffff" : value
   const handlePreset = useCallback(
     (color: string) => {
       onChange(color)
@@ -63,8 +79,12 @@ export function PhotoStudioColorPicker({
           )}
         >
           <span
-            className="size-4 rounded-md border border-white/10"
-            style={{ backgroundColor: value }}
+            className={cn(
+              "size-4 rounded-md border border-white/10",
+              transparent &&
+                "bg-[linear-gradient(45deg,#ffffff_25%,#e5e7eb_25%,#e5e7eb_50%,#ffffff_50%,#ffffff_75%,#e5e7eb_75%,#e5e7eb_100%)] bg-[length:8px_8px]"
+            )}
+            style={transparent ? undefined : { backgroundColor: value }}
           />
         </button>
       </PopoverTrigger>
@@ -74,7 +94,7 @@ export function PhotoStudioColorPicker({
         align="start"
       >
         <HexColorPicker
-          color={value}
+          color={pickerColor}
           onChange={onChange}
           style={{ width: "100%" }}
         />
@@ -83,12 +103,26 @@ export function PhotoStudioColorPicker({
             HEX
           </span>
           <HexColorInput
-            color={value}
+            color={pickerColor}
             onChange={onChange}
             prefixed
             className="h-7 flex-1 rounded-lg border border-white/10 bg-black/20 px-2 text-xs text-[var(--ps-text)] outline-none focus:border-[var(--ps-accent)]"
           />
         </div>
+        {allowTransparent ? (
+          <button
+            type="button"
+            onClick={() => onChange("transparent")}
+            className={cn(
+              "mt-2 flex h-8 w-full items-center justify-center rounded-lg border text-xs transition",
+              transparent
+                ? "border-[var(--ps-accent)] bg-[var(--ps-accent-soft)] text-[var(--ps-accent)]"
+                : "border-white/10 bg-black/10 text-[var(--ps-text-muted)] hover:border-white/20 hover:text-[var(--ps-text)]"
+            )}
+          >
+            Transparent fill
+          </button>
+        ) : null}
         <div className="mt-2 flex gap-1.5">
           {PRESET_COLORS.map((color) => (
             <button
@@ -117,6 +151,7 @@ export function PhotoStudioColorField({
   className,
   inputClassName,
   pickerClassName,
+  allowTransparent = false,
 }: PhotoStudioColorFieldProps) {
   return (
     <div className={cn("flex items-center gap-2", className)}>
@@ -125,6 +160,7 @@ export function PhotoStudioColorField({
         onChange={onChange}
         label={label}
         className={pickerClassName}
+        allowTransparent={allowTransparent}
       />
       <Input
         value={value}

@@ -41,7 +41,7 @@ export function PhotoStudioExportDialog({
       <DialogContent className="border-white/10 bg-[#0e1418] text-[#edf5f7] sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="text-lg font-semibold tracking-[-0.02em]">
-            Export Composition
+            Export Current Page
           </DialogTitle>
         </DialogHeader>
 
@@ -109,7 +109,7 @@ export function PhotoStudioExportDialog({
               className="border-[#1aa99d]/35 bg-[#0f3035] text-[#cafaf3] hover:bg-[#12373d]"
               onClick={onExportDocument}
             >
-              Export Full Canvas
+              Export Current Page
             </Button>
           </div>
         </div>
