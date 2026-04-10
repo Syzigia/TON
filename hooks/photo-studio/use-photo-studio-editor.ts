@@ -1111,28 +1111,6 @@ export function usePhotoStudioEditor({
       workspace.set({ fill: background })
       canvas.requestRenderAll()
       syncDocumentFromCanvas(false)
-
-      const nextDocument = activeDocumentRef.current
-      const nextPage = nextDocument ? getActivePage(nextDocument) : null
-      if (nextDocument && nextPage) {
-        const patchedPage: PhotoStudioPage = {
-          ...nextPage,
-          canvas: {
-            ...nextPage.canvas,
-            background,
-          },
-          updatedAt: new Date().toISOString(),
-        }
-        const replaced = {
-          ...replaceActivePage(nextDocument, patchedPage),
-          sourcePaths: getDocumentSourcePaths(nextDocument),
-        }
-        activeDocumentRef.current = replaced
-        setActiveDocument(replaced)
-        setSelectedLayerIds(patchedPage.activeLayerIds)
-      }
-
-      setSaveState("unsaved")
     },
     [history, syncDocumentFromCanvas]
   )
