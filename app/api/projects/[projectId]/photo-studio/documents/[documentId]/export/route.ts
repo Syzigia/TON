@@ -29,12 +29,25 @@ export async function POST(req: Request, { params }: Params) {
   let body: PhotoStudioExportRequest
   try {
     body = await req.json()
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ""
+    if (/entity too large|payload too large|body exceeded/i.test(message)) {
+      return NextResponse.json(
+        {
+          error:
+            "Export payload is too large. Reduce pixel ratio or export fewer pages.",
+        },
+        { status: 413 }
+      )
+    }
+
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 })
   }
 
   if (
-    (body.format !== "png" && body.format !== "jpeg") ||
+    (body.format !== "png" &&
+      body.format !== "jpeg" &&
+      body.format !== "pdf") ||
     typeof body.fileName !== "string" ||
     typeof body.dataUrl !== "string"
   ) {
@@ -58,11 +71,19 @@ export async function POST(req: Request, { params }: Params) {
     format: body.format,
   })
 
-  await writePhotoStudioGeneratedFile(filesystem, {
-    path,
-    contentType: body.format === "jpeg" ? "image/jpeg" : "image/png",
-    dataUrl: body.dataUrl,
-  })
+  if (body.format === "pdf") {
+    await writePhotoStudioGeneratedFile(filesystem, {
+      path,
+      contentType: "application/pdf",
+      dataUrl: body.dataUrl,
+    })
+  } else {
+    await writePhotoStudioGeneratedFile(filesystem, {
+      path,
+      contentType: body.format === "jpeg" ? "image/jpeg" : "image/png",
+      dataUrl: body.dataUrl,
+    })
+  }
 
   return NextResponse.json({
     ok: true,

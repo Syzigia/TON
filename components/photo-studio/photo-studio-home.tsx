@@ -3,7 +3,6 @@
 import { Aperture, ArrowLeft, ChevronRight, ImagePlus } from "lucide-react"
 import Link from "next/link"
 
-import { ProjectSurfaceNav } from "@/components/dashboard/project-surface-nav"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -59,7 +58,6 @@ export function PhotoStudioHome({
               </div>
             </div>
           </div>
-          <ProjectSurfaceNav projectId={projectId} variant="dark" />
         </header>
 
         <main className="mt-6 flex flex-1 flex-col">
@@ -70,10 +68,12 @@ export function PhotoStudioHome({
                   Light Table
                 </div>
                 <h1 className="mt-3 text-4xl font-semibold tracking-[-0.05em] text-[#f4f8fb]">
-                  Browse project canvases, reopen any composition, or start a fresh one.
+                  Browse project canvases, reopen any composition, or start a
+                  fresh one.
                 </h1>
                 <p className="mt-3 text-sm text-[#8fa2ab]">
-                  Studio stores editable canvases in project storage and sends final exports back to the visible workspace.
+                  Studio stores editable canvases in project storage and sends
+                  final exports back to the visible workspace.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -106,7 +106,8 @@ export function PhotoStudioHome({
                   Project Canvases
                 </div>
                 <div className="mb-3 text-xs text-[#8699a2]">
-                  {documents.length} saved canvas{documents.length === 1 ? "" : "es"}
+                  {documents.length} saved canvas
+                  {documents.length === 1 ? "" : "es"}
                 </div>
                 <ScrollArea className="h-[420px] pr-2">
                   <div className="space-y-2">
@@ -122,11 +123,12 @@ export function PhotoStudioHome({
                             <div className="truncate text-sm font-medium text-[#f0f6fa]">
                               {document.name}
                             </div>
-                            <div className="truncate text-[11px] uppercase tracking-[0.12em] text-[#7f929c]">
+                            <div className="truncate text-[11px] tracking-[0.12em] text-[#7f929c] uppercase">
                               {document.canvas.width} x {document.canvas.height}
                             </div>
                             <div className="mt-1 truncate text-[11px] text-[#6fd2c6]">
-                              {document.pageCount} page{document.pageCount === 1 ? "" : "s"}
+                              {document.pageCount} page
+                              {document.pageCount === 1 ? "" : "s"}
                             </div>
                             <div className="mt-1 truncate text-[11px] text-[#8ba0a9]">
                               Updated {formatFileDate(document.updatedAt)}

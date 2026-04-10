@@ -2,7 +2,7 @@
 
 import type { ChangeEvent } from "react"
 import Link from "next/link"
-import { ChevronDown, Menu, User } from "lucide-react"
+import { ChevronDown, User } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 
@@ -46,12 +46,11 @@ export function PhotoStudioNavbar({
         <Button
           asChild
           variant="ghost"
-          size="icon-sm"
+          size="sm"
           className="ml-2 rounded-lg text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)]"
-          aria-label={`Back to ${projectName} studio`}
         >
           <Link href={`/dashboard/${projectId}/studio`}>
-            <Menu className="size-5" />
+            Back to main screen
           </Link>
         </Button>
 

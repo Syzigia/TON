@@ -4,6 +4,10 @@ import { isPhotoStudioInternalPath } from "@/src/server/projects/photo-studio"
 
 const WORKSPACE_SCAN_CONCURRENCY = 8
 
+function isHiddenWorkspaceEntry(name: string) {
+  return name.startsWith(".")
+}
+
 export type ScannedWorkspaceFile = {
   path: string
   name: string
@@ -38,6 +42,10 @@ export async function scanWorkspaceFiles(
 
     for (const { directoryPath, entries } of directoryResults) {
       for (const entry of entries) {
+        if (isHiddenWorkspaceEntry(entry.name)) {
+          continue
+        }
+
         const entryPath = directoryPath
           ? `${directoryPath}/${entry.name}`
           : entry.name

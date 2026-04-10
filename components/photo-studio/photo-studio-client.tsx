@@ -56,7 +56,9 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
   const [isIconSearchLoading, setIsIconSearchLoading] = useState(false)
   const [importingIconId, setImportingIconId] = useState<string | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
-  const [exportFormat, setExportFormat] = useState<"png" | "jpeg">("png")
+  const [exportFormat, setExportFormat] = useState<"png" | "jpeg" | "pdf">(
+    "png"
+  )
   const [exportQuality, setExportQuality] = useState(92)
   const [exportRatio, setExportRatio] = useState(1)
   const [exportFileName, setExportFileName] = useState("studio-export")

@@ -1,19 +1,24 @@
 "use client"
 
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 
 type PhotoStudioExportDialogProps = {
   open: boolean
-  format: "png" | "jpeg"
+  format: "png" | "jpeg" | "pdf"
   quality: number
   pixelRatio: number
   fileName: string
   canExportSelection: boolean
   onOpenChange: (open: boolean) => void
-  onFormatChange: (format: "png" | "jpeg") => void
+  onFormatChange: (format: "png" | "jpeg" | "pdf") => void
   onQualityChange: (quality: number) => void
   onPixelRatioChange: (pixelRatio: number) => void
   onFileNameChange: (value: string) => void
@@ -41,7 +46,7 @@ export function PhotoStudioExportDialog({
       <DialogContent className="border-white/10 bg-[#0e1418] text-[#edf5f7] sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="text-lg font-semibold tracking-[-0.02em]">
-            Export Current Page
+            Export
           </DialogTitle>
         </DialogHeader>
 
@@ -53,20 +58,25 @@ export function PhotoStudioExportDialog({
           />
           <select
             value={format}
-            onChange={(event) => onFormatChange(event.target.value as "png" | "jpeg")}
+            onChange={(event) =>
+              onFormatChange(event.target.value as "png" | "jpeg" | "pdf")
+            }
             className="h-9 border border-white/10 bg-[#0c1215] px-3 text-xs text-[#eef7f8]"
           >
             <option value="png">PNG</option>
             <option value="jpeg">JPEG</option>
+            <option value="pdf">PDF</option>
           </select>
-          <Input
-            type="range"
-            min={30}
-            max={100}
-            value={quality}
-            onChange={(event) => onQualityChange(Number(event.target.value))}
-            className="border-none bg-transparent px-0"
-          />
+          {format !== "pdf" ? (
+            <Input
+              type="range"
+              min={30}
+              max={100}
+              value={quality}
+              onChange={(event) => onQualityChange(Number(event.target.value))}
+              className="border-none bg-transparent px-0"
+            />
+          ) : null}
           <div className="grid grid-cols-4 gap-2">
             {[1, 2, 3, 4].map((ratio) => (
               <button
@@ -84,6 +94,11 @@ export function PhotoStudioExportDialog({
               </button>
             ))}
           </div>
+
+          <p className="text-xs text-[#90a8ad]">
+            PNG/JPEG export downloads one file per page. PDF export bundles all
+            pages into one high-quality PDF and downloads it automatically.
+          </p>
 
           <div className="flex flex-wrap justify-end gap-2 pt-2">
             <Button
@@ -109,7 +124,7 @@ export function PhotoStudioExportDialog({
               className="border-[#1aa99d]/35 bg-[#0f3035] text-[#cafaf3] hover:bg-[#12373d]"
               onClick={onExportDocument}
             >
-              Export Current Page
+              Export
             </Button>
           </div>
         </div>

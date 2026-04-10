@@ -297,7 +297,7 @@ export type PhotoStudioPresetCollection = {
 }
 
 export type PhotoStudioExportRequest = {
-  format: "png" | "jpeg"
+  format: "png" | "jpeg" | "pdf"
   quality?: number
   pixelRatio: number
   selectedLayerId?: string | null

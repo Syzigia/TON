@@ -95,11 +95,12 @@ export function getPhotoStudioImportedIconPath(prefix: string, name: string) {
 export function getPhotoStudioExportPath(params: {
   documentName: string
   fileName: string
-  format: "png" | "jpeg"
+  format: "png" | "jpeg" | "pdf"
 }) {
   const folder = safeSlug(params.documentName)
   const baseName = safeSlug(params.fileName.replace(/\.[^.]+$/, ""))
-  const ext = params.format === "jpeg" ? "jpg" : "png"
+  const ext =
+    params.format === "jpeg" ? "jpg" : params.format === "pdf" ? "pdf" : "png"
   const stamp = new Date()
     .toISOString()
     .replace(/[:.]/g, "-")
@@ -132,7 +133,9 @@ export async function readPhotoStudioDocument(
   filesystem: WorkspaceFilesystem,
   documentId: string
 ) {
-  const content = await filesystem.readFile(getPhotoStudioDocumentPath(documentId))
+  const content = await filesystem.readFile(
+    getPhotoStudioDocumentPath(documentId)
+  )
   const parsed = JSON.parse(toText(content)) as PhotoStudioDocument
   return migratePhotoStudioDocument(parsed)
 }
@@ -196,9 +199,10 @@ export async function listPhotoStudioDocumentSummaries(
     }
 
     const documentId = entry.name.replace(/\.json$/, "")
-    const document = await readPhotoStudioDocument(filesystem, documentId).catch(
-      () => null
-    )
+    const document = await readPhotoStudioDocument(
+      filesystem,
+      documentId
+    ).catch(() => null)
 
     if (!document) {
       continue
@@ -244,7 +248,9 @@ export async function listPhotoStudioDocumentSummaries(
 export async function readPhotoStudioPresets(
   filesystem: WorkspaceFilesystem
 ): Promise<PhotoStudioPresetCollection> {
-  const exists = await filesystem.exists(PHOTO_STUDIO_PRESETS_PATH).catch(() => false)
+  const exists = await filesystem
+    .exists(PHOTO_STUDIO_PRESETS_PATH)
+    .catch(() => false)
   if (!exists) {
     return {
       version: 1,

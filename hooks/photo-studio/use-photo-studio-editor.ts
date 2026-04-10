@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ChangeEvent } from "react"
 import type { Canvas as FabricCanvas } from "fabric"
+import { PDFDocument } from "pdf-lib"
 
 import {
   PHOTO_STUDIO_CANVAS_PRESETS,
@@ -68,7 +69,7 @@ type UsePhotoStudioEditorProps = {
 type SaveState = "saved" | "saving" | "unsaved" | "error"
 
 type ExportOptions = {
-  format: "png" | "jpeg"
+  format: "png" | "jpeg" | "pdf"
   quality: number
   pixelRatio: number
   fileName: string
@@ -113,6 +114,136 @@ type BoundsRuntimeObject = PhotoStudioRuntimeObject & {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
+}
+
+function getExportExtension(format: "png" | "jpeg" | "pdf") {
+  if (format === "jpeg") {
+    return "jpg"
+  }
+
+  if (format === "pdf") {
+    return "pdf"
+  }
+
+  return "png"
+}
+
+function normalizeExportBaseName(fileName: string) {
+  const withoutExtension = fileName.trim().replace(/\.[^.]+$/, "")
+  return withoutExtension || "studio-export"
+}
+
+function normalizeExportToken(input: string) {
+  return input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+}
+
+function getPagedExportFileName(params: {
+  baseName: string
+  format: "png" | "jpeg" | "pdf"
+  pageName: string
+  pageIndex: number
+  totalPages: number
+}) {
+  const extension = getExportExtension(params.format)
+  if (params.totalPages <= 1) {
+    return `${params.baseName}.${extension}`
+  }
+
+  const pageNumber = `page-${String(params.pageIndex + 1).padStart(2, "0")}`
+  const pageToken = normalizeExportToken(params.pageName)
+  const suffix = pageToken ? `${pageNumber}-${pageToken}` : pageNumber
+  return `${params.baseName}-${suffix}.${extension}`
+}
+
+function getExportFileName(baseName: string, format: "png" | "jpeg" | "pdf") {
+  return `${baseName}.${getExportExtension(format)}`
+}
+
+async function blobToDataUrl(blob: Blob) {
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = reader.result
+      if (typeof result === "string") {
+        resolve(result)
+        return
+      }
+
+      reject(new Error("Could not encode file data"))
+    }
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("Could not read file"))
+    reader.readAsDataURL(blob)
+  })
+}
+
+async function downloadBlobAsFile(blob: Blob, fileName: string) {
+  const objectUrl = URL.createObjectURL(blob)
+
+  const link = document.createElement("a")
+  link.href = objectUrl
+  link.download = fileName
+  link.style.display = "none"
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+
+  window.setTimeout(() => {
+    URL.revokeObjectURL(objectUrl)
+  }, 1000)
+}
+
+async function downloadDataUrlAsFile(dataUrl: string, fileName: string) {
+  const response = await fetch(dataUrl)
+  const blob = await response.blob()
+  await downloadBlobAsFile(blob, fileName)
+}
+
+async function buildPdfBlobFromImages(imageDataUrls: string[]) {
+  if (!imageDataUrls.length) {
+    throw new Error("No pages available for PDF export")
+  }
+
+  const pdf = await PDFDocument.create()
+
+  for (const imageDataUrl of imageDataUrls) {
+    const imageResponse = await fetch(imageDataUrl)
+    const imageBytes = await imageResponse.arrayBuffer()
+    const image = await pdf.embedPng(imageBytes)
+
+    const page = pdf.addPage([image.width, image.height])
+    page.drawImage(image, {
+      x: 0,
+      y: 0,
+      width: image.width,
+      height: image.height,
+    })
+  }
+
+  const pdfBytes = await pdf.save()
+  const copiedBytes = Uint8Array.from(pdfBytes)
+  return new Blob([copiedBytes], { type: "application/pdf" })
+}
+
+async function getExportFailureMessage(response: Response) {
+  let details = ""
+
+  try {
+    const payload = (await response.json()) as { error?: string }
+    if (typeof payload.error === "string" && payload.error.trim()) {
+      details = payload.error.trim()
+    }
+  } catch {
+    // Ignore non-JSON error payloads.
+  }
+
+  return details
+    ? `Export failed (${response.status}): ${details}`
+    : `Export failed (${response.status})`
 }
 
 function getLayerSummary(
@@ -1818,18 +1949,39 @@ export function usePhotoStudioEditor({
       selectedLayerOnly,
     }: ExportOptions) => {
       const canvas = canvasRef.current
-      const document = activeDocumentRef.current
-      if (!canvas || !document) {
+      const currentDocument = activeDocumentRef.current
+      if (!canvas || !currentDocument) {
         return
       }
 
+      setLoadError(null)
       setBusyLabel("Exporting")
       const hiddenStates = new Map<PhotoStudioRuntimeObject, boolean>()
+      const originalViewport = canvas.viewportTransform
+      const originalSelectedLayerIds = [...selectedLayerIds]
+      const originalActivePageId = currentDocument.activePageId
+      let exportDocument = currentDocument
+      let shouldRestoreActivePage = false
+      const uploadWarnings: string[] = []
 
       try {
         if (saveStateRef.current === "unsaved") {
           await saveDocumentNow()
         }
+
+        exportDocument = activeDocumentRef.current ?? currentDocument
+        const activePage = getActivePage(exportDocument)
+        if (!activePage) {
+          return
+        }
+
+        const shouldExportAllPages =
+          !selectedLayerOnly && exportDocument.pages.length > 1
+        const pagesToExport = shouldExportAllPages
+          ? exportDocument.pages
+          : [activePage]
+        const baseName = normalizeExportBaseName(fileName)
+        const imageDataUrlsForPdf: string[] = []
 
         const workspace = findWorkspaceRect(canvas)
         if (selectedLayerOnly && selectedLayerIds[0]) {
@@ -1842,43 +1994,179 @@ export function usePhotoStudioEditor({
           }
         }
 
-        const viewport = canvas.viewportTransform
-        canvas.setViewportTransform([1, 0, 0, 1, 0, 0])
-        const bounds = getWorkspaceExportBounds(canvas)
-        const dataUrl = canvas.toDataURL({
-          format,
-          quality: quality / 100,
-          multiplier: pixelRatio,
-          left: bounds.left,
-          top: bounds.top,
-          width: bounds.width,
-          height: bounds.height,
-        })
+        for (const [index, page] of pagesToExport.entries()) {
+          const isCurrentPage = page.id === originalActivePageId
+          if (!selectedLayerOnly && !isCurrentPage) {
+            const fabricModule = fabricRef.current
+            if (!fabricModule) {
+              throw new Error("Export engine is not ready")
+            }
 
-        if (viewport) {
-          canvas.setViewportTransform(viewport)
-        }
-
-        const response = await fetch(
-          `/api/projects/${projectId}/photo-studio/documents/${document.id}/export`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              format,
-              quality,
-              pixelRatio,
-              selectedLayerId: selectedLayerOnly ? selectedLayerIds[0] : null,
-              fileName,
-              dataUrl,
-            }),
+            shouldRestoreActivePage = true
+            await loadPhotoStudioPageIntoCanvas({
+              fabricModule,
+              canvas,
+              page,
+              projectId,
+            })
           }
-        )
 
-        if (!response.ok) {
-          throw new Error("Export failed")
+          const viewport = canvas.viewportTransform
+          canvas.setViewportTransform([1, 0, 0, 1, 0, 0])
+          const bounds = getWorkspaceExportBounds(canvas)
+          const renderFormat = format === "pdf" ? "png" : format
+          const renderMultiplier =
+            format === "pdf" ? Math.max(pixelRatio, 4) : pixelRatio
+          const dataUrl = canvas.toDataURL(
+            renderFormat === "jpeg"
+              ? {
+                  format: renderFormat,
+                  quality: quality / 100,
+                  multiplier: renderMultiplier,
+                  left: bounds.left,
+                  top: bounds.top,
+                  width: bounds.width,
+                  height: bounds.height,
+                }
+              : {
+                  format: renderFormat,
+                  multiplier: renderMultiplier,
+                  left: bounds.left,
+                  top: bounds.top,
+                  width: bounds.width,
+                  height: bounds.height,
+                }
+          )
+
+          if (viewport) {
+            canvas.setViewportTransform(viewport)
+          }
+
+          if (format === "pdf") {
+            imageDataUrlsForPdf.push(dataUrl)
+            continue
+          }
+
+          const exportFileName = getPagedExportFileName({
+            baseName,
+            format,
+            pageName: page.name,
+            pageIndex: index,
+            totalPages: pagesToExport.length,
+          })
+
+          const response = await fetch(
+            `/api/projects/${projectId}/photo-studio/documents/${exportDocument.id}/export`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                format,
+                quality,
+                pixelRatio,
+                selectedLayerId: selectedLayerOnly ? selectedLayerIds[0] : null,
+                fileName: exportFileName,
+                dataUrl,
+              }),
+            }
+          )
+
+          if (!response.ok) {
+            uploadWarnings.push(await getExportFailureMessage(response))
+          }
+
+          await downloadDataUrlAsFile(dataUrl, exportFileName)
         }
+
+        if (format === "pdf") {
+          const pdfBlob = await buildPdfBlobFromImages(imageDataUrlsForPdf)
+          const exportFileName = getExportFileName(baseName, "pdf")
+          await downloadBlobAsFile(pdfBlob, exportFileName)
+
+          const maxPdfUploadBytes = 12 * 1024 * 1024
+          if (pdfBlob.size > maxPdfUploadBytes) {
+            uploadWarnings.push(
+              "PDF is too large to upload in one request. Reduce pixel ratio or export fewer pages."
+            )
+          } else {
+            const pdfDataUrl = await blobToDataUrl(pdfBlob)
+            const response = await fetch(
+              `/api/projects/${projectId}/photo-studio/documents/${exportDocument.id}/export`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  format: "pdf",
+                  quality,
+                  pixelRatio: Math.max(pixelRatio, 4),
+                  selectedLayerId: selectedLayerOnly
+                    ? selectedLayerIds[0]
+                    : null,
+                  fileName: exportFileName,
+                  dataUrl: pdfDataUrl,
+                }),
+              }
+            )
+
+            if (!response.ok) {
+              uploadWarnings.push(await getExportFailureMessage(response))
+            }
+          }
+        }
+
+        if (uploadWarnings.length > 0) {
+          setLoadError(
+            `Export downloaded successfully, but could not be saved to project storage: ${uploadWarnings[0]}`
+          )
+        }
+      } catch (error) {
+        console.error(error)
+        setLoadError(
+          error instanceof Error && error.message
+            ? error.message
+            : "Export failed"
+        )
       } finally {
+        if (shouldRestoreActivePage) {
+          try {
+            const pageToRestore =
+              exportDocument.pages.find(
+                (page) => page.id === originalActivePageId
+              ) ?? getActivePage(exportDocument)
+            const fabricModule = fabricRef.current
+            if (pageToRestore && fabricModule) {
+              await loadPhotoStudioPageIntoCanvas({
+                fabricModule,
+                canvas,
+                page: pageToRestore,
+                projectId,
+              })
+            }
+
+            if (originalViewport) {
+              canvas.setViewportTransform(originalViewport)
+            }
+
+            if (originalSelectedLayerIds.length === 1) {
+              const object = findCanvasObjectByLayerId(
+                canvas,
+                originalSelectedLayerIds[0]
+              )
+              if (object) {
+                canvas.setActiveObject(object)
+              } else {
+                canvas.discardActiveObject()
+              }
+            } else {
+              canvas.discardActiveObject()
+            }
+
+            syncSelectionFromCanvas()
+          } catch (error) {
+            console.error(error)
+          }
+        }
+
         hiddenStates.forEach((visible, object) => {
           object.visible = visible
         })
@@ -1886,7 +2174,7 @@ export function usePhotoStudioEditor({
         setBusyLabel(null)
       }
     },
-    [projectId, saveDocumentNow, selectedLayerIds]
+    [projectId, saveDocumentNow, selectedLayerIds, syncSelectionFromCanvas]
   )
 
   const loadDocumentById = useCallback(

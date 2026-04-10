@@ -15,7 +15,6 @@ import { ArrowLeft, RefreshCw, ShieldAlert, Trash2, Upload } from "lucide-react"
 import { OnboardingManual } from "@/components/onboarding/onboarding-manual"
 import { useOnboarding } from "@/components/onboarding/onboarding-provider"
 import { Button } from "@/components/ui/button"
-import { ProjectSurfaceNav } from "@/components/dashboard/project-surface-nav"
 import { WorkspaceGrid } from "@/components/workspace/workspace-grid"
 import { WorkspaceToolbar } from "@/components/workspace/workspace-toolbar"
 import { cn } from "@/lib/utils"
@@ -524,8 +523,6 @@ export default function ProjectWorkspaceClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <ProjectSurfaceNav projectId={projectId} />
-
             <Button
               variant={requireApproval ? "default" : "outline"}
               size="sm"
