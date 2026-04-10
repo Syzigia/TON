@@ -159,7 +159,7 @@ export function PhotoStudioContextToolbar({
       {isCropping ? (
         <>
           <div className="flex items-center gap-2 text-[var(--ps-text)]">
-            <span className="text-sm font-medium">Recortar Imagen</span>
+            <span className="text-sm font-medium">Crop Image</span>
           </div>
           <div className="flex items-center gap-2">
             <Button
@@ -168,7 +168,7 @@ export function PhotoStudioContextToolbar({
               onClick={onCancelCrop}
               className="text-[var(--ps-text)] hover:bg-white/5"
             >
-              Cancelar
+              Cancel
             </Button>
             <Button
               variant="default"
@@ -176,7 +176,7 @@ export function PhotoStudioContextToolbar({
               onClick={onApplyCrop}
               className="bg-[var(--ps-accent)] text-black hover:brightness-110"
             >
-              Aplicar Recorte
+              Apply Crop
             </Button>
           </div>
         </>
@@ -304,7 +304,7 @@ export function PhotoStudioContextToolbar({
                   className="h-8 rounded-md text-sm font-normal text-[var(--ps-text)] hover:bg-white/5"
                   onClick={onOpenAdjustments}
                 >
-                  Editar
+                  Edit
                 </Button>
                 <div className="mx-1 h-4 w-px bg-[var(--ps-border)]" />
                 <Button
@@ -314,7 +314,7 @@ export function PhotoStudioContextToolbar({
                   disabled
                 >
                   <Wand2 className="mr-2 size-4 opacity-70" />
-                  Quitafondos
+                  Remove BG
                 </Button>
                 <div className="mx-1 h-4 w-px bg-[var(--ps-border)]" />
                 <Button
@@ -324,7 +324,7 @@ export function PhotoStudioContextToolbar({
                   disabled
                 >
                   <Eraser className="mr-2 size-4 opacity-70" />
-                  Borrador
+                  Eraser
                 </Button>
                 <div className="mx-1 h-4 w-px bg-[var(--ps-border)]" />
                 <Button
@@ -334,7 +334,7 @@ export function PhotoStudioContextToolbar({
                   onClick={onStartCrop}
                 >
                   <Crop className="mr-2 size-4" />
-                  Recortar
+                  Crop
                 </Button>
               </div>
             ) : null}

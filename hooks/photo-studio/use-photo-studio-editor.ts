@@ -240,9 +240,14 @@ export function usePhotoStudioEditor({
     useState<PhotoStudioDocument | null>(
       initialDocument ? migratePhotoStudioDocument(initialDocument) : null
     )
-  const [pageThumbnails, setPageThumbnails] = useState<Record<string, string>>({})
+  const [pageThumbnails, setPageThumbnails] = useState<Record<string, string>>(
+    {}
+  )
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>(
-    initialDocument ? (getActivePage(migratePhotoStudioDocument(initialDocument))?.activeLayerIds ?? []) : []
+    initialDocument
+      ? (getActivePage(migratePhotoStudioDocument(initialDocument))
+          ?.activeLayerIds ?? [])
+      : []
   )
   const [activeTool, setActiveTool] = useState<PhotoStudioTool>("select")
   const [drawState, setDrawState] = useState<PhotoStudioDrawState>({
@@ -265,6 +270,8 @@ export function usePhotoStudioEditor({
 
   const [isLeftPanelCollapsed, setIsLeftPanelCollapsed] = useState(false)
   const [isAdjustmentsPanelOpen, setIsAdjustmentsPanelOpen] = useState(false)
+  const [isCropping, setIsCropping] = useState(false)
+  const cropRectRef = useRef<PhotoStudioRuntimeObject | null>(null)
   const [contextToolbarAnchor, setContextToolbarAnchor] = useState<{
     left: number
     top: number
@@ -476,7 +483,10 @@ export function usePhotoStudioEditor({
   )
 
   const openDocument = useCallback(
-    async (document: PhotoStudioDocument, options?: { resetHistory?: boolean }) => {
+    async (
+      document: PhotoStudioDocument,
+      options?: { resetHistory?: boolean }
+    ) => {
       const migrated = migratePhotoStudioDocument(document)
       const currentPage = getActivePage(migrated)
       activeDocumentRef.current = migrated
@@ -1042,7 +1052,9 @@ export function usePhotoStudioEditor({
       const canvas = canvasRef.current
       const workspace = findWorkspaceRect(canvas)
       const currentDocument = activeDocumentRef.current
-      const currentPage = currentDocument ? getActivePage(currentDocument) : null
+      const currentPage = currentDocument
+        ? getActivePage(currentDocument)
+        : null
       if (!canvas || !workspace || !currentDocument) {
         return
       }
@@ -1127,7 +1139,9 @@ export function usePhotoStudioEditor({
 
   const applyCanvasPreset = useCallback(
     (presetId: string) => {
-      const preset = PHOTO_STUDIO_CANVAS_PRESETS.find((item) => item.id === presetId)
+      const preset = PHOTO_STUDIO_CANVAS_PRESETS.find(
+        (item) => item.id === presetId
+      )
       if (!preset) {
         return
       }
@@ -1182,7 +1196,8 @@ export function usePhotoStudioEditor({
       }
 
       history.push(currentDocument)
-      const activeObjects = canvas.getActiveObjects() as PhotoStudioRuntimeObject[]
+      const activeObjects =
+        canvas.getActiveObjects() as PhotoStudioRuntimeObject[]
 
       await Promise.all(
         activeObjects.map(async (object) => {
@@ -1226,10 +1241,13 @@ export function usePhotoStudioEditor({
               replacement.photoStudioLayerId = object.photoStudioLayerId
               replacement.photoStudioLayerType = object.photoStudioLayerType
               replacement.photoStudioLayerName = object.photoStudioLayerName
-              replacement.photoStudioWorkspacePath = object.photoStudioWorkspacePath
+              replacement.photoStudioWorkspacePath =
+                object.photoStudioWorkspacePath
               replacement.photoStudioSourceKind = object.photoStudioSourceKind
-              replacement.photoStudioSourceUrl = object.photoStudioSourceUrl ?? null
-              replacement.photoStudioAttribution = object.photoStudioAttribution ?? null
+              replacement.photoStudioSourceUrl =
+                object.photoStudioSourceUrl ?? null
+              replacement.photoStudioAttribution =
+                object.photoStudioAttribution ?? null
               replacement.photoStudioTintColor = fill
               replacement.photoStudioAdjustments = object.photoStudioAdjustments
               replacement.photoStudioCrop = object.photoStudioCrop
@@ -1568,6 +1586,131 @@ export function usePhotoStudioEditor({
     [history, syncDocumentFromCanvas]
   )
 
+  const targetImageIdRef = useRef<string | null>(null)
+
+  const startCrop = useCallback(() => {
+    const canvas = canvasRef.current
+    const fabricModule = fabricRef.current
+    if (!canvas || !fabricModule) return
+
+    const object = canvas.getActiveObject() as ImageRuntimeObject
+    if (!object || object.photoStudioLayerType !== "image") return
+
+    setIsCropping(true)
+    targetImageIdRef.current = object.photoStudioLayerId ?? null
+
+    const existingCrop = object.photoStudioCrop
+    const source = getImageSourceDimensions(object)
+
+    const cropWidth = existingCrop?.width ?? source.width
+    const cropHeight = existingCrop?.height ?? source.height
+
+    const cropRect = new fabricModule.Rect({
+      left: object.left,
+      top: object.top,
+      width: cropWidth,
+      height: cropHeight,
+      scaleX: object.scaleX,
+      scaleY: object.scaleY,
+      angle: object.angle,
+      fill: "rgba(0,0,0,0.2)",
+      stroke: "#0ea5e9",
+      strokeWidth: 2 / Math.max(object.scaleX ?? 1, 0.01),
+      cornerColor: "#0ea5e9",
+      cornerStrokeColor: "#ffffff",
+      cornerStyle: "circle",
+      transparentCorners: false,
+    }) as PhotoStudioRuntimeObject
+
+    cropRect.photoStudioLayerId = "crop_overlay"
+
+    object.selectable = false
+    object.evented = false
+
+    canvas.add(cropRect)
+    canvas.setActiveObject(cropRect)
+    cropRectRef.current = cropRect
+    canvas.requestRenderAll()
+  }, [])
+
+  const cancelCrop = useCallback(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+
+    if (cropRectRef.current) {
+      canvas.remove(cropRectRef.current)
+      cropRectRef.current = null
+    }
+
+    if (targetImageIdRef.current) {
+      const object = findCanvasObjectByLayerId(canvas, targetImageIdRef.current)
+      if (object) {
+        object.selectable = true
+        object.evented = true
+        canvas.setActiveObject(object)
+      }
+    }
+
+    setIsCropping(false)
+    targetImageIdRef.current = null
+    canvas.requestRenderAll()
+  }, [])
+
+  const applyCrop = useCallback(() => {
+    const canvas = canvasRef.current
+    const cropRect = cropRectRef.current
+    if (!canvas || !cropRect) {
+      cancelCrop()
+      return
+    }
+
+    const imageId = targetImageIdRef.current
+    const object = imageId ? findCanvasObjectByLayerId(canvas, imageId) : null
+
+    if (object && object.type === "image") {
+      const imageObject = object as ImageRuntimeObject
+
+      const scaleX = cropRect.scaleX ?? 1
+      const scaleY = cropRect.scaleY ?? 1
+      const visualWidth = (cropRect.width ?? 1) * scaleX
+      const visualHeight = (cropRect.height ?? 1) * scaleY
+
+      const imgScaleX = imageObject.scaleX ?? 1
+      const imgScaleY = imageObject.scaleY ?? 1
+
+      const newWidth = visualWidth / imgScaleX
+      const newHeight = visualHeight / imgScaleY
+
+      const deltaX = (cropRect.left ?? 0) - (imageObject.left ?? 0)
+      const deltaY = (cropRect.top ?? 0) - (imageObject.top ?? 0)
+
+      const deltaCropX = deltaX / imgScaleX
+      const deltaCropY = deltaY / imgScaleY
+
+      const existingCropX = imageObject.photoStudioCrop?.x ?? 0
+      const existingCropY = imageObject.photoStudioCrop?.y ?? 0
+
+      const newCropX = existingCropX + deltaCropX
+      const newCropY = existingCropY + deltaCropY
+
+      canvas.setActiveObject(imageObject)
+
+      imageObject.set({
+        left: cropRect.left,
+        top: cropRect.top,
+      })
+
+      changeImageCrop({
+        x: newCropX,
+        y: newCropY,
+        width: newWidth,
+        height: newHeight,
+      })
+    }
+
+    cancelCrop()
+  }, [cancelCrop, changeImageCrop])
+
   const resetImageCrop = useCallback(() => {
     const canvas = canvasRef.current
     const currentDocument = activeDocumentRef.current
@@ -1813,7 +1956,10 @@ export function usePhotoStudioEditor({
           multiplier: Math.max(
             0.18,
             320 /
-              Math.max(currentPage.canvas.width || 1, currentPage.canvas.height || 1)
+              Math.max(
+                currentPage.canvas.width || 1,
+                currentPage.canvas.height || 1
+              )
           ),
         })
         setPageThumbnails((currentMap) => ({
@@ -1938,7 +2084,9 @@ export function usePhotoStudioEditor({
       return
     }
 
-    const nextPages = syncedDocument.pages.filter((page) => page.id !== currentPage.id)
+    const nextPages = syncedDocument.pages.filter(
+      (page) => page.id !== currentPage.id
+    )
     const fallbackPage =
       nextPages[Math.min(pageIndex, nextPages.length - 1)] ?? nextPages[0]
     if (!fallbackPage) {
@@ -1976,7 +2124,9 @@ export function usePhotoStudioEditor({
       }
 
       const syncedDocument = buildDocumentFromCanvas(currentDocument)
-      const pageMap = new Map(syncedDocument.pages.map((page) => [page.id, page]))
+      const pageMap = new Map(
+        syncedDocument.pages.map((page) => [page.id, page])
+      )
       const nextPages = orderedPageIds
         .map((pageId) => pageMap.get(pageId) ?? null)
         .filter(Boolean) as PhotoStudioPage[]
@@ -2140,7 +2290,6 @@ export function usePhotoStudioEditor({
     setIsAdjustmentsPanelOpen(false)
   }, [activeDocument?.id, activePage?.id])
 
-
   useEffect(() => {
     if (activeTool !== "draw" && drawState.drawTool !== "selection") {
       setDrawState((prev) =>
@@ -2165,7 +2314,7 @@ export function usePhotoStudioEditor({
       canvas.isDrawingMode = true
       const brush = new fabricModule.PencilBrush(canvas)
       brush.width = drawState.brushWidth
-      
+
       if (drawState.drawTool === "highlighter") {
         const color = new fabricModule.Color(drawState.brushColor)
         color.setAlpha(0.5)
@@ -2200,7 +2349,7 @@ export function usePhotoStudioEditor({
       path.photoStudioLayerType = "shape"
       path.photoStudioLayerName = "Freehand Path"
       path.photoStudioShapeKind = "freehand"
-      
+
       syncDocumentFromCanvas(false)
     }
 
@@ -2340,6 +2489,10 @@ export function usePhotoStudioEditor({
     canDeletePage: (activeDocument?.pages.length ?? 0) > 1,
     isContextToolbarVisible: selectionUi.isContextToolbarVisible,
     isAdjustmentsPanelOpen,
+    isCropping,
+    startCrop,
+    cancelCrop,
+    applyCrop,
     contextToolbarAnchor,
     canvasNodeRef: setCanvasNode,
     containerNodeRef: setContainerNode,

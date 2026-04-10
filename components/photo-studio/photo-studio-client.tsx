@@ -55,7 +55,6 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
   const [iconSearchError, setIconSearchError] = useState<string | null>(null)
   const [isIconSearchLoading, setIsIconSearchLoading] = useState(false)
   const [importingIconId, setImportingIconId] = useState<string | null>(null)
-  const [isCropping, setIsCropping] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportFormat, setExportFormat] = useState<"png" | "jpeg">("png")
   const [exportQuality, setExportQuality] = useState(92)
@@ -412,10 +411,10 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onSendBackward={editor.sendBackward}
         onZoomIn={editor.zoomIn}
         onZoomOut={editor.zoomOut}
-        isCropping={isCropping}
-        onStartCrop={() => setIsCropping(true)}
-        onCancelCrop={() => setIsCropping(false)}
-        onApplyCrop={() => setIsCropping(false)}
+        isCropping={editor.isCropping}
+        onStartCrop={editor.startCrop}
+        onCancelCrop={editor.cancelCrop}
+        onApplyCrop={editor.applyCrop}
         onApplyCanvasPreset={editor.applyCanvasPreset}
         onApplyCanvasCustomSize={editor.updateCanvasCustomSize}
         onChangeCanvasBackground={editor.changeCanvasBackground}

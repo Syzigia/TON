@@ -1,5 +1,7 @@
 "use client"
 
+import { useState, useEffect, useCallback, useRef } from "react"
+import debounce from "lodash.debounce"
 import { ArrowLeft, RotateCcw } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -45,6 +47,33 @@ function AdjustmentRow({
   max: number
   onChange: (v: number) => void
 }) {
+  const [localValue, setLocalValue] = useState(value)
+
+  // Keep a ref to the latest onChange callback
+  const onChangeRef = useRef(onChange)
+  useEffect(() => {
+    onChangeRef.current = onChange
+  }, [onChange])
+
+  // Sync external value when it changes (if not dragging)
+  useEffect(() => {
+    setLocalValue(value)
+  }, [value])
+
+  // Debounced callback
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const debouncedOnChange = useCallback(
+    debounce((v: number) => {
+      onChangeRef.current(v)
+    }, 150),
+    []
+  )
+
+  const handleValueChange = (v: number) => {
+    setLocalValue(v)
+    debouncedOnChange(v)
+  }
+
   return (
     <div className="flex items-center gap-3">
       <span className="w-20 shrink-0 text-xs text-[var(--ps-text-muted)]">
@@ -54,12 +83,12 @@ function AdjustmentRow({
         min={min}
         max={max}
         step={1}
-        value={[value]}
-        onValueChange={([v]) => onChange(v)}
+        value={[localValue]}
+        onValueChange={([v]) => handleValueChange(v)}
         className={`flex-1 ${sliderTrackClass}`}
       />
-      <span className="w-8 text-right text-[11px] tabular-nums text-[var(--ps-text-dim)]">
-        {value}
+      <span className="w-8 text-right text-[11px] text-[var(--ps-text-dim)] tabular-nums">
+        {localValue}
       </span>
     </div>
   )
@@ -93,9 +122,7 @@ export function PhotoStudioImageAdjustmentsPanel({
           <h3 className="text-sm font-medium text-[var(--ps-text)]">
             Image Adjustments
           </h3>
-          <p className="text-[10px] text-[var(--ps-text-dim)]">
-            {layer.name}
-          </p>
+          <p className="text-[10px] text-[var(--ps-text-dim)]">{layer.name}</p>
         </div>
       </div>
 
@@ -273,9 +300,7 @@ export function PhotoStudioImageAdjustmentsPanel({
               </label>
               <Input
                 type="number"
-                value={
-                  layer.crop?.width ?? Math.round(layer.transform.width)
-                }
+                value={layer.crop?.width ?? Math.round(layer.transform.width)}
                 onChange={(e) =>
                   onChangeCrop({ width: Number(e.target.value) || 1 })
                 }
@@ -288,9 +313,7 @@ export function PhotoStudioImageAdjustmentsPanel({
               </label>
               <Input
                 type="number"
-                value={
-                  layer.crop?.height ?? Math.round(layer.transform.height)
-                }
+                value={layer.crop?.height ?? Math.round(layer.transform.height)}
                 onChange={(e) =>
                   onChangeCrop({ height: Number(e.target.value) || 1 })
                 }
