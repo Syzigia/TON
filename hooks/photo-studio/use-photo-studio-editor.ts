@@ -40,6 +40,7 @@ import { usePhotoStudioHotkeys } from "@/hooks/photo-studio/use-photo-studio-hot
 import { usePhotoStudioLoadState } from "@/hooks/photo-studio/use-photo-studio-load-state"
 import { usePhotoStudioSelectionUi } from "@/hooks/photo-studio/use-photo-studio-selection-ui"
 import { usePhotoStudioViewport } from "@/hooks/photo-studio/use-photo-studio-viewport"
+import { usePhotoStudioPenTool } from "@/hooks/photo-studio/use-photo-studio-pen-tool"
 import type {
   PhotoStudioAdjustmentStack,
   PhotoStudioCanvasAssetRef,
@@ -2595,6 +2596,23 @@ export function usePhotoStudioEditor({
       canvas.isDrawingMode = false
     }
   }, [activeTool, drawState, canvasInstance, fabricModule])
+
+  usePhotoStudioPenTool({
+    canvas: canvasInstance,
+    fabricModule,
+    isActive: activeTool === "draw" && drawState.drawTool === "pen",
+    drawState,
+    containerElement,
+    onCommit: () => {
+      if (activeDocumentRef.current) {
+        history.push(activeDocumentRef.current)
+      }
+      syncDocumentFromCanvas(false)
+    },
+    onFinish: () => {
+      setDrawState((prev) => ({ ...prev, drawTool: "selection" }))
+    },
+  })
 
   useEffect(() => {
     const canvas = canvasRef.current

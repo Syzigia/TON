@@ -69,6 +69,19 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
   )
 
   const editor = usePhotoStudioEditor(props)
+
+  // Keep the URL in sync with the active document so that page reloads
+  // restore the same document instead of creating a new blank one.
+  const activeDocumentId = editor.activeDocument?.id
+  useEffect(() => {
+    if (!activeDocumentId) return
+    const url = new URL(window.location.href)
+    if (url.searchParams.get("doc") !== activeDocumentId) {
+      url.searchParams.set("doc", activeDocumentId)
+      window.history.replaceState(null, "", url.toString())
+    }
+  }, [activeDocumentId])
+
   const imageAssets = props.initialFiles.filter((file) => {
     const query = assetQuery.trim().toLowerCase()
     return query

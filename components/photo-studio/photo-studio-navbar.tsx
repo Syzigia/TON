@@ -2,7 +2,7 @@
 
 import type { ChangeEvent } from "react"
 import Link from "next/link"
-import { ChevronDown, User } from "lucide-react"
+import { ChevronDown, CheckCheck, AlertCircle, CloudOff } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 
@@ -18,6 +18,51 @@ type PhotoStudioNavbarProps = {
   onRedo: () => void
   onSave: () => void
   onOpenExport: () => void
+}
+
+function SaveStateIndicator({ label }: { label: string }) {
+  if (label === "Saving...") {
+    return (
+      <div className="flex items-center gap-1.5 text-xs text-[var(--ps-text-muted)]">
+        <span className="relative flex size-2">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--ps-accent)] opacity-60" />
+          <span className="relative inline-flex size-2 rounded-full bg-[var(--ps-accent)]" />
+        </span>
+        Saving…
+      </div>
+    )
+  }
+
+  if (label === "Saved") {
+    return (
+      <div className="flex items-center gap-1.5 text-xs text-[var(--ps-text-muted)]">
+        <CheckCheck className="size-3.5 text-[var(--ps-accent)]" />
+        Saved
+      </div>
+    )
+  }
+
+  if (label === "Save failed") {
+    return (
+      <div className="flex items-center gap-1.5 text-xs text-[var(--ps-danger)]">
+        <AlertCircle className="size-3.5" />
+        Save failed
+      </div>
+    )
+  }
+
+  if (label === "Unsaved") {
+    return (
+      <div className="flex items-center gap-1.5 text-xs text-[var(--ps-text-dim)]">
+        <CloudOff className="size-3.5" />
+        Unsaved
+      </div>
+    )
+  }
+
+  return (
+    <span className="text-xs text-[var(--ps-text-dim)]">{label}</span>
+  )
 }
 
 export function PhotoStudioNavbar({
@@ -105,7 +150,7 @@ export function PhotoStudioNavbar({
           </Button>
         </div>
 
-        <div className="ml-2 flex items-center rounded-xl bg-black/20 px-2 py-1">
+        <div className="ml-2 flex items-center gap-2 rounded-xl bg-black/20 px-2 py-1">
           <input
             type="text"
             value={documentName}
@@ -113,6 +158,8 @@ export function PhotoStudioNavbar({
             className="h-6 w-32 bg-transparent text-sm text-[var(--ps-text)] placeholder:text-[var(--ps-text-dim)] hover:text-[var(--ps-text)] focus:ring-0 focus:outline-none"
             placeholder="Design name"
           />
+          <div className="h-3.5 w-px bg-white/10" />
+          <SaveStateIndicator label={saveStateLabel} />
         </div>
       </div>
 

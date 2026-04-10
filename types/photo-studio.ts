@@ -336,7 +336,7 @@ export type PhotoStudioCanvasPreset = {
   dpi: number | null
 }
 
-export type PhotoStudioDrawTool = "selection" | "brush" | "highlighter"
+export type PhotoStudioDrawTool = "selection" | "brush" | "highlighter" | "pen"
 
 export type PhotoStudioDrawState = {
   drawTool: PhotoStudioDrawTool

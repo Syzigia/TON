@@ -1,6 +1,6 @@
 "use client"
 
-import { MousePointer2, Pencil, Highlighter } from "lucide-react"
+import { MousePointer2, Pencil, Highlighter, PenTool } from "lucide-react"
 
 import { PhotoStudioColorPicker } from "@/components/photo-studio/photo-studio-color-picker"
 import { Slider } from "@/components/ui/slider"
@@ -35,7 +35,7 @@ export function PhotoStudioDrawPanel({
       </div>
 
       <div className="space-y-6 px-4 py-4">
-        {/* Tool Selection */}
+        {/* Tool Selection — row 1: Selection + Pen */}
         <div className="flex w-full overflow-hidden rounded-md border border-[var(--ps-border)] bg-[var(--ps-panel-strong)]">
           <button
             type="button"
@@ -49,6 +49,22 @@ export function PhotoStudioDrawPanel({
             <MousePointer2 className="size-4" />
             Selection
           </button>
+          <button
+            type="button"
+            className={`flex flex-1 items-center justify-center gap-2 px-2 py-2.5 text-xs transition ${
+              drawTool === "pen"
+                ? "border-b-2 border-b-[var(--ps-accent)] bg-[var(--ps-accent)]/20 text-[var(--ps-accent)]"
+                : "text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)]"
+            }`}
+            onClick={() => onDrawToolChange("pen")}
+          >
+            <PenTool className="size-4" />
+            Pen
+          </button>
+        </div>
+
+        {/* Tool Selection — row 2: Brush + Highlighter */}
+        <div className="flex w-full overflow-hidden rounded-md border border-[var(--ps-border)] bg-[var(--ps-panel-strong)]">
           <button
             type="button"
             className={`flex flex-1 items-center justify-center gap-2 border-r border-[var(--ps-border)] px-2 py-2.5 text-xs transition ${
@@ -111,6 +127,17 @@ export function PhotoStudioDrawPanel({
             </div>
           </div>
         </div>
+
+        {/* Pen tool tips */}
+        {drawTool === "pen" && (
+          <div className="rounded-md border border-[var(--ps-border)] bg-white/5 px-3 py-2.5 text-xs text-[var(--ps-text-muted)] space-y-1">
+            <div className="font-medium text-[var(--ps-text)]">Pen tool</div>
+            <div>Click to add anchor points</div>
+            <div>Click + drag to create curves</div>
+            <div>Click first point to close path</div>
+            <div>Double-click or Esc to finish</div>
+          </div>
+        )}
 </div>
     </div>
   )

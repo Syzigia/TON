@@ -42,14 +42,22 @@ export async function loadStudioPageData({
   }
 
   const { filesystem } = createProjectWorkspace(project.s3Prefix)
-  const [files, documents, presets, activeDocument] = await Promise.all([
+  const [files, documents, presets] = await Promise.all([
     sortProjectFiles(await listProjectFilesSnapshot(filesystem)),
     listPhotoStudioDocumentSummaries(filesystem),
     readPhotoStudioPresets(filesystem),
-    typeof documentId === "string"
-      ? readPhotoStudioDocument(filesystem, documentId).catch(() => null)
-      : Promise.resolve(null),
   ])
+
+  // If no document ID is provided, fall back to the most recently updated document
+  // so that page reloads after an auto-save restore the user's work.
+  const effectiveDocumentId =
+    typeof documentId === "string"
+      ? documentId
+      : (documents.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id ?? null)
+
+  const activeDocument = effectiveDocumentId
+    ? await readPhotoStudioDocument(filesystem, effectiveDocumentId).catch(() => null)
+    : null
 
   const imageFiles = files.filter((file) => file.kind === "image")
   const imageLookup = await lookupProjectFiles({
