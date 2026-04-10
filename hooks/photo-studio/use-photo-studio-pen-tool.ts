@@ -351,6 +351,10 @@ export function usePhotoStudioPenTool({
   useEffect(() => {
     if (!canvas || !fabricModule || !isActive || !containerElement) return
 
+    // Capture non-null locals so TypeScript can narrow inside closures
+    const c = canvas
+    const fm = fabricModule
+
     // ── Create SVG overlay ──
     const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement
     svg.style.position = "absolute"
@@ -369,11 +373,11 @@ export function usePhotoStudioPenTool({
     state.isDragging = false
     state.mouseDownPoint = null
 
-    canvas.selection = false
-    canvas.discardActiveObject()
-    canvas.requestRenderAll()
+    c.selection = false
+    c.discardActiveObject()
+    c.requestRenderAll()
 
-    const getVpt = () => canvas.viewportTransform as number[]
+    const getVpt = () => c.viewportTransform as number[]
 
     function commitPath(close: boolean) {
       const { anchors } = stateRef.current
@@ -389,7 +393,7 @@ export function usePhotoStudioPenTool({
       const ds = drawStateRef.current
       const pathStr = buildSvgPath(anchors, close)
 
-      const pathObj = new fabricModule.Path(pathStr, {
+      const pathObj = new fm.Path(pathStr, {
         fill: "transparent",
         stroke: ds.brushColor,
         strokeWidth: ds.brushWidth,
@@ -403,10 +407,10 @@ export function usePhotoStudioPenTool({
       pathObj.photoStudioShapeKind = "freehand"
 
       // Restore selection before adding so the object can be properly selected
-      canvas.selection = true
-      canvas.add(pathObj)
-      canvas.setActiveObject(pathObj)
-      canvas.requestRenderAll()
+      c.selection = true
+      c.add(pathObj)
+      c.setActiveObject(pathObj)
+      c.requestRenderAll()
 
       onCommitRef.current()
 
@@ -425,10 +429,10 @@ export function usePhotoStudioPenTool({
       const e = opt.e
       if (e.button !== 0) return
 
-      canvas.selection = false
-      canvas.discardActiveObject()
+      c.selection = false
+      c.discardActiveObject()
 
-      const pt = getCanvasPoint(canvas, e)
+      const pt = getCanvasPoint(c, e)
       const state = stateRef.current
       const vpt = getVpt()
 
@@ -455,7 +459,7 @@ export function usePhotoStudioPenTool({
     // ── Shared move logic ──
     const handleMouseMove = (opt: FabricPointerEvent) => {
       const e = opt.e
-      const pt = getCanvasPoint(canvas, e)
+      const pt = getCanvasPoint(c, e)
       const state = stateRef.current
       const vpt = getVpt()
 
@@ -489,7 +493,7 @@ export function usePhotoStudioPenTool({
       const state = stateRef.current
       if (state.mouseDownPoint) {
         const e = opt.e
-        const pt = getCanvasPoint(canvas, e)
+        const pt = getCanvasPoint(c, e)
         const dx = pt.x - state.mouseDownPoint.x
         const dy = pt.y - state.mouseDownPoint.y
         const moved = Math.sqrt(dx * dx + dy * dy)
@@ -507,7 +511,7 @@ export function usePhotoStudioPenTool({
     }
 
     // ── dblclick → commit as open path ──
-    const upperCanvas = (canvas as unknown as { upperCanvasEl: HTMLCanvasElement }).upperCanvasEl
+    const upperCanvas = (c as unknown as { upperCanvasEl: HTMLCanvasElement }).upperCanvasEl
     const handleDblClick = (e: MouseEvent) => {
       e.preventDefault()
       e.stopPropagation()
@@ -528,20 +532,20 @@ export function usePhotoStudioPenTool({
       }
     }
 
-    canvas.on("mouse:down", handleMouseDown as (e: object) => void)
-    canvas.on("mouse:move", handleMouseMove as (e: object) => void)
-    canvas.on("mouse:up", handleMouseUp as (e: object) => void)
+    c.on("mouse:down", handleMouseDown as (e: object) => void)
+    c.on("mouse:move", handleMouseMove as (e: object) => void)
+    c.on("mouse:up", handleMouseUp as (e: object) => void)
     upperCanvas.addEventListener("dblclick", handleDblClick)
     window.addEventListener("keydown", handleKeyDown)
 
     return () => {
-      canvas.off("mouse:down", handleMouseDown as (e: object) => void)
-      canvas.off("mouse:move", handleMouseMove as (e: object) => void)
-      canvas.off("mouse:up", handleMouseUp as (e: object) => void)
+      c.off("mouse:down", handleMouseDown as (e: object) => void)
+      c.off("mouse:move", handleMouseMove as (e: object) => void)
+      c.off("mouse:up", handleMouseUp as (e: object) => void)
       upperCanvas.removeEventListener("dblclick", handleDblClick)
       window.removeEventListener("keydown", handleKeyDown)
 
-      canvas.selection = true
+      c.selection = true
 
       if (svgRef.current && svgRef.current.parentNode) {
         svgRef.current.parentNode.removeChild(svgRef.current)
