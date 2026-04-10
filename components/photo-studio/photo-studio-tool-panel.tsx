@@ -12,6 +12,7 @@ import { PhotoStudioSettingsPanel } from "@/components/photo-studio/panels/photo
 import { PhotoStudioShapesPanel } from "@/components/photo-studio/panels/photo-studio-shapes-panel"
 import { PhotoStudioTextPanel } from "@/components/photo-studio/panels/photo-studio-text-panel"
 import { PhotoStudioWorkspacePanel } from "@/components/photo-studio/panels/photo-studio-workspace-panel"
+import type { PhotoStudioAddShapeKind } from "@/lib/photo-studio-shape-library"
 import type {
   PhotoStudioAdjustmentStack,
   PhotoStudioCanvas,
@@ -63,9 +64,7 @@ type PhotoStudioToolPanelProps = {
     fontWeight?: string
     fontStyle?: string
   }) => void
-  onAddShape: (
-    kind: import("../../types/photo-studio").PhotoStudioShapeKind
-  ) => void
+  onAddShape: (kind: PhotoStudioAddShapeKind) => void
   canvas: PhotoStudioCanvas
   smartGuides: PhotoStudioSmartGuides
   layoutGrid: PhotoStudioLayoutGrid

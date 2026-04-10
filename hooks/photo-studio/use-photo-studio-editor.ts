@@ -4,6 +4,11 @@ import type { Canvas as FabricCanvas } from "fabric"
 import { PDFDocument } from "pdf-lib"
 
 import {
+  getPhotoStudioLibraryShapeByKind,
+  isPhotoStudioLibraryShapeKind,
+  type PhotoStudioAddShapeKind,
+} from "@/lib/photo-studio-shape-library"
+import {
   PHOTO_STUDIO_CANVAS_PRESETS,
   PHOTO_STUDIO_PRINT_DPI,
   convertSizeToPixels,
@@ -32,6 +37,7 @@ import {
   isTextObjectType,
   loadPhotoStudioImageObject,
   loadPhotoStudioPageIntoCanvas,
+  parseCssGradientToFabric,
   resolvePhotoStudioImageSource,
   serializePhotoStudioPageFromCanvas,
   updateFrameImageOnObject,
@@ -1457,6 +1463,9 @@ export function usePhotoStudioEditor({
         fontSize: preset?.fontSize ?? 62,
         fontWeight: preset?.fontWeight ?? "600",
         fontStyle: preset?.fontStyle ?? "normal",
+        textAlign: "left",
+        lineHeight: 1.16,
+        charSpacing: 0,
         objectCaching: false,
       }) as PhotoStudioRuntimeObject
       object.photoStudioLayerId = crypto.randomUUID()
@@ -1472,7 +1481,7 @@ export function usePhotoStudioEditor({
   )
 
   const addShape = useCallback(
-    (kind: PhotoStudioShapeKind) => {
+    (kind: PhotoStudioAddShapeKind) => {
       const canvas = canvasRef.current
       const fabricModule = fabricRef.current
       const workspace = findWorkspaceRect(canvas)
@@ -1486,7 +1495,21 @@ export function usePhotoStudioEditor({
       }
 
       let object: PhotoStudioRuntimeObject
-      if (kind === "circle") {
+      if (isPhotoStudioLibraryShapeKind(kind)) {
+        const libraryShape = getPhotoStudioLibraryShapeByKind(kind)
+        if (!libraryShape) {
+          return
+        }
+
+        object = new fabricModule.Path(libraryShape.path, {
+          fill: "#f3efe8",
+          stroke: "#28353d",
+          strokeWidth: 2,
+          scaleX: 0.28,
+          scaleY: 0.28,
+        }) as PhotoStudioRuntimeObject
+        object.photoStudioShapeKind = "freehand"
+      } else if (kind === "circle") {
         object = new fabricModule.Circle({
           radius: 90,
           fill: "#f3efe8",
@@ -1551,7 +1574,9 @@ export function usePhotoStudioEditor({
       object.photoStudioLayerId = crypto.randomUUID()
       object.photoStudioLayerType = "shape"
       object.photoStudioLayerName = `${kind} shape`
-      object.photoStudioShapeKind = kind
+      if (!object.photoStudioShapeKind) {
+        object.photoStudioShapeKind = kind as PhotoStudioShapeKind
+      }
       canvas.add(object)
       canvas.setActiveObject(object)
       canvas.requestRenderAll()
@@ -2015,12 +2040,15 @@ export function usePhotoStudioEditor({
   const changeCanvasBackground = useCallback(
     (background: string) => {
       const canvas = canvasRef.current
+      const fabricModule = fabricRef.current
       const workspace = findWorkspaceRect(canvas)
-      if (!canvas || !workspace) {
+      if (!canvas || !workspace || !fabricModule) {
         return
       }
 
-      workspace.set({ fill: background })
+      workspace.set({
+        fill: parseCssGradientToFabric(fabricModule, background),
+      })
       canvas.requestRenderAll()
       patchActivePageState((page) => ({
         ...page,
@@ -2192,7 +2220,10 @@ export function usePhotoStudioEditor({
             return
           }
 
-          object.set({ fill })
+          const parsedFill = fill.includes("gradient(")
+            ? parseCssGradientToFabric(fabricModule, fill)
+            : fill
+          object.set({ fill: parsedFill })
           object.setCoords()
         })
       )
@@ -2206,17 +2237,22 @@ export function usePhotoStudioEditor({
   const changeStroke = useCallback(
     (stroke: string) => {
       const canvas = canvasRef.current
+      const fabricModule = fabricRef.current
       const currentDocument = activeDocumentRef.current
-      if (!canvas || !currentDocument) {
+      if (!canvas || !currentDocument || !fabricModule) {
         return
       }
 
       history.push(currentDocument)
       canvas.getActiveObjects().forEach((object) => {
+        const parsedStroke = stroke.includes("gradient(")
+          ? parseCssGradientToFabric(fabricModule, stroke)
+          : stroke
+
         if (isTextObjectType(object.type)) {
-          object.set({ fill: stroke })
+          object.set({ fill: parsedStroke })
         } else {
-          object.set({ stroke })
+          object.set({ stroke: parsedStroke })
         }
       })
       canvas.requestRenderAll()
@@ -2271,18 +2307,37 @@ export function usePhotoStudioEditor({
         fontStyle: string
         textAlign: "left" | "center" | "right" | "justify"
         fill: string
+        lineHeight: number
+        letterSpacing: number
       }>
     ) => {
       const canvas = canvasRef.current
+      const fabricModule = fabricRef.current
       const currentDocument = activeDocumentRef.current
-      if (!canvas || !currentDocument) {
+      if (!canvas || !currentDocument || !fabricModule) {
         return
       }
 
       history.push(currentDocument)
       canvas.getActiveObjects().forEach((object) => {
         if (isTextObjectType(object.type)) {
-          object.set(patch)
+          const patchWithSpacing = {
+            ...patch,
+            ...(typeof patch.letterSpacing === "number"
+              ? { charSpacing: patch.letterSpacing }
+              : null),
+          }
+          const patchWithFill =
+            patchWithSpacing.fill && patchWithSpacing.fill.includes("gradient(")
+              ? {
+                  ...patchWithSpacing,
+                  fill: parseCssGradientToFabric(
+                    fabricModule,
+                    patchWithSpacing.fill
+                  ),
+                }
+              : patchWithSpacing
+          object.set(patchWithFill)
         }
       })
       canvas.requestRenderAll()
@@ -2853,21 +2908,10 @@ export function usePhotoStudioEditor({
           : [activePage]
         const baseName = normalizeExportBaseName(fileName)
         const imageDataUrlsForPdf: string[] = []
-
-        const workspace = findWorkspaceRect(canvas)
-        if (selectedLayerOnly && selectedLayerIds[0]) {
-          for (const object of canvas.getObjects() as PhotoStudioRuntimeObject[]) {
-            if (workspace && object === workspace) {
-              continue
-            }
-            hiddenStates.set(object, object.visible !== false)
-            object.visible = object.photoStudioLayerId === selectedLayerIds[0]
-          }
-        }
+        let currentlyRenderedPageId = originalActivePageId
 
         for (const [index, page] of pagesToExport.entries()) {
-          const isCurrentPage = page.id === originalActivePageId
-          if (!selectedLayerOnly && !isCurrentPage) {
+          if (!selectedLayerOnly && page.id !== currentlyRenderedPageId) {
             const fabricModule = fabricRef.current
             if (!fabricModule) {
               throw new Error("Export engine is not ready")
@@ -2880,6 +2924,18 @@ export function usePhotoStudioEditor({
               page,
               projectId,
             })
+            currentlyRenderedPageId = page.id
+          }
+
+          const workspace = findWorkspaceRect(canvas)
+          if (selectedLayerOnly && selectedLayerIds[0]) {
+            for (const object of canvas.getObjects() as PhotoStudioRuntimeObject[]) {
+              if (workspace && object === workspace) {
+                continue
+              }
+              hiddenStates.set(object, object.visible !== false)
+              object.visible = object.photoStudioLayerId === selectedLayerIds[0]
+            }
           }
 
           const viewport = canvas.viewportTransform
@@ -2947,6 +3003,14 @@ export function usePhotoStudioEditor({
           }
 
           await downloadDataUrlAsFile(dataUrl, exportFileName)
+
+          // Restore hidden states
+          if (selectedLayerOnly && selectedLayerIds[0]) {
+            for (const [object, wasVisible] of hiddenStates.entries()) {
+              object.visible = wasVisible
+            }
+            hiddenStates.clear()
+          }
         }
 
         if (format === "pdf") {

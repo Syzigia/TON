@@ -2,6 +2,10 @@
 
 import {
   BringToFront,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignJustify,
   Copy,
   FlipHorizontal2,
   FlipVertical2,
@@ -123,6 +127,8 @@ type PhotoStudioContextToolbarProps = {
     fontWeight?: string
     fontStyle?: string
     textAlign?: "left" | "center" | "right" | "justify"
+    lineHeight?: number
+    letterSpacing?: number
     fill?: string
   }) => void
   onChangeImageAdjustments: (patch: Partial<PhotoStudioAdjustmentStack>) => void
@@ -323,6 +329,102 @@ export function PhotoStudioContextToolbar({
                     )}
                   </SelectContent>
                 </Select>
+                <div className="h-4 w-px bg-[var(--ps-border)]" />
+                <div className="flex items-center gap-0.5 rounded-md bg-black/20 p-0.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => onChangeTextStyle({ textAlign: "left" })}
+                    className={cn(
+                      "size-7 rounded-sm text-[var(--ps-text-muted)] hover:bg-white/10 hover:text-[var(--ps-text)]",
+                      activeLayer.textAlign === "left" &&
+                        "bg-[var(--ps-accent-soft)] text-[var(--ps-accent)]"
+                    )}
+                    title="Align left"
+                  >
+                    <AlignLeft className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => onChangeTextStyle({ textAlign: "center" })}
+                    className={cn(
+                      "size-7 rounded-sm text-[var(--ps-text-muted)] hover:bg-white/10 hover:text-[var(--ps-text)]",
+                      activeLayer.textAlign === "center" &&
+                        "bg-[var(--ps-accent-soft)] text-[var(--ps-accent)]"
+                    )}
+                    title="Align center"
+                  >
+                    <AlignCenter className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => onChangeTextStyle({ textAlign: "right" })}
+                    className={cn(
+                      "size-7 rounded-sm text-[var(--ps-text-muted)] hover:bg-white/10 hover:text-[var(--ps-text)]",
+                      activeLayer.textAlign === "right" &&
+                        "bg-[var(--ps-accent-soft)] text-[var(--ps-accent)]"
+                    )}
+                    title="Align right"
+                  >
+                    <AlignRight className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => onChangeTextStyle({ textAlign: "justify" })}
+                    className={cn(
+                      "size-7 rounded-sm text-[var(--ps-text-muted)] hover:bg-white/10 hover:text-[var(--ps-text)]",
+                      activeLayer.textAlign === "justify" &&
+                        "bg-[var(--ps-accent-soft)] text-[var(--ps-accent)]"
+                    )}
+                    title="Justify"
+                  >
+                    <AlignJustify className="size-3.5" />
+                  </Button>
+                </div>
+                <div className="h-4 w-px bg-[var(--ps-border)]" />
+                <div className="flex items-center gap-1">
+                  <span className="px-1 text-[10px] tracking-wide text-[var(--ps-text-dim)] uppercase">
+                    LH
+                  </span>
+                  <Input
+                    type="number"
+                    min={0.6}
+                    max={3}
+                    step={0.05}
+                    value={Number((activeLayer.lineHeight ?? 1.16).toFixed(2))}
+                    onChange={(event) =>
+                      onChangeTextStyle({
+                        lineHeight: Number(event.target.value) || 1.16,
+                      })
+                    }
+                    className="h-8 w-16 border-none bg-transparent px-1 text-xs text-[var(--ps-text)] shadow-none hover:bg-white/5 focus-visible:ring-0"
+                  />
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="px-1 text-[10px] tracking-wide text-[var(--ps-text-dim)] uppercase">
+                    LS
+                  </span>
+                  <Input
+                    type="number"
+                    min={-400}
+                    max={1200}
+                    step={5}
+                    value={Math.round(activeLayer.letterSpacing ?? 0)}
+                    onChange={(event) =>
+                      onChangeTextStyle({
+                        letterSpacing: Number(event.target.value) || 0,
+                      })
+                    }
+                    className="h-8 w-16 border-none bg-transparent px-1 text-xs text-[var(--ps-text)] shadow-none hover:bg-white/5 focus-visible:ring-0"
+                  />
+                </div>
                 <div className="h-4 w-px bg-[var(--ps-border)]" />
                 <PhotoStudioColorField
                   value={activeLayer.fill}

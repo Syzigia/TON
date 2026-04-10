@@ -56,6 +56,8 @@ type PhotoStudioToolbarProps = {
     fontWeight?: string
     fontStyle?: string
     textAlign?: "left" | "center" | "right" | "justify"
+    lineHeight?: number
+    letterSpacing?: number
     fill?: string
     underline?: boolean
     linethrough?: boolean

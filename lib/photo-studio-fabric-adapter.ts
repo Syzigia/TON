@@ -78,6 +78,8 @@ type EditableTextRuntimeObject = PhotoStudioRuntimeObject & {
   fontWeight?: string | number
   fontStyle?: string
   textAlign?: "left" | "center" | "right" | "justify"
+  lineHeight?: number
+  charSpacing?: number
 }
 
 type RadiusRuntimeObject = PhotoStudioRuntimeObject & {
@@ -296,6 +298,154 @@ function createImageMaskClipPath(params: {
   }
 
   return null
+}
+
+export function parseCssGradientToFabric(
+  fabricModule: PhotoStudioFabricModule,
+  cssString: string
+): any {
+  if (typeof cssString !== "string" || !cssString.includes("gradient(")) {
+    return cssString
+  }
+
+  try {
+    const isRadial = cssString.startsWith("radial-gradient")
+    const contentMatch = cssString.match(/gradient\((.*)\)/)
+    if (!contentMatch) return cssString
+
+    // Split by comma, ignoring commas inside rgba() or hsl()
+    const parts = contentMatch[1].split(/,(?![^(]*\))/)
+    if (parts.length < 2) return cssString
+
+    let angleDegrees = 180
+    let startIndex = 0
+
+    if (!isRadial) {
+      if (parts[0].includes("deg")) {
+        angleDegrees = parseFloat(parts[0])
+        startIndex = 1
+      }
+    } else {
+      if (parts[0].includes("circle") || parts[0].includes("at ")) {
+        startIndex = 1
+      }
+    }
+
+    const colorStops: { offset: number; color: string }[] = []
+    for (let i = startIndex; i < parts.length; i++) {
+      const part = parts[i].trim()
+      const match = part.match(
+        /(rgba?\([^)]+\)|#[0-9a-fA-F]+|[a-zA-Z]+)\s+(\d+(?:\.\d+)?)%?/
+      )
+      if (match) {
+        colorStops.push({
+          color: match[1],
+          offset: parseFloat(match[2]) / 100,
+        })
+      }
+    }
+
+    if (colorStops.length === 0) return cssString
+
+    if (isRadial) {
+      return new fabricModule.Gradient({
+        type: "radial",
+        gradientUnits: "percentage",
+        coords: {
+          r1: 0,
+          r2: 0.5,
+          x1: 0.5,
+          y1: 0.5,
+          x2: 0.5,
+          y2: 0.5,
+        },
+        colorStops,
+      })
+    }
+
+    const angleRad = (angleDegrees - 90) * (Math.PI / 180)
+    const cx = 0.5
+    const cy = 0.5
+    // Very simple percentage mapping, good enough for most linear gradients in the picker
+    const x1 = cx - Math.cos(angleRad) * 0.5
+    const y1 = cy - Math.sin(angleRad) * 0.5
+    const x2 = cx + Math.cos(angleRad) * 0.5
+    const y2 = cy + Math.sin(angleRad) * 0.5
+
+    return new fabricModule.Gradient({
+      type: "linear",
+      gradientUnits: "percentage",
+      coords: { x1, y1, x2, y2 },
+      colorStops,
+    })
+  } catch (e) {
+    console.error("Failed to parse CSS gradient", e)
+    return cssString
+  }
+}
+
+function toFiniteNumber(value: unknown, fallback = 0) {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback
+}
+
+function normalizeAngle(angle: number) {
+  const mod = angle % 360
+  return mod < 0 ? mod + 360 : mod
+}
+
+function formatGradientStopColor(color: unknown) {
+  if (typeof color !== "string") {
+    return "#000000"
+  }
+  return color
+}
+
+export function serializeFabricGradientToCss(fill: unknown): string | null {
+  if (!fill || typeof fill !== "object") {
+    return null
+  }
+
+  const gradient = fill as {
+    type?: string
+    coords?: {
+      x1?: number
+      y1?: number
+      x2?: number
+      y2?: number
+    }
+    colorStops?: Array<{ offset?: number; color?: string }>
+  }
+
+  const stops = Array.isArray(gradient.colorStops)
+    ? gradient.colorStops
+        .map((stop) => ({
+          color: formatGradientStopColor(stop?.color),
+          offset: clamp(toFiniteNumber(stop?.offset, 0), 0, 1),
+        }))
+        .sort((left, right) => left.offset - right.offset)
+    : []
+
+  if (!stops.length) {
+    return null
+  }
+
+  const renderedStops = stops
+    .map((stop) => `${stop.color} ${Math.round(stop.offset * 100)}%`)
+    .join(", ")
+
+  if (gradient.type === "radial") {
+    return `radial-gradient(circle, ${renderedStops})`
+  }
+
+  const x1 = toFiniteNumber(gradient.coords?.x1, 0)
+  const y1 = toFiniteNumber(gradient.coords?.y1, 0.5)
+  const x2 = toFiniteNumber(gradient.coords?.x2, 1)
+  const y2 = toFiniteNumber(gradient.coords?.y2, 0.5)
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const angle = normalizeAngle((Math.atan2(dy, dx) * 180) / Math.PI + 90)
+
+  return `linear-gradient(${Math.round(angle)}deg, ${renderedStops})`
 }
 
 export function applyImageMaskToObject(params: {
@@ -553,7 +703,7 @@ export function createWorkspaceRect(
     top: 0,
     width: page.canvas.width,
     height: page.canvas.height,
-    fill: page.canvas.background,
+    fill: parseCssGradientToFabric(fabricModule, page.canvas.background),
     selectable: false,
     evented: false,
     hasControls: false,
@@ -830,7 +980,9 @@ function applyCommonObjectState(
     visible: layer.visible,
     opacity: clamp(layer.opacity / 100, 0, 1),
     globalCompositeOperation: blendModeToCompositeOperation(layer.blendMode),
-    stroke: layer.stroke ?? undefined,
+    stroke: layer.stroke
+      ? parseCssGradientToFabric(fabricModule, layer.stroke)
+      : undefined,
     strokeWidth: layer.strokeWidth ?? 0,
     selectable: !layer.locked,
     evented: !layer.locked,
@@ -872,19 +1024,28 @@ function createShapeRuntimeObject(params: {
   if (layer.shape === "circle") {
     object = new fabricModule.Circle({
       radius: Math.max(24, layer.transform.width / 2),
-      fill: params.fillOverride ?? layer.fill,
+      fill: parseCssGradientToFabric(
+        fabricModule,
+        params.fillOverride ?? layer.fill
+      ),
     }) as PhotoStudioRuntimeObject
   } else if (layer.shape === "ellipse") {
     object = new fabricModule.Ellipse({
       rx: Math.max(24, layer.transform.width / 2),
       ry: Math.max(24, layer.transform.height / 2),
-      fill: params.fillOverride ?? layer.fill,
+      fill: parseCssGradientToFabric(
+        fabricModule,
+        params.fillOverride ?? layer.fill
+      ),
     }) as PhotoStudioRuntimeObject
   } else if (layer.shape === "triangle") {
     object = new fabricModule.Triangle({
       width: layer.transform.width,
       height: layer.transform.height,
-      fill: params.fillOverride ?? layer.fill,
+      fill: parseCssGradientToFabric(
+        fabricModule,
+        params.fillOverride ?? layer.fill
+      ),
     }) as PhotoStudioRuntimeObject
   } else if (layer.shape === "inverse-triangle") {
     object = new fabricModule.Polygon(
@@ -894,12 +1055,18 @@ function createShapeRuntimeObject(params: {
         { x: layer.transform.width / 2, y: layer.transform.height },
       ],
       {
-        fill: params.fillOverride ?? layer.fill,
+        fill: parseCssGradientToFabric(
+          fabricModule,
+          params.fillOverride ?? layer.fill
+        ),
       }
     ) as PhotoStudioRuntimeObject
   } else if (layer.shape === "line") {
     object = new fabricModule.Line([0, 0, layer.transform.width || 240, 0], {
-      stroke: layer.stroke ?? layer.fill,
+      stroke: parseCssGradientToFabric(
+        fabricModule,
+        layer.stroke ?? layer.fill
+      ),
       strokeWidth: layer.strokeWidth ?? 4,
     }) as PhotoStudioRuntimeObject
   } else if (layer.shape === "diamond") {
@@ -911,7 +1078,10 @@ function createShapeRuntimeObject(params: {
         { x: 0, y: layer.transform.height / 2 },
       ],
       {
-        fill: params.fillOverride ?? layer.fill,
+        fill: parseCssGradientToFabric(
+          fabricModule,
+          params.fillOverride ?? layer.fill
+        ),
       }
     ) as PhotoStudioRuntimeObject
   } else if (layer.shape === "star") {
@@ -928,12 +1098,21 @@ function createShapeRuntimeObject(params: {
       { x: 75, y: 70 },
     ]
     object = new fabricModule.Polygon(points, {
-      fill: params.fillOverride ?? layer.fill,
+      fill: parseCssGradientToFabric(
+        fabricModule,
+        params.fillOverride ?? layer.fill
+      ),
     }) as PhotoStudioRuntimeObject
   } else if (layer.shape === "freehand" && layer.path) {
     object = new fabricModule.Path(layer.path, {
-      fill: params.fillOverride ?? layer.fill,
-      stroke: layer.stroke ?? layer.fill,
+      fill: parseCssGradientToFabric(
+        fabricModule,
+        params.fillOverride ?? layer.fill
+      ),
+      stroke: parseCssGradientToFabric(
+        fabricModule,
+        layer.stroke ?? layer.fill
+      ),
       strokeWidth: layer.strokeWidth ?? 4,
     }) as PhotoStudioRuntimeObject
   } else {
@@ -942,7 +1121,10 @@ function createShapeRuntimeObject(params: {
       height: layer.transform.height,
       rx: layer.shape === "rounded-rect" ? (layer.cornerRadius ?? 24) : 0,
       ry: layer.shape === "rounded-rect" ? (layer.cornerRadius ?? 24) : 0,
-      fill: params.fillOverride ?? layer.fill,
+      fill: parseCssGradientToFabric(
+        fabricModule,
+        params.fillOverride ?? layer.fill
+      ),
     }) as PhotoStudioRuntimeObject
   }
 
@@ -1009,12 +1191,14 @@ async function createObjectFromLayer(params: {
   if (layer.type === "text") {
     const object = new fabricModule.Textbox(layer.text, {
       width: layer.transform.width || 320,
-      fill: layer.fill,
+      fill: parseCssGradientToFabric(fabricModule, layer.fill),
       fontFamily: layer.fontFamily,
       fontSize: layer.fontSize,
       fontWeight: layer.fontWeight,
       fontStyle: layer.fontStyle,
       textAlign: layer.textAlign,
+      lineHeight: layer.lineHeight ?? 1.16,
+      charSpacing: layer.letterSpacing ?? 0,
     }) as PhotoStudioRuntimeObject
 
     applyCommonObjectState(fabricModule, object, layer)
@@ -1093,6 +1277,15 @@ function serializeObjectToLayer(params: {
   const layerId = object.photoStudioLayerId ?? crypto.randomUUID()
   object.photoStudioLayerId = layerId
 
+  const serializedFill =
+    typeof object.fill === "string"
+      ? object.fill
+      : serializeFabricGradientToCss(object.fill)
+  const serializedStroke =
+    typeof object.stroke === "string"
+      ? object.stroke
+      : serializeFabricGradientToCss(object.stroke)
+
   const baseLayer = {
     id: layerId,
     name:
@@ -1124,7 +1317,7 @@ function serializeObjectToLayer(params: {
       skewX: object.skewX ?? 0,
       skewY: object.skewY ?? 0,
     },
-    stroke: typeof object.stroke === "string" ? object.stroke : null,
+    stroke: serializedStroke,
     strokeWidth:
       typeof object.strokeWidth === "number" ? object.strokeWidth : 0,
     strokeOpacity: 100,
@@ -1164,9 +1357,7 @@ function serializeObjectToLayer(params: {
       type: "frame",
       shape: (object.photoStudioShapeKind ??
         "rect") as PhotoStudioFrameLayer["shape"],
-      fill:
-        object.photoStudioFrameFill ??
-        (typeof object.fill === "string" ? object.fill : "#e7ded0"),
+      fill: object.photoStudioFrameFill ?? serializedFill ?? "#e7ded0",
       fillOpacity: Math.round((object.opacity ?? 1) * 100),
       cornerRadius: (object as RadiusRuntimeObject).rx ?? 0,
       path:
@@ -1200,7 +1391,9 @@ function serializeObjectToLayer(params: {
         | "center"
         | "right"
         | "justify",
-      fill: typeof object.fill === "string" ? object.fill : "#111111",
+      lineHeight: textObject.lineHeight ?? 1.16,
+      letterSpacing: textObject.charSpacing ?? 0,
+      fill: serializedFill ?? "#111111",
     }
     return layerId
   }
@@ -1227,7 +1420,7 @@ function serializeObjectToLayer(params: {
     ...baseLayer,
     type: "shape",
     shape: (object.photoStudioShapeKind ?? "rect") as PhotoStudioShapeKind,
-    fill: typeof object.fill === "string" ? object.fill : "#ffffff",
+    fill: serializedFill ?? "#ffffff",
     fillOpacity: Math.round((object.opacity ?? 1) * 100),
     cornerRadius: (object as RadiusRuntimeObject).rx ?? 0,
     path:
@@ -1265,6 +1458,10 @@ export function serializePhotoStudioPageFromCanvas(params: {
   }
 
   const workspace = findWorkspaceRect(params.canvas)
+  const serializedWorkspaceFill =
+    typeof workspace?.fill === "string"
+      ? workspace.fill
+      : serializeFabricGradientToCss(workspace?.fill)
 
   return {
     ...params.page,
@@ -1277,10 +1474,7 @@ export function serializePhotoStudioPageFromCanvas(params: {
       ...params.page.canvas,
       width: workspace?.width ?? params.page.canvas.width,
       height: workspace?.height ?? params.page.canvas.height,
-      background:
-        typeof workspace?.fill === "string"
-          ? workspace.fill
-          : params.page.canvas.background,
+      background: serializedWorkspaceFill ?? params.page.canvas.background,
     },
     scene: null,
     updatedAt: new Date().toISOString(),

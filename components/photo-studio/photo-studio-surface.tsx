@@ -57,6 +57,8 @@ type PhotoStudioSurfaceProps = {
     fontWeight?: string
     fontStyle?: string
     textAlign?: "left" | "center" | "right" | "justify"
+    lineHeight?: number
+    letterSpacing?: number
     fill?: string
   }) => void
   onChangeImageAdjustments: (patch: Partial<PhotoStudioAdjustmentStack>) => void

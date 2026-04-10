@@ -24,6 +24,7 @@ import type {
   PhotoStudioDrawTool,
   PhotoStudioTool,
 } from "@/types/photo-studio"
+import type { PhotoStudioAddShapeKind } from "@/lib/photo-studio-shape-library"
 import type { ProjectFileWithUrls } from "@/types/workspace"
 
 type PhotoStudioShellProps = {
@@ -74,9 +75,7 @@ type PhotoStudioShellProps = {
     fontWeight?: string
     fontStyle?: string
   }) => void
-  onAddShape: (
-    kind: import("../../types/photo-studio").PhotoStudioShapeKind
-  ) => void
+  onAddShape: (kind: PhotoStudioAddShapeKind) => void
   activePage: PhotoStudioPage | null
   pageThumbnails: Record<string, string>
   canDeletePage: boolean
@@ -140,6 +139,8 @@ type PhotoStudioShellProps = {
     fontWeight?: string
     fontStyle?: string
     textAlign?: "left" | "center" | "right" | "justify"
+    lineHeight?: number
+    letterSpacing?: number
     fill?: string
     underline?: boolean
     linethrough?: boolean
