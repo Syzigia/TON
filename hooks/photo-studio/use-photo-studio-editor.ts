@@ -1261,6 +1261,7 @@ export function usePhotoStudioEditor({
             history.push(currentDocument)
           }
           await fillFrameObjectWithAsset(activeObject, asset)
+          if (hydratingRef.current) return
           canvas.requestRenderAll()
           syncDocumentFromCanvas(false)
           return
@@ -1270,6 +1271,7 @@ export function usePhotoStudioEditor({
           history.push(currentDocument)
         }
         await insertStandaloneImageAsset(asset)
+        if (hydratingRef.current) return
         canvas.requestRenderAll()
         syncDocumentFromCanvas(false)
       } catch (error) {
@@ -1339,6 +1341,7 @@ export function usePhotoStudioEditor({
           await insertStandaloneImageAsset(asset)
         }
 
+        if (hydratingRef.current) return
         canvas.requestRenderAll()
         syncDocumentFromCanvas(false)
       } catch (error) {
@@ -3737,6 +3740,7 @@ export function usePhotoStudioEditor({
 
       void fillFrameObjectWithAsset(frameObject, asset)
         .then(() => {
+          if (hydratingRef.current) return
           clearFrameDropPreview({ restore: false })
           canvas.remove(imageObject)
           canvas.setActiveObject(frameObject)
