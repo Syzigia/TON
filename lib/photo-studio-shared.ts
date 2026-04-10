@@ -3,6 +3,8 @@ import type {
   PhotoStudioBlendMode,
   PhotoStudioCanvas,
   PhotoStudioCanvasPreset,
+  PhotoStudioFrameImage,
+  PhotoStudioImageMask,
   PhotoStudioCanvasUnit,
   PhotoStudioDocument,
   PhotoStudioLayoutGrid,
@@ -170,6 +172,77 @@ export function createDefaultPhotoStudioLayoutGrid(
         : "none",
     visible: current?.visible ?? false,
     snap: current?.snap ?? true,
+  }
+}
+
+function isValidPhotoStudioImageMaskShape(
+  shape: unknown
+): shape is PhotoStudioImageMask["shape"] {
+  return (
+    shape === "rect" ||
+    shape === "circle" ||
+    shape === "ellipse" ||
+    shape === "polygon" ||
+    shape === "rounded-rect" ||
+    shape === "triangle" ||
+    shape === "diamond" ||
+    shape === "star"
+  )
+}
+
+export function normalizePhotoStudioImageMask(
+  mask: Partial<PhotoStudioImageMask> | null | undefined
+): PhotoStudioImageMask | null {
+  if (!mask || !isValidPhotoStudioImageMaskShape(mask.shape)) {
+    return null
+  }
+
+  const cornerRadius =
+    typeof mask.cornerRadius === "number" && Number.isFinite(mask.cornerRadius)
+      ? Math.max(0, Math.round(mask.cornerRadius))
+      : undefined
+  const points = Array.isArray(mask.points)
+    ? mask.points
+        .map((point) => ({
+          x: Number(point?.x),
+          y: Number(point?.y),
+        }))
+        .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+    : undefined
+
+  return {
+    shape: mask.shape,
+    cornerRadius,
+    points: points?.length ? points : undefined,
+  }
+}
+
+export function normalizePhotoStudioFrameImage(
+  frameImage: Partial<PhotoStudioFrameImage> | null | undefined
+): PhotoStudioFrameImage | null {
+  if (!frameImage) {
+    return null
+  }
+
+  const zoom =
+    typeof frameImage.zoom === "number" && Number.isFinite(frameImage.zoom)
+      ? Math.max(1, Number(frameImage.zoom))
+      : 1
+  const offsetX =
+    typeof frameImage.offsetX === "number" &&
+    Number.isFinite(frameImage.offsetX)
+      ? Number(frameImage.offsetX)
+      : 0
+  const offsetY =
+    typeof frameImage.offsetY === "number" &&
+    Number.isFinite(frameImage.offsetY)
+      ? Number(frameImage.offsetY)
+      : 0
+
+  return {
+    zoom,
+    offsetX,
+    offsetY,
   }
 }
 
@@ -617,7 +690,7 @@ export function createBasePhotoStudioDocument(params?: {
 
   return {
     id: params?.id ?? crypto.randomUUID(),
-    version: 4,
+    version: 7,
     name: params?.name?.trim() || "Untitled Composition",
     sourcePaths: params?.sourcePath ? [params.sourcePath] : [],
     pages: [firstPage],
@@ -665,13 +738,30 @@ function migrateLegacyPage(
   const nextEntities = Object.fromEntries(
     Object.entries(page?.layers?.entities ?? {}).map(([layerId, layer]) => {
       if (layer.type !== "image") {
+        if (layer.type === "frame") {
+          return [
+            layerId,
+            {
+              ...layer,
+              frameImage: normalizePhotoStudioFrameImage(layer.frameImage),
+            },
+          ]
+        }
+
         return [layerId, layer]
       }
+
+      const normalizedMask = normalizePhotoStudioImageMask(layer.mask)
+      const legacyMask =
+        !normalizedMask && layer.maskId
+          ? normalizePhotoStudioImageMask(page?.masks?.[layer.maskId])
+          : null
 
       return [
         layerId,
         {
           ...layer,
+          mask: normalizedMask ?? legacyMask,
           adjustments: {
             ...createDefaultPhotoStudioAdjustments(),
             brightness:
@@ -773,7 +863,11 @@ export function migratePhotoStudioDocument(
   const current = document as PhotoStudioDocument & LegacyPhotoStudioDocument
 
   if (
-    (current.version === 3 || current.version === 4) &&
+    (current.version === 3 ||
+      current.version === 4 ||
+      current.version === 5 ||
+      current.version === 6 ||
+      current.version === 7) &&
     Array.isArray(current.pages) &&
     current.pages.length > 0
   ) {
@@ -790,7 +884,7 @@ export function migratePhotoStudioDocument(
 
     return {
       ...current,
-      version: 4,
+      version: 7,
       pages,
       activePageId: activePage?.id ?? pages[0].id,
       createdAt: current.createdAt,

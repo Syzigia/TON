@@ -19,7 +19,11 @@ import {
   replaceActivePage,
 } from "@/lib/photo-studio-shared"
 import {
+  applyFramePatternSourceToObject,
   applyImageAdjustmentsToObject,
+  applyFrameImageToObject,
+  applyImageMaskToObject,
+  clearFrameImageFromObject,
   findCanvasObjectByLayerId,
   findWorkspaceRect,
   getCanvasSelectionLayerIds,
@@ -30,6 +34,7 @@ import {
   loadPhotoStudioPageIntoCanvas,
   resolvePhotoStudioImageSource,
   serializePhotoStudioPageFromCanvas,
+  updateFrameImageOnObject,
   type PhotoStudioFabricModule,
   type PhotoStudioRuntimeObject,
 } from "@/lib/photo-studio-fabric-adapter"
@@ -49,6 +54,9 @@ import type {
   PhotoStudioCanvasUnit,
   PhotoStudioDocument,
   PhotoStudioDocumentSummary,
+  PhotoStudioFrameLayer,
+  PhotoStudioFrameImage,
+  PhotoStudioImageMask,
   PhotoStudioPage,
   PhotoStudioPanel,
   PhotoStudioPreset,
@@ -112,6 +120,20 @@ type BoundsRuntimeObject = PhotoStudioRuntimeObject & {
     width: number
     height: number
   }
+}
+
+type PathRuntimeObject = PhotoStudioRuntimeObject & {
+  path?: (string | number)[][]
+}
+
+type FrameDropPreviewSnapshot = {
+  frameId: string
+  frameImage: PhotoStudioFrameImage | null
+  frameSource: CanvasImageSource | null
+  opacity: number
+  stroke: PhotoStudioRuntimeObject["stroke"]
+  strokeWidth: number
+  strokeDashArray: number[] | null | undefined
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -272,10 +294,17 @@ function getDocumentSourcePaths(document: PhotoStudioDocument) {
   return Array.from(
     new Set(
       document.pages.flatMap((page) =>
-        Object.values(page.layers.entities)
-          .filter((layer) => layer.type === "image")
-          .map((layer) => layer.workspacePath)
-          .filter(Boolean)
+        Object.values(page.layers.entities).flatMap((layer) => {
+          if (layer.type === "image") {
+            return layer.workspacePath ? [layer.workspacePath] : []
+          }
+
+          if (layer.type === "frame") {
+            return layer.workspacePath ? [layer.workspacePath] : []
+          }
+
+          return []
+        })
       )
     )
   )
@@ -322,6 +351,105 @@ function isTextInputTarget(target: EventTarget | null) {
       'input, textarea, [contenteditable="true"], [data-photo-studio-ignore-shortcuts="true"]'
     )
   )
+}
+
+function isClosedPhotoStudioPath(object: PhotoStudioRuntimeObject) {
+  const path = (object as PathRuntimeObject).path
+  if (!Array.isArray(path) || !path.length) {
+    return false
+  }
+
+  return path.some((command) => {
+    const token = command[0]
+    return typeof token === "string" && token.toLowerCase() === "z"
+  })
+}
+
+function getCanvasPointFromClient(params: {
+  canvas: FabricCanvas
+  canvasElement: HTMLCanvasElement
+  clientX: number
+  clientY: number
+}) {
+  const rect = params.canvasElement.getBoundingClientRect()
+  const viewport = (params.canvas.viewportTransform ?? [1, 0, 0, 1, 0, 0]) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ]
+
+  return {
+    x: (params.clientX - rect.left - viewport[4]) / viewport[0],
+    y: (params.clientY - rect.top - viewport[5]) / viewport[3],
+  }
+}
+
+function getViewportPointFromClient(params: {
+  canvasElement: HTMLCanvasElement
+  clientX: number
+  clientY: number
+}) {
+  const rect = params.canvasElement.getBoundingClientRect()
+  return {
+    x: params.clientX - rect.left,
+    y: params.clientY - rect.top,
+  }
+}
+
+function isPointInsideBounds(
+  point: { x: number; y: number },
+  bounds: { left: number; top: number; width: number; height: number }
+) {
+  return (
+    point.x >= bounds.left &&
+    point.x <= bounds.left + bounds.width &&
+    point.y >= bounds.top &&
+    point.y <= bounds.top + bounds.height
+  )
+}
+
+function getBoundsIntersectionArea(
+  left: { left: number; top: number; width: number; height: number },
+  right: { left: number; top: number; width: number; height: number }
+) {
+  const x = Math.max(
+    0,
+    Math.min(left.left + left.width, right.left + right.width) -
+      Math.max(left.left, right.left)
+  )
+  const y = Math.max(
+    0,
+    Math.min(left.top + left.height, right.top + right.height) -
+      Math.max(left.top, right.top)
+  )
+
+  return x * y
+}
+
+function getAssetRefFromRuntimeObject(
+  object: PhotoStudioRuntimeObject
+): PhotoStudioCanvasAssetRef | null {
+  if (object.photoStudioLayerType !== "image") {
+    return null
+  }
+
+  const workspacePath = object.photoStudioWorkspacePath ?? null
+  const sourceUrl = object.photoStudioSourceUrl ?? null
+  if (!workspacePath && !sourceUrl) {
+    return null
+  }
+
+  return {
+    path: workspacePath,
+    name: object.photoStudioLayerName ?? "Image",
+    modifiedAt: null,
+    sourceKind: object.photoStudioSourceKind ?? "workspace",
+    sourceUrl,
+    attribution: object.photoStudioAttribution ?? null,
+  }
 }
 
 function getContextToolbarAnchor(
@@ -404,7 +532,33 @@ export function usePhotoStudioEditor({
   const [isLeftPanelCollapsed, setIsLeftPanelCollapsed] = useState(false)
   const [isAdjustmentsPanelOpen, setIsAdjustmentsPanelOpen] = useState(false)
   const [isCropping, setIsCropping] = useState(false)
+  const [isEditingFrameImage, setIsEditingFrameImage] = useState(false)
   const cropRectRef = useRef<PhotoStudioRuntimeObject | null>(null)
+  const frameDropPreviewRef = useRef<{
+    assetKey: string | null
+    snapshot: FrameDropPreviewSnapshot | null
+  }>({
+    assetKey: null,
+    snapshot: null,
+  })
+  const editingFrameIdRef = useRef<string | null>(null)
+  const frameImageDraftRef = useRef<PhotoStudioFrameImage | null>(null)
+  const frameImageSnapshotRef = useRef<PhotoStudioFrameImage | null>(null)
+  const frameImagePointerRef = useRef<{
+    isDragging: boolean
+    x: number
+    y: number
+  }>({
+    isDragging: false,
+    x: 0,
+    y: 0,
+  })
+  const frameEditLockSnapshotRef = useRef<{
+    selectable: boolean
+    evented: boolean
+    lockMovementX: boolean
+    lockMovementY: boolean
+  } | null>(null)
   const [contextToolbarAnchor, setContextToolbarAnchor] = useState<{
     left: number
     top: number
@@ -530,6 +684,214 @@ export function usePhotoStudioEditor({
       getContextToolbarAnchor(canvas, canvasElement, containerElement)
     )
   }, [canvasElement, containerElement])
+
+  const getEditingFrameObject = useCallback(() => {
+    const canvas = canvasRef.current
+    const frameId = editingFrameIdRef.current
+    if (!canvas || !frameId) {
+      return null
+    }
+
+    const object = findCanvasObjectByLayerId(canvas, frameId)
+    return object?.photoStudioLayerType === "frame" ? object : null
+  }, [])
+
+  const findFrameAtViewportPoint = useCallback(
+    (point: { x: number; y: number }, excludeId?: string | null) => {
+      const canvas = canvasRef.current
+      if (!canvas) {
+        return null
+      }
+
+      return (
+        ([...canvas.getObjects()].reverse().find((candidate) => {
+          const runtimeObject = candidate as PhotoStudioRuntimeObject
+          if (
+            runtimeObject.photoStudioLayerType !== "frame" ||
+            runtimeObject.photoStudioLayerId === excludeId
+          ) {
+            return false
+          }
+
+          const bounds = (
+            runtimeObject as BoundsRuntimeObject
+          ).getBoundingRect?.()
+          return bounds ? isPointInsideBounds(point, bounds) : false
+        }) as PhotoStudioRuntimeObject | undefined) ?? null
+      )
+    },
+    []
+  )
+
+  const findBestFrameForImageObject = useCallback(
+    (imageObject: PhotoStudioRuntimeObject) => {
+      const canvas = canvasRef.current
+      const imageBounds = (
+        imageObject as BoundsRuntimeObject
+      ).getBoundingRect?.()
+      if (!canvas || !imageBounds) {
+        return null
+      }
+
+      const imageArea = Math.max(1, imageBounds.width * imageBounds.height)
+      let bestMatch: {
+        object: PhotoStudioRuntimeObject
+        overlap: number
+      } | null = null
+
+      for (const candidate of [...canvas.getObjects()].reverse()) {
+        const runtimeObject = candidate as PhotoStudioRuntimeObject
+        if (
+          runtimeObject === imageObject ||
+          runtimeObject.photoStudioLayerType !== "frame"
+        ) {
+          continue
+        }
+
+        const frameBounds = (
+          runtimeObject as BoundsRuntimeObject
+        ).getBoundingRect?.()
+        if (!frameBounds) {
+          continue
+        }
+
+        const overlap =
+          getBoundsIntersectionArea(imageBounds, frameBounds) / imageArea
+        const imageCenter = {
+          x: imageBounds.left + imageBounds.width / 2,
+          y: imageBounds.top + imageBounds.height / 2,
+        }
+        const isCenterInside = isPointInsideBounds(imageCenter, frameBounds)
+
+        if (!isCenterInside && overlap < 0.2) {
+          continue
+        }
+
+        if (!bestMatch || overlap > bestMatch.overlap) {
+          bestMatch = {
+            object: runtimeObject,
+            overlap,
+          }
+        }
+      }
+
+      return bestMatch?.object ?? null
+    },
+    []
+  )
+
+  const clearFrameDropPreview = useCallback(
+    (options?: { restore?: boolean }) => {
+      const canvas = canvasRef.current
+      const fabricModule = fabricRef.current
+      const previewState = frameDropPreviewRef.current
+      const snapshot = previewState.snapshot
+      if (!canvas || !snapshot) {
+        frameDropPreviewRef.current = {
+          assetKey: null,
+          snapshot: null,
+        }
+        return
+      }
+
+      const object = findCanvasObjectByLayerId(canvas, snapshot.frameId)
+      if (object?.photoStudioLayerType === "frame") {
+        if (options?.restore !== false) {
+          if (fabricModule && snapshot.frameSource) {
+            applyFramePatternSourceToObject({
+              fabricModule,
+              object,
+              source: snapshot.frameSource,
+              frameImage: snapshot.frameImage,
+            })
+          } else {
+            clearFrameImageFromObject(object)
+          }
+        }
+
+        object.set({
+          opacity: snapshot.opacity,
+          stroke: snapshot.stroke,
+          strokeWidth: snapshot.strokeWidth,
+          strokeDashArray: snapshot.strokeDashArray ?? null,
+        })
+        object.setCoords()
+        canvas.requestRenderAll()
+      }
+
+      frameDropPreviewRef.current = {
+        assetKey: null,
+        snapshot: null,
+      }
+    },
+    []
+  )
+
+  const previewFrameDrop = useCallback(
+    async (
+      frameObject: PhotoStudioRuntimeObject | null,
+      asset: PhotoStudioCanvasAssetRef | null
+    ) => {
+      const canvas = canvasRef.current
+      const fabricModule = fabricRef.current
+      if (!canvas || !fabricModule || !frameObject || !asset) {
+        clearFrameDropPreview()
+        return
+      }
+
+      const assetKey = JSON.stringify({
+        path: asset.path ?? null,
+        sourceUrl: asset.sourceUrl ?? null,
+        name: asset.name,
+      })
+      const currentPreview = frameDropPreviewRef.current.snapshot
+      if (
+        currentPreview?.frameId === frameObject.photoStudioLayerId &&
+        frameDropPreviewRef.current.assetKey === assetKey
+      ) {
+        return
+      }
+
+      clearFrameDropPreview()
+
+      frameDropPreviewRef.current = {
+        assetKey,
+        snapshot: {
+          frameId: frameObject.photoStudioLayerId ?? "",
+          frameImage: frameObject.photoStudioFrameImage
+            ? { ...frameObject.photoStudioFrameImage }
+            : null,
+          frameSource: frameObject.photoStudioFrameSource ?? null,
+          opacity: frameObject.opacity ?? 1,
+          stroke: frameObject.stroke,
+          strokeWidth: frameObject.strokeWidth ?? 0,
+          strokeDashArray: Array.isArray(frameObject.strokeDashArray)
+            ? [...frameObject.strokeDashArray]
+            : (frameObject.strokeDashArray ?? null),
+        },
+      }
+
+      await applyFrameImageToObject({
+        fabricModule,
+        object: frameObject,
+        projectId,
+        workspacePath: asset.path ?? "",
+        sourceUrl: asset.sourceUrl ?? null,
+        version: asset.modifiedAt,
+        frameImage: frameObject.photoStudioFrameImage ?? null,
+      })
+
+      frameObject.set({
+        opacity: Math.max(0.72, (frameObject.opacity ?? 1) * 0.82),
+        stroke: "#19b8aa",
+        strokeWidth: Math.max(2, frameObject.strokeWidth ?? 0),
+        strokeDashArray: null,
+      })
+      frameObject.setCoords()
+      canvas.requestRenderAll()
+    },
+    [clearFrameDropPreview, projectId]
+  )
 
   const buildDocumentFromCanvas = useCallback(
     (document: PhotoStudioDocument) => {
@@ -792,13 +1154,98 @@ export function usePhotoStudioEditor({
     [history, syncDocumentFromCanvas]
   )
 
-  const addImageAsset = useCallback(
+  const fillFrameObjectWithAsset = useCallback(
+    async (
+      object: PhotoStudioRuntimeObject,
+      asset: PhotoStudioCanvasAssetRef
+    ) => {
+      const canvas = canvasRef.current
+      const fabricModule = fabricRef.current
+      if (!canvas || !fabricModule) {
+        return
+      }
+
+      object.photoStudioWorkspacePath = asset.path ?? ""
+      object.photoStudioSourceKind = asset.sourceKind ?? "workspace"
+      object.photoStudioSourceUrl = asset.sourceUrl ?? null
+      object.photoStudioAttribution = asset.attribution ?? null
+
+      await applyFrameImageToObject({
+        fabricModule,
+        object,
+        projectId,
+        workspacePath: asset.path ?? "",
+        sourceUrl: asset.sourceUrl ?? null,
+        version: asset.modifiedAt,
+        frameImage: null,
+      })
+
+      canvas.setActiveObject(object)
+      object.setCoords()
+    },
+    [projectId]
+  )
+
+  const insertStandaloneImageAsset = useCallback(
     async (asset: PhotoStudioCanvasAssetRef) => {
       const canvas = canvasRef.current
       const fabricModule = fabricRef.current
       const workspace = findWorkspaceRect(canvas)
-      const currentDocument = activeDocumentRef.current
       if (!canvas || !fabricModule) {
+        return
+      }
+
+      const object = await loadPhotoStudioImageObject({
+        fabricModule,
+        projectId,
+        workspacePath: asset.path ?? "",
+        sourceUrl: asset.sourceUrl ?? null,
+        version: asset.modifiedAt,
+      })
+
+      const longestEdge = Math.max(object.width ?? 1, object.height ?? 1)
+      const isSvgAsset = (asset.path ?? "").toLowerCase().endsWith(".svg")
+      const targetWidth = Math.max(240, (workspace?.width ?? 1200) * 0.58)
+      const targetIconSize = Math.min(
+        220,
+        Math.max(120, (workspace?.width ?? 1200) * 0.18)
+      )
+      const ratio = isSvgAsset
+        ? Math.min(12, targetIconSize / longestEdge)
+        : Math.min(1, targetWidth / longestEdge)
+
+      object.scale(ratio)
+      object.set({
+        left:
+          (workspace?.left ?? 0) +
+          ((workspace?.width ?? 0) - (object.getScaledWidth?.() ?? 0)) / 2,
+        top:
+          (workspace?.top ?? 0) +
+          ((workspace?.height ?? 0) - (object.getScaledHeight?.() ?? 0)) / 2,
+        globalCompositeOperation: "source-over",
+      })
+      object.photoStudioLayerId = crypto.randomUUID()
+      object.photoStudioLayerType = "image"
+      object.photoStudioLayerName = asset.name.replace(/\.[^.]+$/, "")
+      object.photoStudioWorkspacePath = asset.path ?? ""
+      object.photoStudioSourceKind = asset.sourceKind ?? "workspace"
+      object.photoStudioSourceUrl = asset.sourceUrl ?? null
+      object.photoStudioAttribution = asset.attribution ?? null
+      object.photoStudioTintColor = null
+      object.photoStudioAdjustments = createDefaultPhotoStudioAdjustments()
+      object.photoStudioMask = null
+
+      canvas.add(object)
+      canvas.setActiveObject(object)
+    },
+    [projectId]
+  )
+
+  const addImageAsset = useCallback(
+    async (asset: PhotoStudioCanvasAssetRef) => {
+      const canvas = canvasRef.current
+      const currentDocument = activeDocumentRef.current
+      if (!canvas) {
         return
       }
 
@@ -806,51 +1253,23 @@ export function usePhotoStudioEditor({
       setLastAttemptedAssetPath(asset.path ?? asset.sourceUrl ?? asset.name)
       setAssetLoadError(null)
       try {
-        const object = await loadPhotoStudioImageObject({
-          fabricModule,
-          projectId,
-          workspacePath: asset.path ?? "",
-          sourceUrl: asset.sourceUrl ?? null,
-          version: asset.modifiedAt,
-        })
+        const activeObject = canvas.getActiveObject() as
+          | PhotoStudioRuntimeObject
+          | undefined
+        if (activeObject?.photoStudioLayerType === "frame") {
+          if (currentDocument) {
+            history.push(currentDocument)
+          }
+          await fillFrameObjectWithAsset(activeObject, asset)
+          canvas.requestRenderAll()
+          syncDocumentFromCanvas(false)
+          return
+        }
 
         if (currentDocument) {
           history.push(currentDocument)
         }
-
-        const longestEdge = Math.max(object.width ?? 1, object.height ?? 1)
-        const isSvgAsset = (asset.path ?? "").toLowerCase().endsWith(".svg")
-        const targetWidth = Math.max(240, (workspace?.width ?? 1200) * 0.58)
-        const targetIconSize = Math.min(
-          220,
-          Math.max(120, (workspace?.width ?? 1200) * 0.18)
-        )
-        const ratio = isSvgAsset
-          ? Math.min(12, targetIconSize / longestEdge)
-          : Math.min(1, targetWidth / longestEdge)
-
-        object.scale(ratio)
-        object.set({
-          left:
-            (workspace?.left ?? 0) +
-            ((workspace?.width ?? 0) - (object.getScaledWidth?.() ?? 0)) / 2,
-          top:
-            (workspace?.top ?? 0) +
-            ((workspace?.height ?? 0) - (object.getScaledHeight?.() ?? 0)) / 2,
-          globalCompositeOperation: "source-over",
-        })
-        object.photoStudioLayerId = crypto.randomUUID()
-        object.photoStudioLayerType = "image"
-        object.photoStudioLayerName = asset.name.replace(/\.[^.]+$/, "")
-        object.photoStudioWorkspacePath = asset.path ?? ""
-        object.photoStudioSourceKind = asset.sourceKind ?? "workspace"
-        object.photoStudioSourceUrl = asset.sourceUrl ?? null
-        object.photoStudioAttribution = asset.attribution ?? null
-        object.photoStudioTintColor = null
-        object.photoStudioAdjustments = createDefaultPhotoStudioAdjustments()
-
-        canvas.add(object)
-        canvas.setActiveObject(object)
+        await insertStandaloneImageAsset(asset)
         canvas.requestRenderAll()
         syncDocumentFromCanvas(false)
       } catch (error) {
@@ -860,7 +1279,12 @@ export function usePhotoStudioEditor({
         setBusyLabel(null)
       }
     },
-    [history, projectId, syncDocumentFromCanvas]
+    [
+      fillFrameObjectWithAsset,
+      history,
+      insertStandaloneImageAsset,
+      syncDocumentFromCanvas,
+    ]
   )
 
   const addImageFromWorkspace = useCallback(
@@ -872,6 +1296,102 @@ export function usePhotoStudioEditor({
       })
     },
     [addImageAsset]
+  )
+
+  const dropImageAsset = useCallback(
+    async (
+      asset: PhotoStudioCanvasAssetRef,
+      clientX: number,
+      clientY: number
+    ) => {
+      const canvas = canvasRef.current
+      const currentDocument = activeDocumentRef.current
+      const domCanvas =
+        canvasElement ??
+        (canvas as unknown as { upperCanvasEl?: HTMLCanvasElement })
+          ?.upperCanvasEl ??
+        null
+      if (!canvas || !domCanvas) {
+        return
+      }
+
+      setBusyLabel(`Adding ${asset.name}`)
+      setLastAttemptedAssetPath(asset.path ?? asset.sourceUrl ?? asset.name)
+      setAssetLoadError(null)
+
+      try {
+        const point = getViewportPointFromClient({
+          canvasElement: domCanvas,
+          clientX,
+          clientY,
+        })
+        const targetFrame = findFrameAtViewportPoint(point)
+
+        if (currentDocument) {
+          history.push(currentDocument)
+        }
+
+        if (targetFrame) {
+          await fillFrameObjectWithAsset(targetFrame, asset)
+          clearFrameDropPreview({ restore: false })
+        } else {
+          clearFrameDropPreview()
+          await insertStandaloneImageAsset(asset)
+        }
+
+        canvas.requestRenderAll()
+        syncDocumentFromCanvas(false)
+      } catch (error) {
+        console.error(error)
+        setAssetLoadError(`Could not load "${asset.name}" into the canvas.`)
+      } finally {
+        setBusyLabel(null)
+      }
+    },
+    [
+      canvasElement,
+      clearFrameDropPreview,
+      findFrameAtViewportPoint,
+      fillFrameObjectWithAsset,
+      history,
+      insertStandaloneImageAsset,
+      syncDocumentFromCanvas,
+    ]
+  )
+
+  const hoverImageAsset = useCallback(
+    async (
+      asset: PhotoStudioCanvasAssetRef,
+      clientX: number,
+      clientY: number
+    ) => {
+      const canvas = canvasRef.current
+      const domCanvas =
+        canvasElement ??
+        (canvas as unknown as { upperCanvasEl?: HTMLCanvasElement })
+          ?.upperCanvasEl ??
+        null
+      if (!canvas || !domCanvas || isCropping || isEditingFrameImage) {
+        clearFrameDropPreview()
+        return
+      }
+
+      const point = getViewportPointFromClient({
+        canvasElement: domCanvas,
+        clientX,
+        clientY,
+      })
+      const frameObject = findFrameAtViewportPoint(point)
+      await previewFrameDrop(frameObject, asset)
+    },
+    [
+      canvasElement,
+      clearFrameDropPreview,
+      findFrameAtViewportPoint,
+      isCropping,
+      isEditingFrameImage,
+      previewFrameDrop,
+    ]
   )
 
   const createFromSource = useCallback(
@@ -1037,6 +1557,187 @@ export function usePhotoStudioEditor({
     [history, syncDocumentFromCanvas]
   )
 
+  const convertSelectionToFrame = useCallback(() => {
+    const canvas = canvasRef.current
+    const currentDocument = activeDocumentRef.current
+    if (!canvas || !currentDocument) {
+      return
+    }
+
+    const object = canvas.getActiveObject() as
+      | PhotoStudioRuntimeObject
+      | undefined
+    if (!object || object.type === "activeSelection") {
+      return
+    }
+
+    if (
+      object.photoStudioLayerType !== "shape" ||
+      !object.photoStudioShapeKind
+    ) {
+      return
+    }
+
+    if (object.photoStudioShapeKind === "line") {
+      return
+    }
+
+    if (
+      object.photoStudioShapeKind === "freehand" &&
+      !isClosedPhotoStudioPath(object)
+    ) {
+      return
+    }
+
+    history.push(currentDocument)
+    const fill =
+      typeof object.fill === "string" && object.fill.trim().length > 0
+        ? object.fill
+        : "#e7ded0"
+
+    object.photoStudioLayerType = "frame"
+    object.photoStudioLayerName = `${object.photoStudioLayerName ?? "Shape"} Frame`
+    object.photoStudioFrameFill = fill
+    object.photoStudioFrameImage = null
+    clearFrameImageFromObject(object)
+    object.setCoords()
+    canvas.requestRenderAll()
+    syncDocumentFromCanvas(false)
+  }, [history, syncDocumentFromCanvas])
+
+  const clearSelectedFrame = useCallback(() => {
+    const canvas = canvasRef.current
+    const currentDocument = activeDocumentRef.current
+    if (!canvas || !currentDocument) {
+      return
+    }
+
+    const object = canvas.getActiveObject() as
+      | PhotoStudioRuntimeObject
+      | undefined
+    if (!object || object.photoStudioLayerType !== "frame") {
+      return
+    }
+
+    history.push(currentDocument)
+    clearFrameImageFromObject(object)
+    object.setCoords()
+    canvas.requestRenderAll()
+    syncDocumentFromCanvas(false)
+  }, [history, syncDocumentFromCanvas])
+
+  const finishFrameImageEditSession = useCallback(() => {
+    const canvas = canvasRef.current
+    const object = getEditingFrameObject()
+    const lockSnapshot = frameEditLockSnapshotRef.current
+
+    if (object && lockSnapshot) {
+      object.set({
+        selectable: lockSnapshot.selectable,
+        evented: lockSnapshot.evented,
+        lockMovementX: lockSnapshot.lockMovementX,
+        lockMovementY: lockSnapshot.lockMovementY,
+      })
+      if (canvas) {
+        canvas.setActiveObject(object)
+      }
+    }
+
+    frameEditLockSnapshotRef.current = null
+    frameImagePointerRef.current = {
+      isDragging: false,
+      x: 0,
+      y: 0,
+    }
+    editingFrameIdRef.current = null
+    frameImageSnapshotRef.current = null
+    frameImageDraftRef.current = null
+    setIsEditingFrameImage(false)
+    if (canvas) {
+      canvas.selection = true
+      canvas.requestRenderAll()
+    }
+  }, [getEditingFrameObject])
+
+  const startFrameImageEdit = useCallback(() => {
+    const canvas = canvasRef.current
+    const object = canvas?.getActiveObject() as
+      | PhotoStudioRuntimeObject
+      | undefined
+    if (!canvas || !object || object.photoStudioLayerType !== "frame") {
+      return
+    }
+
+    if (!object.photoStudioFrameSource) {
+      return
+    }
+
+    frameEditLockSnapshotRef.current = {
+      selectable: object.selectable !== false,
+      evented: object.evented !== false,
+      lockMovementX: Boolean(object.lockMovementX),
+      lockMovementY: Boolean(object.lockMovementY),
+    }
+    frameImageSnapshotRef.current = object.photoStudioFrameImage
+      ? { ...object.photoStudioFrameImage }
+      : { zoom: 1, offsetX: 0, offsetY: 0 }
+    frameImageDraftRef.current = frameImageSnapshotRef.current
+      ? { ...frameImageSnapshotRef.current }
+      : null
+    editingFrameIdRef.current = object.photoStudioLayerId ?? null
+    frameImagePointerRef.current = {
+      isDragging: false,
+      x: 0,
+      y: 0,
+    }
+
+    canvas.selection = false
+    object.set({
+      selectable: false,
+      evented: false,
+      lockMovementX: true,
+      lockMovementY: true,
+    })
+    setIsEditingFrameImage(true)
+    canvas.requestRenderAll()
+  }, [])
+
+  const cancelFrameImageEdit = useCallback(() => {
+    const fabricModule = fabricRef.current
+    const object = getEditingFrameObject()
+    const snapshot = frameImageSnapshotRef.current
+
+    if (fabricModule && object && object.photoStudioFrameSource) {
+      updateFrameImageOnObject({
+        fabricModule,
+        object,
+        frameImage: snapshot ?? { zoom: 1, offsetX: 0, offsetY: 0 },
+      })
+      object.setCoords()
+    }
+
+    finishFrameImageEditSession()
+  }, [finishFrameImageEditSession, getEditingFrameObject])
+
+  const applyFrameImageEdit = useCallback(() => {
+    const currentDocument = activeDocumentRef.current
+    const object = getEditingFrameObject()
+    if (!currentDocument || !object) {
+      finishFrameImageEditSession()
+      return
+    }
+
+    history.push(currentDocument)
+    object.setCoords()
+    finishFrameImageEditSession()
+    syncDocumentFromCanvas(false)
+  }, [
+    finishFrameImageEditSession,
+    getEditingFrameObject,
+    history,
+    syncDocumentFromCanvas,
+  ])
+
   const deleteSelection = useCallback(() => {
     const canvas = canvasRef.current
     const currentDocument = activeDocumentRef.current
@@ -1065,8 +1766,9 @@ export function usePhotoStudioEditor({
 
   const duplicateSelection = useCallback(async () => {
     const canvas = canvasRef.current
+    const fabricModule = fabricRef.current
     const currentDocument = activeDocumentRef.current
-    if (!canvas) {
+    if (!canvas || !fabricModule) {
       return
     }
 
@@ -1086,7 +1788,53 @@ export function usePhotoStudioEditor({
         top: (object.top ?? 0) + 28,
       })
       clone.photoStudioLayerId = crypto.randomUUID()
+      clone.photoStudioLayerType = object.photoStudioLayerType
       clone.photoStudioLayerName = `${object.photoStudioLayerName ?? "Layer"} Copy`
+      clone.photoStudioWorkspacePath = object.photoStudioWorkspacePath
+      clone.photoStudioSourceKind = object.photoStudioSourceKind
+      clone.photoStudioSourceUrl = object.photoStudioSourceUrl ?? null
+      clone.photoStudioAttribution = object.photoStudioAttribution ?? null
+      clone.photoStudioTintColor = object.photoStudioTintColor ?? null
+      clone.photoStudioShapeKind = object.photoStudioShapeKind
+      clone.photoStudioAdjustments = object.photoStudioAdjustments
+        ? { ...object.photoStudioAdjustments }
+        : undefined
+      clone.photoStudioCrop = object.photoStudioCrop
+        ? { ...object.photoStudioCrop }
+        : null
+      clone.photoStudioMask = object.photoStudioMask
+        ? structuredClone(object.photoStudioMask)
+        : null
+      clone.photoStudioMaskId = object.photoStudioMaskId ?? null
+      clone.photoStudioFrameFill = object.photoStudioFrameFill ?? null
+      clone.photoStudioFrameImage = object.photoStudioFrameImage
+        ? { ...object.photoStudioFrameImage }
+        : null
+      clone.photoStudioFrameSource = object.photoStudioFrameSource ?? null
+
+      if (clone.photoStudioLayerType === "image") {
+        applyImageMaskToObject({
+          fabricModule,
+          object: clone,
+          mask: clone.photoStudioMask,
+        })
+      }
+
+      if (
+        clone.photoStudioLayerType === "frame" &&
+        clone.photoStudioFrameSource
+      ) {
+        updateFrameImageOnObject({
+          fabricModule,
+          object: clone,
+          frameImage: clone.photoStudioFrameImage ?? {
+            zoom: 1,
+            offsetX: 0,
+            offsetY: 0,
+          },
+        })
+      }
+
       canvas.add(clone)
     }
 
@@ -1424,7 +2172,14 @@ export function usePhotoStudioEditor({
               replacement.photoStudioTintColor = fill
               replacement.photoStudioAdjustments = object.photoStudioAdjustments
               replacement.photoStudioCrop = object.photoStudioCrop
+              replacement.photoStudioMask = object.photoStudioMask ?? null
               replacement.photoStudioMaskId = object.photoStudioMaskId ?? null
+
+              applyImageMaskToObject({
+                fabricModule,
+                object: replacement,
+                mask: replacement.photoStudioMask,
+              })
 
               canvas.remove(object)
               canvas.add(replacement)
@@ -1687,13 +2442,51 @@ export function usePhotoStudioEditor({
     syncDocumentFromCanvas(false)
   }, [history, syncDocumentFromCanvas])
 
+  const changeImageMask = useCallback(
+    (mask: PhotoStudioImageMask | null) => {
+      const canvas = canvasRef.current
+      const fabricModule = fabricRef.current
+      const currentDocument = activeDocumentRef.current
+      if (!canvas || !fabricModule || !currentDocument) {
+        return
+      }
+
+      const objects = canvas.getActiveObjects().filter((object) => {
+        return (
+          (object as PhotoStudioRuntimeObject).photoStudioLayerType === "image"
+        )
+      }) as PhotoStudioRuntimeObject[]
+
+      if (!objects.length) {
+        return
+      }
+
+      history.push(currentDocument)
+      objects.forEach((object) => {
+        const nextMask = mask ? structuredClone(mask) : null
+        object.photoStudioMask = nextMask
+        object.photoStudioMaskId = null
+        applyImageMaskToObject({
+          fabricModule,
+          object,
+          mask: nextMask,
+        })
+        object.setCoords()
+      })
+      canvas.requestRenderAll()
+      syncDocumentFromCanvas(false)
+    },
+    [history, syncDocumentFromCanvas]
+  )
+
   const changeImageCrop = useCallback(
     (
       patch: Partial<{ x: number; y: number; width: number; height: number }>
     ) => {
       const canvas = canvasRef.current
+      const fabricModule = fabricRef.current
       const currentDocument = activeDocumentRef.current
-      if (!canvas || !currentDocument) {
+      if (!canvas || !fabricModule || !currentDocument) {
         return
       }
 
@@ -1751,6 +2544,11 @@ export function usePhotoStudioEditor({
           width: nextWidth,
           height: nextHeight,
         }
+        applyImageMaskToObject({
+          fabricModule,
+          object,
+          mask: object.photoStudioMask,
+        })
         object.setCoords()
       })
       canvas.requestRenderAll()
@@ -1886,8 +2684,9 @@ export function usePhotoStudioEditor({
 
   const resetImageCrop = useCallback(() => {
     const canvas = canvasRef.current
+    const fabricModule = fabricRef.current
     const currentDocument = activeDocumentRef.current
-    if (!canvas || !currentDocument) {
+    if (!canvas || !fabricModule || !currentDocument) {
       return
     }
 
@@ -1911,6 +2710,11 @@ export function usePhotoStudioEditor({
         height: source.height,
       })
       object.photoStudioCrop = null
+      applyImageMaskToObject({
+        fabricModule,
+        object,
+        mask: object.photoStudioMask,
+      })
       object.setCoords()
     })
     canvas.requestRenderAll()
@@ -2273,6 +3077,7 @@ export function usePhotoStudioEditor({
 
   const selectPage = useCallback(
     async (pageId: string) => {
+      if (hydratingRef.current) return
       const currentDocument = activeDocumentRef.current
       if (!currentDocument || currentDocument.activePageId === pageId) {
         return
@@ -2331,6 +3136,7 @@ export function usePhotoStudioEditor({
   )
 
   const addPage = useCallback(async () => {
+    if (hydratingRef.current) return
     const currentDocument = activeDocumentRef.current
     const currentPage = currentDocument ? getActivePage(currentDocument) : null
     if (!currentDocument || !currentPage) {
@@ -2342,7 +3148,15 @@ export function usePhotoStudioEditor({
     const newPage = createBlankPhotoStudioPage({
       name: getNextPhotoStudioPageName(syncedDocument.pages),
       canvas: {
-        ...freshCurrentPage.canvas,
+        width: freshCurrentPage.canvas.width,
+        height: freshCurrentPage.canvas.height,
+        displayUnit: freshCurrentPage.canvas.displayUnit,
+        displayWidth: freshCurrentPage.canvas.displayWidth,
+        displayHeight: freshCurrentPage.canvas.displayHeight,
+        dpi: freshCurrentPage.canvas.dpi,
+        presetId: freshCurrentPage.canvas.presetId,
+        pixelRatioBase: freshCurrentPage.canvas.pixelRatioBase,
+        background: "#ffffff", // Lienzo en blanco
       },
       smartGuides: {
         ...freshCurrentPage.smartGuides,
@@ -2367,6 +3181,7 @@ export function usePhotoStudioEditor({
   }, [buildDocumentFromCanvas, history, hydrateCanvasFromDocument])
 
   const duplicateCurrentPage = useCallback(async () => {
+    if (hydratingRef.current) return
     const currentDocument = activeDocumentRef.current
     const currentPage = currentDocument ? getActivePage(currentDocument) : null
     if (!currentDocument || !currentPage) {
@@ -2406,6 +3221,7 @@ export function usePhotoStudioEditor({
   }, [buildDocumentFromCanvas, history, hydrateCanvasFromDocument])
 
   const deleteCurrentPage = useCallback(async () => {
+    if (hydratingRef.current) return
     const currentDocument = activeDocumentRef.current
     const currentPage = currentDocument ? getActivePage(currentDocument) : null
     if (!currentDocument || !currentPage || currentDocument.pages.length <= 1) {
@@ -2453,7 +3269,8 @@ export function usePhotoStudioEditor({
   }, [buildDocumentFromCanvas, history, hydrateCanvasFromDocument])
 
   const reorderPages = useCallback(
-    (orderedPageIds: string[]) => {
+    (pageIds: string[]) => {
+      if (hydratingRef.current) return
       const currentDocument = activeDocumentRef.current
       if (!currentDocument) {
         return
@@ -2463,7 +3280,7 @@ export function usePhotoStudioEditor({
       const pageMap = new Map(
         syncedDocument.pages.map((page) => [page.id, page])
       )
-      const nextPages = orderedPageIds
+      const nextPages = pageIds
         .map((pageId) => pageMap.get(pageId) ?? null)
         .filter(Boolean) as PhotoStudioPage[]
 
@@ -2508,7 +3325,10 @@ export function usePhotoStudioEditor({
       currentDocument &&
       currentDocument.pages.some((page) =>
         Object.values(page.layers.entities).some((layer) => {
-          return layer.type === "image" && layer.workspacePath === attemptedPath
+          return (
+            (layer.type === "image" || layer.type === "frame") &&
+            layer.workspacePath === attemptedPath
+          )
         })
       )
     )
@@ -2619,12 +3439,172 @@ export function usePhotoStudioEditor({
   }, [activeLayer, selectedLayers.length])
 
   useEffect(() => {
+    if (!isEditingFrameImage || activeLayer?.type === "frame" || isCropping) {
+      return
+    }
+
+    cancelFrameImageEdit()
+  }, [activeLayer, cancelFrameImageEdit, isCropping, isEditingFrameImage])
+
+  useEffect(() => {
     syncSelectionFromCanvas()
   }, [syncSelectionFromCanvas, zoom])
 
   useEffect(() => {
     setIsAdjustmentsPanelOpen(false)
   }, [activeDocument?.id, activePage?.id])
+
+  useEffect(() => {
+    if (!isEditingFrameImage) {
+      return
+    }
+
+    const canvas = canvasRef.current
+    const fabricModule = fabricRef.current
+    const domCanvas =
+      canvasElement ??
+      (canvas as unknown as { upperCanvasEl?: HTMLCanvasElement })
+        ?.upperCanvasEl ??
+      null
+    if (!canvas || !fabricModule || !domCanvas) {
+      return
+    }
+
+    const updateDraft = (patch: Partial<PhotoStudioFrameImage>) => {
+      const object = getEditingFrameObject()
+      if (!object) {
+        return
+      }
+
+      updateFrameImageOnObject({
+        fabricModule,
+        object,
+        frameImage: patch,
+      })
+      frameImageDraftRef.current = object.photoStudioFrameImage
+        ? { ...object.photoStudioFrameImage }
+        : null
+      object.setCoords()
+      canvas.requestRenderAll()
+    }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (event.button !== 0) {
+        return
+      }
+
+      const object = getEditingFrameObject()
+      if (!object) {
+        return
+      }
+
+      const bounds = (object as BoundsRuntimeObject).getBoundingRect?.()
+      const point = getViewportPointFromClient({
+        canvasElement: domCanvas,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      })
+      if (!bounds || !isPointInsideBounds(point, bounds)) {
+        return
+      }
+
+      const scenePoint = getCanvasPointFromClient({
+        canvas,
+        canvasElement: domCanvas,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      })
+
+      frameImagePointerRef.current = {
+        isDragging: true,
+        x: scenePoint.x,
+        y: scenePoint.y,
+      }
+      domCanvas.style.cursor = "grabbing"
+      event.preventDefault()
+    }
+
+    const handlePointerMove = (event: MouseEvent) => {
+      const pointerState = frameImagePointerRef.current
+      if (!pointerState.isDragging) {
+        return
+      }
+
+      const scenePoint = getCanvasPointFromClient({
+        canvas,
+        canvasElement: domCanvas,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      })
+      const deltaX = scenePoint.x - pointerState.x
+      const deltaY = scenePoint.y - pointerState.y
+      pointerState.x = scenePoint.x
+      pointerState.y = scenePoint.y
+
+      const currentDraft = frameImageDraftRef.current ?? {
+        zoom: 1,
+        offsetX: 0,
+        offsetY: 0,
+      }
+      updateDraft({
+        offsetX: currentDraft.offsetX + deltaX,
+        offsetY: currentDraft.offsetY + deltaY,
+      })
+      event.preventDefault()
+    }
+
+    const handlePointerUp = () => {
+      frameImagePointerRef.current.isDragging = false
+      domCanvas.style.cursor = "grab"
+    }
+
+    const handleWheel = (event: WheelEvent) => {
+      const object = getEditingFrameObject()
+      if (!object) {
+        return
+      }
+
+      const bounds = (object as BoundsRuntimeObject).getBoundingRect?.()
+      const point = getViewportPointFromClient({
+        canvasElement: domCanvas,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      })
+      if (!bounds || !isPointInsideBounds(point, bounds)) {
+        return
+      }
+
+      const currentDraft = frameImageDraftRef.current ?? {
+        zoom: 1,
+        offsetX: 0,
+        offsetY: 0,
+      }
+      const nextZoom = clamp(
+        currentDraft.zoom + (event.deltaY < 0 ? 0.12 : -0.12),
+        1,
+        6
+      )
+
+      updateDraft({
+        zoom: nextZoom,
+      })
+      event.preventDefault()
+    }
+
+    domCanvas.style.cursor = "grab"
+    domCanvas.addEventListener("mousedown", handlePointerDown)
+    window.addEventListener("mousemove", handlePointerMove)
+    window.addEventListener("mouseup", handlePointerUp)
+    domCanvas.addEventListener("wheel", handleWheel, { passive: false })
+
+    return () => {
+      domCanvas.style.cursor = ""
+      domCanvas.removeEventListener("mousedown", handlePointerDown)
+      window.removeEventListener("mousemove", handlePointerMove)
+      window.removeEventListener("mouseup", handlePointerUp)
+      domCanvas.removeEventListener("wheel", handleWheel)
+    }
+  }, [canvasElement, getEditingFrameObject, isEditingFrameImage])
 
   useEffect(() => {
     if (activeTool !== "draw" && drawState.drawTool !== "selection") {
@@ -2722,6 +3702,94 @@ export function usePhotoStudioEditor({
       }
     },
   })
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) {
+      return
+    }
+
+    const handleObjectModified = (event: { target?: unknown }) => {
+      if (hydratingRef.current || isCropping || isEditingFrameImage) {
+        return
+      }
+
+      const imageObject = event.target as PhotoStudioRuntimeObject | undefined
+      if (!imageObject || imageObject.photoStudioLayerType !== "image") {
+        return
+      }
+
+      const asset = getAssetRefFromRuntimeObject(imageObject)
+      if (!asset) {
+        return
+      }
+
+      const frameObject = findBestFrameForImageObject(imageObject)
+
+      if (!frameObject) {
+        return
+      }
+
+      const currentDocument = activeDocumentRef.current
+      if (currentDocument) {
+        history.push(currentDocument)
+      }
+
+      void fillFrameObjectWithAsset(frameObject, asset)
+        .then(() => {
+          clearFrameDropPreview({ restore: false })
+          canvas.remove(imageObject)
+          canvas.setActiveObject(frameObject)
+          frameObject.setCoords()
+          canvas.requestRenderAll()
+          syncDocumentFromCanvas(false)
+        })
+        .catch((error) => {
+          console.error(error)
+          setAssetLoadError(`Could not place "${asset.name}" inside the frame.`)
+        })
+    }
+
+    const handleObjectMoving = (event: { target?: unknown }) => {
+      if (hydratingRef.current || isCropping || isEditingFrameImage) {
+        return
+      }
+
+      const imageObject = event.target as PhotoStudioRuntimeObject | undefined
+      if (!imageObject || imageObject.photoStudioLayerType !== "image") {
+        clearFrameDropPreview()
+        return
+      }
+
+      const asset = getAssetRefFromRuntimeObject(imageObject)
+      const targetFrame = findBestFrameForImageObject(imageObject)
+      void previewFrameDrop(targetFrame, asset)
+    }
+
+    const handleMouseUp = () => {
+      if (!isEditingFrameImage) {
+        clearFrameDropPreview()
+      }
+    }
+
+    canvas.on("object:modified", handleObjectModified)
+    canvas.on("object:moving", handleObjectMoving)
+    canvas.on("mouse:up", handleMouseUp)
+    return () => {
+      canvas.off("object:modified", handleObjectModified)
+      canvas.off("object:moving", handleObjectMoving)
+      canvas.off("mouse:up", handleMouseUp)
+    }
+  }, [
+    clearFrameDropPreview,
+    findBestFrameForImageObject,
+    fillFrameObjectWithAsset,
+    history,
+    isCropping,
+    isEditingFrameImage,
+    previewFrameDrop,
+    syncDocumentFromCanvas,
+  ])
 
   usePhotoStudioSmartGuides({
     canvas: canvasInstance,
@@ -2849,9 +3917,13 @@ export function usePhotoStudioEditor({
     isContextToolbarVisible: selectionUi.isContextToolbarVisible,
     isAdjustmentsPanelOpen,
     isCropping,
+    isEditingFrameImage,
     startCrop,
     cancelCrop,
     applyCrop,
+    startFrameImageEdit,
+    cancelFrameImageEdit,
+    applyFrameImageEdit,
     contextToolbarAnchor,
     canvasNodeRef: setCanvasNode,
     containerNodeRef: setContainerNode,
@@ -2870,6 +3942,8 @@ export function usePhotoStudioEditor({
     closeAdjustmentsPanel,
     retrySurface,
     retryLastAssetLoad,
+    hoverImageAsset,
+    clearFrameDropPreview,
     closeDocument,
     createBlankDocument,
     createFromSource,
@@ -2880,9 +3954,12 @@ export function usePhotoStudioEditor({
     deleteCurrentPage,
     reorderPages,
     addImageAsset,
+    dropImageAsset,
     addImageFromWorkspace,
     addText,
     addShape,
+    convertSelectionToFrame,
+    clearSelectedFrame,
     deleteSelection,
     duplicateSelection,
     groupSelection,
@@ -2905,6 +3982,7 @@ export function usePhotoStudioEditor({
     changeTextStyle,
     changeImageAdjustments,
     changeImageFilter,
+    changeImageMask,
     changeImageCrop,
     resetImageCrop,
     applyPresetToSelection,

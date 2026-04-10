@@ -51,7 +51,12 @@ export type PhotoStudioUiState = {
   isContextToolbarVisible: boolean
 }
 
-export type PhotoStudioLayerType = "image" | "text" | "shape" | "group"
+export type PhotoStudioLayerType =
+  | "image"
+  | "text"
+  | "shape"
+  | "frame"
+  | "group"
 
 export type PhotoStudioShapeKind =
   | "rect"
@@ -66,6 +71,13 @@ export type PhotoStudioShapeKind =
   | "star"
 
 export type PhotoStudioMaskShape = "rect" | "circle" | "ellipse" | "polygon"
+
+export type PhotoStudioImageMaskShape =
+  | PhotoStudioMaskShape
+  | "rounded-rect"
+  | "triangle"
+  | "diamond"
+  | "star"
 
 export type PhotoStudioTransform = {
   x: number
@@ -97,6 +109,18 @@ export type PhotoStudioMask = {
   name: string
   shape: PhotoStudioMaskShape
   points?: Array<{ x: number; y: number }>
+}
+
+export type PhotoStudioImageMask = {
+  shape: PhotoStudioImageMaskShape
+  cornerRadius?: number
+  points?: Array<{ x: number; y: number }>
+}
+
+export type PhotoStudioFrameImage = {
+  zoom: number
+  offsetX: number
+  offsetY: number
 }
 
 export type PhotoStudioLayerBase = {
@@ -133,6 +157,7 @@ export type PhotoStudioImageLayer = PhotoStudioLayerBase & {
     width: number
     height: number
   } | null
+  mask?: PhotoStudioImageMask | null
   maskId?: string | null
   adjustments: PhotoStudioAdjustmentStack
 }
@@ -159,6 +184,20 @@ export type PhotoStudioShapeLayer = PhotoStudioLayerBase & {
   path?: string
 }
 
+export type PhotoStudioFrameLayer = PhotoStudioLayerBase & {
+  type: "frame"
+  shape: Exclude<PhotoStudioShapeKind, "line">
+  fill: string
+  fillOpacity?: number
+  cornerRadius?: number
+  path?: string
+  workspacePath?: string | null
+  sourceKind?: "workspace" | "unsplash"
+  sourceUrl?: string | null
+  attribution?: PhotoStudioImageAttribution | null
+  frameImage?: PhotoStudioFrameImage | null
+}
+
 export type PhotoStudioGroupLayer = PhotoStudioLayerBase & {
   type: "group"
   childIds: string[]
@@ -168,6 +207,7 @@ export type PhotoStudioLayer =
   | PhotoStudioImageLayer
   | PhotoStudioTextLayer
   | PhotoStudioShapeLayer
+  | PhotoStudioFrameLayer
   | PhotoStudioGroupLayer
 
 export type PhotoStudioPreset = {
@@ -244,7 +284,7 @@ export type PhotoStudioPage = {
 
 export type PhotoStudioDocument = {
   id: string
-  version: 1 | 2 | 3 | 4
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7
   name: string
   sourcePaths: string[]
   pages: PhotoStudioPage[]

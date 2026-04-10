@@ -6,6 +6,7 @@ import { PhotoStudioFooter } from "@/components/photo-studio/photo-studio-footer
 import type {
   PhotoStudioAdjustmentStack,
   PhotoStudioBlendMode,
+  PhotoStudioCanvasAssetRef,
   PhotoStudioLayer,
   PhotoStudioPage,
   PhotoStudioPreset,
@@ -25,6 +26,17 @@ type PhotoStudioSurfaceProps = {
   lastAttemptedAssetPath: string | null
   onRetrySurface: () => void
   onRetryAsset: () => void
+  onHoverImageAsset: (
+    asset: PhotoStudioCanvasAssetRef,
+    clientX: number,
+    clientY: number
+  ) => void
+  onClearImageAssetHover: () => void
+  onDropImageAsset: (
+    asset: PhotoStudioCanvasAssetRef,
+    clientX: number,
+    clientY: number
+  ) => void
   isContextToolbarVisible: boolean
   contextToolbarAnchor: { left: number; top: number } | null
   activeLayer: PhotoStudioLayer | null
@@ -61,6 +73,12 @@ type PhotoStudioSurfaceProps = {
   onStartCrop: () => void
   onCancelCrop: () => void
   onApplyCrop: () => void
+  onConvertToFrame: () => void
+  onClearFrame: () => void
+  isEditingFrameImage: boolean
+  onStartFrameImageEdit: () => void
+  onCancelFrameImageEdit: () => void
+  onApplyFrameImageEdit: () => void
   pages: PhotoStudioPage[]
   activePageId: string
   pageThumbnails: Record<string, string>
@@ -89,6 +107,9 @@ export function PhotoStudioSurface({
   lastAttemptedAssetPath,
   onRetrySurface,
   onRetryAsset,
+  onHoverImageAsset,
+  onClearImageAssetHover,
+  onDropImageAsset,
   isContextToolbarVisible,
   contextToolbarAnchor,
   activeLayer,
@@ -115,6 +136,12 @@ export function PhotoStudioSurface({
   onStartCrop,
   onCancelCrop,
   onApplyCrop,
+  onConvertToFrame,
+  onClearFrame,
+  isEditingFrameImage,
+  onStartFrameImageEdit,
+  onCancelFrameImageEdit,
+  onApplyFrameImageEdit,
   pages,
   activePageId,
   pageThumbnails,
@@ -156,6 +183,12 @@ export function PhotoStudioSurface({
         onStartCrop={onStartCrop}
         onCancelCrop={onCancelCrop}
         onApplyCrop={onApplyCrop}
+        onConvertToFrame={onConvertToFrame}
+        onClearFrame={onClearFrame}
+        isEditingFrameImage={isEditingFrameImage}
+        onStartFrameImageEdit={onStartFrameImageEdit}
+        onCancelFrameImageEdit={onCancelFrameImageEdit}
+        onApplyFrameImageEdit={onApplyFrameImageEdit}
       />
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <PhotoStudioCanvasViewport
@@ -170,6 +203,9 @@ export function PhotoStudioSurface({
           lastAttemptedAssetPath={lastAttemptedAssetPath}
           onRetry={onRetrySurface}
           onRetryAsset={onRetryAsset}
+          onHoverImageAsset={onHoverImageAsset}
+          onClearImageAssetHover={onClearImageAssetHover}
+          onDropImageAsset={onDropImageAsset}
         />
       </div>
       <PhotoStudioFooter

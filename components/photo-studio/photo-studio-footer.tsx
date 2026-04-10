@@ -225,7 +225,7 @@ export function PhotoStudioFooter({
           Add Page
         </Button>
 
-        <div className="min-w-0 flex-1 overflow-hidden">
+        <div className="mb-[-8px] min-w-0 flex-1 overflow-x-auto overflow-y-hidden pb-2">
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
@@ -235,7 +235,7 @@ export function PhotoStudioFooter({
               items={pages.map((page) => page.id)}
               strategy={horizontalListSortingStrategy}
             >
-              <div className="flex items-center gap-3 overflow-hidden">
+              <div className="flex w-max items-center gap-3 px-1">
                 {pages.map((page) => (
                   <SortablePageCard
                     key={page.id}

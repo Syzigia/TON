@@ -3,14 +3,19 @@ import type { Canvas as FabricCanvas, FabricObject } from "fabric"
 import { buildProjectImageUrl } from "@/lib/project-image-url"
 import {
   createDefaultPhotoStudioAdjustments,
+  normalizePhotoStudioFrameImage,
+  normalizePhotoStudioImageMask,
 } from "@/lib/photo-studio-shared"
 import type {
   PhotoStudioBlendMode,
+  PhotoStudioFrameLayer,
+  PhotoStudioFrameImage,
   PhotoStudioImageAttribution,
   PhotoStudioImageLayer,
   PhotoStudioLayer,
   PhotoStudioPage,
   PhotoStudioShapeKind,
+  PhotoStudioShapeLayer,
 } from "@/types/photo-studio"
 
 export type PhotoStudioFabricModule = typeof import("fabric")
@@ -27,7 +32,11 @@ export type PhotoStudioRuntimeObject = FabricObject & {
   photoStudioShapeKind?: PhotoStudioShapeKind
   photoStudioAdjustments?: PhotoStudioImageLayer["adjustments"]
   photoStudioCrop?: PhotoStudioImageLayer["crop"]
+  photoStudioMask?: PhotoStudioImageLayer["mask"]
   photoStudioMaskId?: string | null
+  photoStudioFrameFill?: string | null
+  photoStudioFrameImage?: PhotoStudioFrameImage | null
+  photoStudioFrameSource?: CanvasImageSource | null
 }
 
 export const PHOTO_STUDIO_WORKSPACE_NAME = "__photo_studio_workspace__"
@@ -80,6 +89,20 @@ type CropRuntimeObject = PhotoStudioRuntimeObject & {
   cropY?: number
 }
 
+type PatternLikeFabricModule = PhotoStudioFabricModule & {
+  Pattern: new (options: {
+    source: CanvasImageSource
+    offsetX?: number
+    offsetY?: number
+    patternTransform?: [number, number, number, number, number, number]
+  }) => unknown
+}
+
+type FillAwareRuntimeObject = PhotoStudioRuntimeObject & {
+  fill?: unknown
+  strokeDashArray?: number[] | null
+}
+
 type PathRuntimeObject = PhotoStudioRuntimeObject & {
   path?: (string | number)[][]
 }
@@ -102,6 +125,374 @@ function buildWorkspaceClipRect(
     width: workspace.width,
     height: workspace.height,
     absolutePositioned: true,
+  })
+}
+
+function getImageMaskBaseDimensions(object: PhotoStudioRuntimeObject) {
+  return {
+    width: Math.max(1, Number(object.width) || 1),
+    height: Math.max(1, Number(object.height) || 1),
+  }
+}
+
+function buildClipPathPolygonPoints(
+  points: NonNullable<PhotoStudioImageLayer["mask"]>["points"],
+  width: number,
+  height: number
+) {
+  if (!points?.length) {
+    return null
+  }
+
+  const xs = points.map((point) => point.x)
+  const ys = points.map((point) => point.y)
+  const minX = Math.min(...xs)
+  const maxX = Math.max(...xs)
+  const minY = Math.min(...ys)
+  const maxY = Math.max(...ys)
+  const sourceWidth = Math.max(1, maxX - minX)
+  const sourceHeight = Math.max(1, maxY - minY)
+
+  return points.map((point) => ({
+    x: ((point.x - minX) / sourceWidth) * width,
+    y: ((point.y - minY) / sourceHeight) * height,
+  }))
+}
+
+function buildStarClipPathPoints(width: number, height: number) {
+  const centerX = width / 2
+  const centerY = height / 2
+  const outerRadius = Math.min(width, height) / 2
+  const innerRadius = outerRadius * 0.45
+  const points: Array<{ x: number; y: number }> = []
+
+  for (let index = 0; index < 10; index += 1) {
+    const radius = index % 2 === 0 ? outerRadius : innerRadius
+    const angle = (-90 + index * 36) * (Math.PI / 180)
+    points.push({
+      x: centerX + Math.cos(angle) * radius,
+      y: centerY + Math.sin(angle) * radius,
+    })
+  }
+
+  return points
+}
+
+function createImageMaskClipPath(params: {
+  fabricModule: PhotoStudioFabricModule
+  object: PhotoStudioRuntimeObject
+  mask: NonNullable<PhotoStudioImageLayer["mask"]>
+}) {
+  const { fabricModule, object, mask } = params
+  const { width, height } = getImageMaskBaseDimensions(object)
+  const common = {
+    absolutePositioned: false,
+    evented: false,
+    selectable: false,
+    objectCaching: false,
+    excludeFromExport: true,
+  }
+
+  if (mask.shape === "rect") {
+    return new fabricModule.Rect({
+      left: -width / 2,
+      top: -height / 2,
+      width,
+      height,
+      ...common,
+    })
+  }
+
+  if (mask.shape === "rounded-rect") {
+    const defaultRadius = Math.max(
+      12,
+      Math.min(
+        Math.round(Math.min(width, height) * 0.12),
+        Math.min(width, height) / 2
+      )
+    )
+    const cornerRadius = Math.min(
+      Math.max(0, mask.cornerRadius ?? defaultRadius),
+      Math.min(width, height) / 2
+    )
+    return new fabricModule.Rect({
+      left: -width / 2,
+      top: -height / 2,
+      width,
+      height,
+      rx: cornerRadius,
+      ry: cornerRadius,
+      ...common,
+    })
+  }
+
+  if (mask.shape === "circle") {
+    const radius = Math.min(width, height) / 2
+    return new fabricModule.Circle({
+      left: -radius,
+      top: -radius,
+      radius,
+      ...common,
+    })
+  }
+
+  if (mask.shape === "ellipse") {
+    const rx = width / 2
+    const ry = height / 2
+    return new fabricModule.Ellipse({
+      left: -rx,
+      top: -ry,
+      rx,
+      ry,
+      ...common,
+    })
+  }
+
+  if (mask.shape === "triangle") {
+    return new fabricModule.Triangle({
+      left: -width / 2,
+      top: -height / 2,
+      width,
+      height,
+      ...common,
+    })
+  }
+
+  if (mask.shape === "diamond") {
+    return new fabricModule.Polygon(
+      [
+        { x: width / 2, y: 0 },
+        { x: width, y: height / 2 },
+        { x: width / 2, y: height },
+        { x: 0, y: height / 2 },
+      ],
+      {
+        left: -width / 2,
+        top: -height / 2,
+        ...common,
+      }
+    )
+  }
+
+  if (mask.shape === "star") {
+    return new fabricModule.Polygon(buildStarClipPathPoints(width, height), {
+      left: -width / 2,
+      top: -height / 2,
+      ...common,
+    })
+  }
+
+  if (mask.shape === "polygon") {
+    const points = buildClipPathPolygonPoints(mask.points, width, height)
+    if (!points || points.length < 3) {
+      return null
+    }
+
+    return new fabricModule.Polygon(points, {
+      left: -width / 2,
+      top: -height / 2,
+      ...common,
+    })
+  }
+
+  return null
+}
+
+export function applyImageMaskToObject(params: {
+  fabricModule: PhotoStudioFabricModule
+  object: PhotoStudioRuntimeObject
+  mask: PhotoStudioImageLayer["mask"] | null | undefined
+}) {
+  const normalizedMask = normalizePhotoStudioImageMask(params.mask)
+  params.object.photoStudioMask = normalizedMask
+
+  if (!normalizedMask) {
+    params.object.set({ clipPath: undefined })
+    return
+  }
+
+  const clipPath = createImageMaskClipPath({
+    fabricModule: params.fabricModule,
+    object: params.object,
+    mask: normalizedMask,
+  })
+
+  params.object.set({
+    clipPath: clipPath ?? undefined,
+  })
+}
+
+function getFrameSourceDimensions(source: CanvasImageSource) {
+  if (source instanceof HTMLImageElement) {
+    return {
+      width: Math.max(1, source.naturalWidth || source.width || 1),
+      height: Math.max(1, source.naturalHeight || source.height || 1),
+    }
+  }
+
+  if (source instanceof HTMLCanvasElement) {
+    return {
+      width: Math.max(1, source.width || 1),
+      height: Math.max(1, source.height || 1),
+    }
+  }
+
+  return {
+    width: Math.max(1, (source as { width?: number }).width || 1),
+    height: Math.max(1, (source as { height?: number }).height || 1),
+  }
+}
+
+function resolveFrameImageLayout(params: {
+  object: PhotoStudioRuntimeObject
+  source: CanvasImageSource
+  frameImage?: PhotoStudioFrameImage | null
+}) {
+  const objectWidth = Math.max(1, Number(params.object.width) || 1)
+  const objectHeight = Math.max(1, Number(params.object.height) || 1)
+  const { width: sourceWidth, height: sourceHeight } = getFrameSourceDimensions(
+    params.source
+  )
+  const coverScale = Math.max(
+    objectWidth / sourceWidth,
+    objectHeight / sourceHeight
+  )
+  const normalizedFrameImage = normalizePhotoStudioFrameImage(params.frameImage)
+  const zoom = Math.max(1, normalizedFrameImage?.zoom ?? 1)
+  const scale = coverScale * zoom
+  const renderedWidth = sourceWidth * scale
+  const renderedHeight = sourceHeight * scale
+  const defaultOffsetX = (objectWidth - renderedWidth) / 2
+  const defaultOffsetY = (objectHeight - renderedHeight) / 2
+  const minOffsetX = objectWidth - renderedWidth
+  const minOffsetY = objectHeight - renderedHeight
+  const offsetX = clamp(
+    normalizedFrameImage?.offsetX ?? defaultOffsetX,
+    minOffsetX,
+    0
+  )
+  const offsetY = clamp(
+    normalizedFrameImage?.offsetY ?? defaultOffsetY,
+    minOffsetY,
+    0
+  )
+
+  return {
+    scale,
+    zoom,
+    offsetX,
+    offsetY,
+  }
+}
+
+export function applyFramePatternSourceToObject(params: {
+  fabricModule: PhotoStudioFabricModule
+  object: PhotoStudioRuntimeObject
+  source: CanvasImageSource
+  frameImage?: PhotoStudioFrameImage | null
+}) {
+  const layout = resolveFrameImageLayout({
+    object: params.object,
+    source: params.source,
+    frameImage: params.frameImage,
+  })
+  const patternModule = params.fabricModule as PatternLikeFabricModule
+  const pattern = new patternModule.Pattern({
+    source: params.source,
+    offsetX: layout.offsetX,
+    offsetY: layout.offsetY,
+    patternTransform: [layout.scale, 0, 0, layout.scale, 0, 0],
+  })
+  const fillObject = params.object as FillAwareRuntimeObject
+
+  params.object.photoStudioFrameImage = {
+    zoom: layout.zoom,
+    offsetX: layout.offsetX,
+    offsetY: layout.offsetY,
+  }
+  params.object.photoStudioFrameSource = params.source
+  params.object.set({
+    fill: pattern,
+    strokeDashArray: null,
+  })
+  fillObject.fill = pattern
+  fillObject.strokeDashArray = null
+}
+
+export function clearFrameImageFromObject(object: PhotoStudioRuntimeObject) {
+  const fillObject = object as FillAwareRuntimeObject
+  const fallbackFill = object.photoStudioFrameFill ?? "#e7ded0"
+  object.photoStudioWorkspacePath = ""
+  object.photoStudioSourceKind = "workspace"
+  object.photoStudioSourceUrl = null
+  object.photoStudioAttribution = null
+  object.photoStudioFrameImage = null
+  object.photoStudioFrameSource = null
+
+  object.set({
+    fill: fallbackFill,
+    strokeDashArray: [10, 8],
+  })
+  fillObject.fill = fallbackFill
+  fillObject.strokeDashArray = [10, 8]
+}
+
+export async function applyFrameImageToObject(params: {
+  fabricModule: PhotoStudioFabricModule
+  object: PhotoStudioRuntimeObject
+  projectId: string
+  workspacePath: string
+  sourceUrl?: string | null
+  version?: string | null
+  frameImage?: PhotoStudioFrameImage | null
+}) {
+  const imageObject = await loadPhotoStudioImageObject({
+    fabricModule: params.fabricModule,
+    projectId: params.projectId,
+    workspacePath: params.workspacePath,
+    sourceUrl: params.sourceUrl ?? null,
+    version: params.version,
+  })
+  const source = (
+    imageObject as {
+      getElement?: () => CanvasImageSource | undefined
+    }
+  ).getElement?.()
+
+  if (!source) {
+    clearFrameImageFromObject(params.object)
+    return
+  }
+
+  applyFramePatternSourceToObject({
+    fabricModule: params.fabricModule,
+    object: params.object,
+    source,
+    frameImage: params.frameImage ?? null,
+  })
+}
+
+export function updateFrameImageOnObject(params: {
+  fabricModule: PhotoStudioFabricModule
+  object: PhotoStudioRuntimeObject
+  frameImage: Partial<PhotoStudioFrameImage>
+}) {
+  if (!params.object.photoStudioFrameSource) {
+    return
+  }
+
+  applyFramePatternSourceToObject({
+    fabricModule: params.fabricModule,
+    object: params.object,
+    source: params.object.photoStudioFrameSource,
+    frameImage: {
+      ...(params.object.photoStudioFrameImage ?? {
+        zoom: 1,
+        offsetX: 0,
+        offsetY: 0,
+      }),
+      ...params.frameImage,
+    },
   })
 }
 
@@ -261,7 +652,12 @@ function tintSvgMarkup(svg: string, color: string) {
   const elements = [root, ...Array.from(root.querySelectorAll("*"))]
   for (const element of elements) {
     const fill = element.getAttribute("fill")
-    if (fill && fill !== "none" && !fill.startsWith("url(") && fill !== "currentColor") {
+    if (
+      fill &&
+      fill !== "none" &&
+      !fill.startsWith("url(") &&
+      fill !== "currentColor"
+    ) {
       element.setAttribute("fill", color)
     }
 
@@ -278,7 +674,10 @@ function tintSvgMarkup(svg: string, color: string) {
     const style = element.getAttribute("style")
     if (style) {
       const nextStyle = style
-        .replace(/fill:\s*(?!none\b|url\(|currentColor\b)[^;]+/gi, `fill:${color}`)
+        .replace(
+          /fill:\s*(?!none\b|url\(|currentColor\b)[^;]+/gi,
+          `fill:${color}`
+        )
         .replace(
           /stroke:\s*(?!none\b|url\(|currentColor\b)[^;]+/gi,
           `stroke:${color}`
@@ -450,6 +849,107 @@ function applyCommonObjectState(
   object.photoStudioLayerName = layer.name
 }
 
+function createShapeRuntimeObject(params: {
+  fabricModule: PhotoStudioFabricModule
+  layer:
+    | PhotoStudioShapeLayer
+    | PhotoStudioFrameLayer
+    | Pick<
+        PhotoStudioShapeLayer,
+        | "shape"
+        | "fill"
+        | "transform"
+        | "cornerRadius"
+        | "path"
+        | "stroke"
+        | "strokeWidth"
+      >
+  fillOverride?: string | null
+}) {
+  const { fabricModule, layer } = params
+  let object: PhotoStudioRuntimeObject
+
+  if (layer.shape === "circle") {
+    object = new fabricModule.Circle({
+      radius: Math.max(24, layer.transform.width / 2),
+      fill: params.fillOverride ?? layer.fill,
+    }) as PhotoStudioRuntimeObject
+  } else if (layer.shape === "ellipse") {
+    object = new fabricModule.Ellipse({
+      rx: Math.max(24, layer.transform.width / 2),
+      ry: Math.max(24, layer.transform.height / 2),
+      fill: params.fillOverride ?? layer.fill,
+    }) as PhotoStudioRuntimeObject
+  } else if (layer.shape === "triangle") {
+    object = new fabricModule.Triangle({
+      width: layer.transform.width,
+      height: layer.transform.height,
+      fill: params.fillOverride ?? layer.fill,
+    }) as PhotoStudioRuntimeObject
+  } else if (layer.shape === "inverse-triangle") {
+    object = new fabricModule.Polygon(
+      [
+        { x: 0, y: 0 },
+        { x: layer.transform.width, y: 0 },
+        { x: layer.transform.width / 2, y: layer.transform.height },
+      ],
+      {
+        fill: params.fillOverride ?? layer.fill,
+      }
+    ) as PhotoStudioRuntimeObject
+  } else if (layer.shape === "line") {
+    object = new fabricModule.Line([0, 0, layer.transform.width || 240, 0], {
+      stroke: layer.stroke ?? layer.fill,
+      strokeWidth: layer.strokeWidth ?? 4,
+    }) as PhotoStudioRuntimeObject
+  } else if (layer.shape === "diamond") {
+    object = new fabricModule.Polygon(
+      [
+        { x: layer.transform.width / 2, y: 0 },
+        { x: layer.transform.width, y: layer.transform.height / 2 },
+        { x: layer.transform.width / 2, y: layer.transform.height },
+        { x: 0, y: layer.transform.height / 2 },
+      ],
+      {
+        fill: params.fillOverride ?? layer.fill,
+      }
+    ) as PhotoStudioRuntimeObject
+  } else if (layer.shape === "star") {
+    const points = [
+      { x: 100, y: 10 },
+      { x: 125, y: 70 },
+      { x: 190, y: 70 },
+      { x: 140, y: 110 },
+      { x: 160, y: 170 },
+      { x: 100, y: 135 },
+      { x: 40, y: 170 },
+      { x: 60, y: 110 },
+      { x: 10, y: 70 },
+      { x: 75, y: 70 },
+    ]
+    object = new fabricModule.Polygon(points, {
+      fill: params.fillOverride ?? layer.fill,
+    }) as PhotoStudioRuntimeObject
+  } else if (layer.shape === "freehand" && layer.path) {
+    object = new fabricModule.Path(layer.path, {
+      fill: params.fillOverride ?? layer.fill,
+      stroke: layer.stroke ?? layer.fill,
+      strokeWidth: layer.strokeWidth ?? 4,
+    }) as PhotoStudioRuntimeObject
+  } else {
+    object = new fabricModule.Rect({
+      width: layer.transform.width,
+      height: layer.transform.height,
+      rx: layer.shape === "rounded-rect" ? (layer.cornerRadius ?? 24) : 0,
+      ry: layer.shape === "rounded-rect" ? (layer.cornerRadius ?? 24) : 0,
+      fill: params.fillOverride ?? layer.fill,
+    }) as PhotoStudioRuntimeObject
+  }
+
+  object.photoStudioShapeKind = layer.shape
+  return object
+}
+
 async function createObjectFromLayer(params: {
   fabricModule: PhotoStudioFabricModule
   layerId: string
@@ -482,6 +982,7 @@ async function createObjectFromLayer(params: {
     object.photoStudioTintColor = layer.tintColor ?? null
     object.photoStudioAdjustments = layer.adjustments
     object.photoStudioCrop = layer.crop
+    object.photoStudioMask = layer.mask ?? null
     object.photoStudioMaskId = layer.maskId ?? null
 
     if (layer.crop) {
@@ -496,6 +997,11 @@ async function createObjectFromLayer(params: {
       cropObject.cropY = layer.crop.y
     }
 
+    applyImageMaskToObject({
+      fabricModule,
+      object,
+      mask: layer.mask ?? null,
+    })
     applyImageAdjustmentsToObject(fabricModule, object, layer.adjustments)
     return object
   }
@@ -515,64 +1021,43 @@ async function createObjectFromLayer(params: {
     return object
   }
 
-  if (layer.type === "shape") {
-    let object: PhotoStudioRuntimeObject
+  if (layer.type === "frame") {
+    const object = createShapeRuntimeObject({
+      fabricModule,
+      layer,
+      fillOverride: layer.fill,
+    })
 
-    if (layer.shape === "circle") {
-      object = new fabricModule.Circle({
-        radius: Math.max(24, layer.transform.width / 2),
-        fill: layer.fill,
-      }) as PhotoStudioRuntimeObject
-    } else if (layer.shape === "ellipse") {
-      object = new fabricModule.Ellipse({
-        rx: Math.max(24, layer.transform.width / 2),
-        ry: Math.max(24, layer.transform.height / 2),
-        fill: layer.fill,
-      }) as PhotoStudioRuntimeObject
-    } else if (layer.shape === "triangle") {
-      object = new fabricModule.Triangle({
-        width: layer.transform.width,
-        height: layer.transform.height,
-        fill: layer.fill,
-      }) as PhotoStudioRuntimeObject
-    } else if (layer.shape === "line") {
-      object = new fabricModule.Line([0, 0, layer.transform.width || 240, 0], {
-        stroke: layer.stroke ?? layer.fill,
-        strokeWidth: layer.strokeWidth ?? 4,
-      }) as PhotoStudioRuntimeObject
-    } else if (layer.shape === "star") {
-      const points = [
-        { x: 100, y: 10 },
-        { x: 125, y: 70 },
-        { x: 190, y: 70 },
-        { x: 140, y: 110 },
-        { x: 160, y: 170 },
-        { x: 100, y: 135 },
-        { x: 40, y: 170 },
-        { x: 60, y: 110 },
-        { x: 10, y: 70 },
-        { x: 75, y: 70 },
-      ]
-      object = new fabricModule.Polygon(points, {
-        fill: layer.fill,
-      }) as PhotoStudioRuntimeObject
-    } else if (layer.shape === 'freehand' && layer.path) {
-      object = new fabricModule.Path(layer.path, {
-        fill: layer.fill,
-        stroke: layer.stroke ?? layer.fill,
-        strokeWidth: layer.strokeWidth ?? 4,
-      }) as PhotoStudioRuntimeObject
+    applyCommonObjectState(fabricModule, object, layer)
+    object.photoStudioWorkspacePath = layer.workspacePath ?? ""
+    object.photoStudioSourceKind = layer.sourceKind ?? "workspace"
+    object.photoStudioSourceUrl = layer.sourceUrl ?? null
+    object.photoStudioAttribution = layer.attribution ?? null
+    object.photoStudioFrameFill = layer.fill
+    object.photoStudioFrameImage = layer.frameImage ?? null
+
+    if (layer.workspacePath || layer.sourceUrl) {
+      await applyFrameImageToObject({
+        fabricModule,
+        object,
+        projectId: params.projectId,
+        workspacePath: layer.workspacePath ?? "",
+        sourceUrl: layer.sourceUrl ?? null,
+        version: params.version,
+        frameImage: layer.frameImage ?? null,
+      })
     } else {
-      object = new fabricModule.Rect({
-        width: layer.transform.width,
-        height: layer.transform.height,
-        rx: layer.cornerRadius ?? 0,
-        ry: layer.cornerRadius ?? 0,
-        fill: layer.fill,
-      }) as PhotoStudioRuntimeObject
+      clearFrameImageFromObject(object)
     }
 
-    object.photoStudioShapeKind = layer.shape
+    return object
+  }
+
+  if (layer.type === "shape") {
+    const object = createShapeRuntimeObject({
+      fabricModule,
+      layer,
+    })
     applyCommonObjectState(fabricModule, object, layer)
     return object
   }
@@ -665,9 +1150,37 @@ function serializeObjectToLayer(params: {
       attribution: object.photoStudioAttribution ?? null,
       tintColor: object.photoStudioTintColor ?? null,
       crop: object.photoStudioCrop ?? null,
+      mask: object.photoStudioMask ?? null,
       maskId: object.photoStudioMaskId ?? null,
       adjustments:
         object.photoStudioAdjustments ?? createDefaultPhotoStudioAdjustments(),
+    }
+    return layerId
+  }
+
+  if (object.photoStudioLayerType === "frame") {
+    entities[layerId] = {
+      ...baseLayer,
+      type: "frame",
+      shape: (object.photoStudioShapeKind ??
+        "rect") as PhotoStudioFrameLayer["shape"],
+      fill:
+        object.photoStudioFrameFill ??
+        (typeof object.fill === "string" ? object.fill : "#e7ded0"),
+      fillOpacity: Math.round((object.opacity ?? 1) * 100),
+      cornerRadius: (object as RadiusRuntimeObject).rx ?? 0,
+      path:
+        object.photoStudioShapeKind === "freehand" &&
+        (object as PathRuntimeObject).path
+          ? (object as PathRuntimeObject)
+              .path!.map((cmd: (string | number)[]) => cmd.join(" "))
+              .join(" ")
+          : undefined,
+      workspacePath: object.photoStudioWorkspacePath || null,
+      sourceKind: object.photoStudioSourceKind ?? "workspace",
+      sourceUrl: object.photoStudioSourceUrl ?? null,
+      attribution: object.photoStudioAttribution ?? null,
+      frameImage: object.photoStudioFrameImage ?? null,
     }
     return layerId
   }
@@ -717,7 +1230,13 @@ function serializeObjectToLayer(params: {
     fill: typeof object.fill === "string" ? object.fill : "#ffffff",
     fillOpacity: Math.round((object.opacity ?? 1) * 100),
     cornerRadius: (object as RadiusRuntimeObject).rx ?? 0,
-    path: object.photoStudioShapeKind === 'freehand' && (object as PathRuntimeObject).path ? (object as PathRuntimeObject).path!.map((cmd: (string | number)[]) => cmd.join(' ')).join(' ') : undefined,
+    path:
+      object.photoStudioShapeKind === "freehand" &&
+      (object as PathRuntimeObject).path
+        ? (object as PathRuntimeObject)
+            .path!.map((cmd: (string | number)[]) => cmd.join(" "))
+            .join(" ")
+        : undefined,
   }
 
   return layerId
@@ -812,7 +1331,7 @@ export async function loadPhotoStudioPageIntoCanvas(params: {
         layerId,
         layerType: layer?.type,
         workspacePath: layer?.type === "image" ? layer.workspacePath : null,
-        sourceUrl: layer?.type === "image" ? layer.sourceUrl ?? null : null,
+        sourceUrl: layer?.type === "image" ? (layer.sourceUrl ?? null) : null,
         error,
       })
       if (layer?.type === "image") {

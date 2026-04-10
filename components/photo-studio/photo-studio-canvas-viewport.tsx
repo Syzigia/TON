@@ -1,9 +1,11 @@
 "use client"
 
+import type { DragEvent } from "react"
 import Link from "next/link"
 import { AlertTriangle, RefreshCw, TriangleAlert } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import type { PhotoStudioCanvasAssetRef } from "@/types/photo-studio"
 import type { PhotoStudioSurfaceState } from "@/types/photo-studio"
 
 type PhotoStudioCanvasViewportProps = {
@@ -18,6 +20,17 @@ type PhotoStudioCanvasViewportProps = {
   lastAttemptedAssetPath: string | null
   onRetry: () => void
   onRetryAsset: () => void
+  onHoverImageAsset: (
+    asset: PhotoStudioCanvasAssetRef,
+    clientX: number,
+    clientY: number
+  ) => void
+  onClearImageAssetHover: () => void
+  onDropImageAsset: (
+    asset: PhotoStudioCanvasAssetRef,
+    clientX: number,
+    clientY: number
+  ) => void
 }
 
 export function PhotoStudioCanvasViewport({
@@ -32,10 +45,57 @@ export function PhotoStudioCanvasViewport({
   lastAttemptedAssetPath,
   onRetry,
   onRetryAsset,
+  onHoverImageAsset,
+  onClearImageAssetHover,
+  onDropImageAsset,
 }: PhotoStudioCanvasViewportProps) {
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    const raw = event.dataTransfer.getData("application/x-photo-studio-asset")
+    if (!raw) {
+      return
+    }
+
+    event.preventDefault()
+    event.dataTransfer.dropEffect = "copy"
+
+    try {
+      const asset = JSON.parse(raw) as PhotoStudioCanvasAssetRef
+      onHoverImageAsset(asset, event.clientX, event.clientY)
+    } catch (error) {
+      console.error("Invalid hovered photo studio asset payload", error)
+    }
+  }
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    const raw = event.dataTransfer.getData("application/x-photo-studio-asset")
+    if (!raw) {
+      return
+    }
+
+    event.preventDefault()
+
+    try {
+      const asset = JSON.parse(raw) as PhotoStudioCanvasAssetRef
+      onDropImageAsset(asset, event.clientX, event.clientY)
+    } catch (error) {
+      console.error("Invalid dropped photo studio asset payload", error)
+    }
+  }
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      return
+    }
+
+    onClearImageAssetHover()
+  }
+
   return (
     <div
       ref={containerRef}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
       className="photo-studio-grid relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden"
     >
       <canvas ref={canvasRef} />

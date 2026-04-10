@@ -41,6 +41,7 @@ const LAYER_ICONS: Record<PhotoStudioLayer["type"], LucideIcon> = {
   text: Type,
   group: Layers3,
   shape: Square,
+  frame: Square,
 }
 
 function SortableLayerRow({

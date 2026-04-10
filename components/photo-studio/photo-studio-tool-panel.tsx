@@ -19,6 +19,7 @@ import type {
   PhotoStudioCanvasPreset,
   PhotoStudioCanvasUnit,
   PhotoStudioImageLayer,
+  PhotoStudioImageMask,
   PhotoStudioIconSearchResult,
   PhotoStudioLayer,
   PhotoStudioPanel,
@@ -96,6 +97,7 @@ type PhotoStudioToolPanelProps = {
   onChangeImageFilter: (
     filterName: "none" | "mono" | "warm" | "invert" | "soft"
   ) => void
+  onChangeImageMask: (mask: PhotoStudioImageMask | null) => void
   onChangeImageCrop: (patch: {
     x?: number
     y?: number
@@ -159,6 +161,7 @@ export function PhotoStudioToolPanel({
   onCloseAdjustments,
   onChangeImageAdjustments,
   onChangeImageFilter,
+  onChangeImageMask,
   onChangeImageCrop,
   onResetImageCrop,
   onApplyPreset,
@@ -193,6 +196,7 @@ export function PhotoStudioToolPanel({
           onBack={onCloseAdjustments}
           onChangeAdjustments={onChangeImageAdjustments}
           onChangeFilter={onChangeImageFilter}
+          onChangeMask={onChangeImageMask}
           onChangeCrop={onChangeImageCrop}
           onResetCrop={onResetImageCrop}
           onApplyPreset={onApplyPreset}

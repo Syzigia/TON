@@ -404,6 +404,13 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         lastAttemptedAssetPath={editor.lastAttemptedAssetPath}
         onRetrySurface={editor.retrySurface}
         onRetryAsset={() => void editor.retryLastAssetLoad()}
+        onHoverImageAsset={(asset, clientX, clientY) =>
+          void editor.hoverImageAsset(asset, clientX, clientY)
+        }
+        onClearImageAssetHover={editor.clearFrameDropPreview}
+        onDropImageAsset={(asset, clientX, clientY) =>
+          void editor.dropImageAsset(asset, clientX, clientY)
+        }
         isContextToolbarVisible={editor.isContextToolbarVisible}
         contextToolbarAnchor={editor.contextToolbarAnchor}
         activeLayer={editor.activeLayer}
@@ -419,6 +426,7 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onChangeTextStyle={editor.changeTextStyle}
         onChangeImageAdjustments={editor.changeImageAdjustments}
         onChangeImageFilter={editor.changeImageFilter}
+        onChangeImageMask={editor.changeImageMask}
         onChangeImageCrop={editor.changeImageCrop}
         onResetImageCrop={editor.resetImageCrop}
         onApplyPreset={editor.applyPresetToSelection}
@@ -432,6 +440,12 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onStartCrop={editor.startCrop}
         onCancelCrop={editor.cancelCrop}
         onApplyCrop={editor.applyCrop}
+        onConvertToFrame={editor.convertSelectionToFrame}
+        onClearFrame={editor.clearSelectedFrame}
+        isEditingFrameImage={editor.isEditingFrameImage}
+        onStartFrameImageEdit={editor.startFrameImageEdit}
+        onCancelFrameImageEdit={editor.cancelFrameImageEdit}
+        onApplyFrameImageEdit={editor.applyFrameImageEdit}
         onApplyCanvasPreset={editor.applyCanvasPreset}
         onApplyCanvasCustomSize={editor.updateCanvasCustomSize}
         onChangeCanvasBackground={editor.changeCanvasBackground}

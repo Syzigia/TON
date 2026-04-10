@@ -10,8 +10,10 @@ import type {
   PhotoStudioAdjustmentStack,
   PhotoStudioBlendMode,
   PhotoStudioCanvasPreset,
+  PhotoStudioCanvasAssetRef,
   PhotoStudioDocument,
   PhotoStudioImageLayer,
+  PhotoStudioImageMask,
   PhotoStudioIconSearchResult,
   PhotoStudioLayer,
   PhotoStudioPage,
@@ -108,6 +110,17 @@ type PhotoStudioShellProps = {
   lastAttemptedAssetPath: string | null
   onRetrySurface: () => void
   onRetryAsset: () => void
+  onHoverImageAsset: (
+    asset: PhotoStudioCanvasAssetRef,
+    clientX: number,
+    clientY: number
+  ) => void
+  onClearImageAssetHover: () => void
+  onDropImageAsset: (
+    asset: PhotoStudioCanvasAssetRef,
+    clientX: number,
+    clientY: number
+  ) => void
   isContextToolbarVisible: boolean
   contextToolbarAnchor: { left: number; top: number } | null
   activeLayer: PhotoStudioLayer | null
@@ -135,6 +148,7 @@ type PhotoStudioShellProps = {
   onChangeImageFilter: (
     filterName: "none" | "mono" | "warm" | "invert" | "soft"
   ) => void
+  onChangeImageMask: (mask: PhotoStudioImageMask | null) => void
   onChangeImageCrop: (patch: {
     x?: number
     y?: number
@@ -156,6 +170,12 @@ type PhotoStudioShellProps = {
   onStartCrop: () => void
   onCancelCrop: () => void
   onApplyCrop: () => void
+  onConvertToFrame: () => void
+  onClearFrame: () => void
+  isEditingFrameImage: boolean
+  onStartFrameImageEdit: () => void
+  onCancelFrameImageEdit: () => void
+  onApplyFrameImageEdit: () => void
   drawState: PhotoStudioDrawState
   onDrawToolChange: (tool: PhotoStudioDrawTool) => void
   onBrushWidthChange: (width: number) => void
@@ -236,6 +256,9 @@ export function PhotoStudioShell({
   lastAttemptedAssetPath,
   onRetrySurface,
   onRetryAsset,
+  onHoverImageAsset,
+  onClearImageAssetHover,
+  onDropImageAsset,
   isContextToolbarVisible,
   contextToolbarAnchor,
   activeLayer,
@@ -251,6 +274,7 @@ export function PhotoStudioShell({
   onChangeTextStyle,
   onChangeImageAdjustments,
   onChangeImageFilter,
+  onChangeImageMask,
   onChangeImageCrop,
   onResetImageCrop,
   onApplyPreset,
@@ -267,6 +291,12 @@ export function PhotoStudioShell({
   onStartCrop,
   onCancelCrop,
   onApplyCrop,
+  onConvertToFrame,
+  onClearFrame,
+  isEditingFrameImage,
+  onStartFrameImageEdit,
+  onCancelFrameImageEdit,
+  onApplyFrameImageEdit,
   drawState,
   onDrawToolChange,
   onBrushWidthChange,
@@ -361,6 +391,7 @@ export function PhotoStudioShell({
               onCloseAdjustments={onCloseAdjustments}
               onChangeImageAdjustments={onChangeImageAdjustments}
               onChangeImageFilter={onChangeImageFilter}
+              onChangeImageMask={onChangeImageMask}
               onChangeImageCrop={onChangeImageCrop}
               onResetImageCrop={onResetImageCrop}
               onApplyPreset={onApplyPreset}
@@ -384,6 +415,9 @@ export function PhotoStudioShell({
                 lastAttemptedAssetPath={lastAttemptedAssetPath}
                 onRetrySurface={onRetrySurface}
                 onRetryAsset={onRetryAsset}
+                onHoverImageAsset={onHoverImageAsset}
+                onClearImageAssetHover={onClearImageAssetHover}
+                onDropImageAsset={onDropImageAsset}
                 isContextToolbarVisible={isContextToolbarVisible}
                 contextToolbarAnchor={contextToolbarAnchor}
                 activeLayer={activeLayer}
@@ -410,6 +444,12 @@ export function PhotoStudioShell({
                 onStartCrop={onStartCrop}
                 onCancelCrop={onCancelCrop}
                 onApplyCrop={onApplyCrop}
+                onConvertToFrame={onConvertToFrame}
+                onClearFrame={onClearFrame}
+                isEditingFrameImage={isEditingFrameImage}
+                onStartFrameImageEdit={onStartFrameImageEdit}
+                onCancelFrameImageEdit={onCancelFrameImageEdit}
+                onApplyFrameImageEdit={onApplyFrameImageEdit}
                 pages={document.pages}
                 activePageId={document.activePageId}
                 pageThumbnails={pageThumbnails}

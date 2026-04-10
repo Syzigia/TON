@@ -10,6 +10,7 @@ import { Slider } from "@/components/ui/slider"
 import type {
   PhotoStudioAdjustmentStack,
   PhotoStudioImageLayer,
+  PhotoStudioImageMask,
   PhotoStudioPreset,
 } from "@/types/photo-studio"
 
@@ -27,9 +28,22 @@ type PhotoStudioImageAdjustmentsPanelProps = {
     width?: number
     height?: number
   }) => void
+  onChangeMask: (mask: PhotoStudioImageMask | null) => void
   onResetCrop: () => void
   onApplyPreset: (presetId: string) => void
 }
+
+const MASK_PRESETS: Array<{
+  shape: NonNullable<PhotoStudioImageLayer["mask"]>["shape"]
+  label: string
+}> = [
+  { shape: "circle", label: "Circle" },
+  { shape: "ellipse", label: "Ellipse" },
+  { shape: "rounded-rect", label: "Rounded" },
+  { shape: "triangle", label: "Triangle" },
+  { shape: "diamond", label: "Diamond" },
+  { shape: "star", label: "Star" },
+]
 
 const sliderTrackClass =
   "[&_[data-slot=slider-range]]:bg-[var(--ps-accent)] [&_[data-slot=slider-thumb]]:size-3 [&_[data-slot=slider-thumb]]:border-[var(--ps-accent)] [&_[data-slot=slider-thumb]]:rounded-full [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-track]]:rounded-full [&_[data-slot=slider-track]]:bg-white/10"
@@ -101,6 +115,7 @@ export function PhotoStudioImageAdjustmentsPanel({
   onChangeAdjustments,
   onChangeFilter,
   onChangeCrop,
+  onChangeMask,
   onResetCrop,
   onApplyPreset,
 }: PhotoStudioImageAdjustmentsPanelProps) {
@@ -249,6 +264,45 @@ export function PhotoStudioImageAdjustmentsPanel({
             </div>
           </div>
         )}
+
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-[10px] font-semibold tracking-[0.16em] text-[var(--ps-text-dim)] uppercase">
+              Mask
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 rounded-lg px-2 text-[10px] text-[var(--ps-text-muted)] hover:bg-white/8 hover:text-[var(--ps-text)]"
+              onClick={() => onChangeMask(null)}
+            >
+              Remove
+            </Button>
+          </div>
+          <p className="mb-3 text-[11px] text-[var(--ps-text-dim)]">
+            Recorta la imagen dentro de una forma fija.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {MASK_PRESETS.map((preset) => {
+              const isActive = layer.mask?.shape === preset.shape
+              return (
+                <button
+                  key={preset.shape}
+                  type="button"
+                  onClick={() => onChangeMask({ shape: preset.shape })}
+                  className={`rounded-lg border px-3 py-1.5 text-[11px] transition ${
+                    isActive
+                      ? "border-[var(--ps-accent)]/40 bg-[var(--ps-accent-soft)] text-[var(--ps-accent)]"
+                      : "border-white/10 bg-white/4 text-[var(--ps-text-muted)] hover:bg-white/8"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
 
         {/* Crop */}
         <div>

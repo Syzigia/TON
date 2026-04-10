@@ -11,12 +11,12 @@ import {
   Trash2,
   Layers,
   Lock,
-  Droplet,
   Undo2,
   Redo2,
   Crop,
   Eraser,
   Wand2,
+  SquareDashedMousePointer,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -41,6 +41,39 @@ import type {
   PhotoStudioLayer,
   PhotoStudioPreset,
 } from "@/types/photo-studio"
+
+const FadingCheckerboardIcon = ({
+  className,
+  ...props
+}: React.SVGProps<SVGSVGElement>) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    stroke="none"
+    className={className}
+    {...props}
+  >
+    {/* Outline */}
+    <rect
+      x="3"
+      y="3"
+      width="18"
+      height="18"
+      rx="2"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    />
+
+    {/* Grid / Checkerboard elements with fading opacity */}
+    <rect x="3" y="3" width="6" height="6" opacity="1.0" rx="1" />
+    <rect x="15" y="3" width="6" height="6" opacity="0.8" rx="1" />
+    <rect x="9" y="9" width="6" height="6" opacity="0.6" rx="1" />
+    <rect x="3" y="15" width="6" height="6" opacity="0.4" rx="1" />
+    <rect x="15" y="15" width="6" height="6" opacity="0.2" rx="1" />
+  </svg>
+)
 
 const TEXT_FONT_FAMILIES = [
   "Arial",
@@ -106,6 +139,12 @@ type PhotoStudioContextToolbarProps = {
   onStartCrop: () => void
   onCancelCrop: () => void
   onApplyCrop: () => void
+  onConvertToFrame: () => void
+  onClearFrame: () => void
+  isEditingFrameImage: boolean
+  onStartFrameImageEdit: () => void
+  onCancelFrameImageEdit: () => void
+  onApplyFrameImageEdit: () => void
 }
 
 function OpacityControl({
@@ -150,9 +189,26 @@ export function PhotoStudioContextToolbar({
   onStartCrop,
   onCancelCrop,
   onApplyCrop,
+  onConvertToFrame,
+  onClearFrame,
+  isEditingFrameImage,
+  onStartFrameImageEdit,
+  onCancelFrameImageEdit,
+  onApplyFrameImageEdit,
 }: PhotoStudioContextToolbarProps) {
   const isClosedShape =
     activeLayer?.type === "shape" && activeLayer.shape !== "line"
+  const canConvertToFrame =
+    activeLayer?.type === "shape" &&
+    activeLayer.shape !== "line" &&
+    (activeLayer.shape !== "freehand" ||
+      /(^|[\s,])z\s*$/i.test(activeLayer.path ?? ""))
+  const isFrameSelected = activeLayer?.type === "frame"
+  const frameHasImage = Boolean(
+    isFrameSelected &&
+    (activeLayer.workspacePath ||
+      (activeLayer.sourceUrl && activeLayer.sourceUrl.trim().length > 0))
+  )
 
   return (
     <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--ps-border)] bg-[var(--ps-chrome)] px-4">
@@ -177,6 +233,33 @@ export function PhotoStudioContextToolbar({
               className="bg-[var(--ps-accent)] text-black hover:brightness-110"
             >
               Apply Crop
+            </Button>
+          </div>
+        </>
+      ) : isEditingFrameImage ? (
+        <>
+          <div className="flex items-center gap-2 text-[var(--ps-text)]">
+            <span className="text-sm font-medium">Edit Frame Image</span>
+            <span className="text-xs text-[var(--ps-text-muted)]">
+              Drag to move, wheel to zoom
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onCancelFrameImageEdit}
+              className="text-[var(--ps-text)] hover:bg-white/5"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={onApplyFrameImageEdit}
+              className="bg-[var(--ps-accent)] text-black hover:brightness-110"
+            >
+              Apply
             </Button>
           </div>
         </>
@@ -283,6 +366,20 @@ export function PhotoStudioContextToolbar({
               </div>
             )}
 
+            {canConvertToFrame ? (
+              <div className="flex flex-wrap items-center gap-1 rounded-md bg-white/5 px-2 py-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 rounded-md text-sm font-normal text-[var(--ps-text)] hover:bg-white/5"
+                  onClick={onConvertToFrame}
+                >
+                  <SquareDashedMousePointer className="mr-2 size-4" />
+                  Convert To Frame
+                </Button>
+              </div>
+            ) : null}
+
             {activeLayer?.type === "image" &&
             activeLayer.workspacePath.toLowerCase().endsWith(".svg") ? (
               <div className="flex flex-wrap items-center gap-1 rounded-md bg-white/5 px-2 py-1">
@@ -338,6 +435,37 @@ export function PhotoStudioContextToolbar({
                 </Button>
               </div>
             ) : null}
+
+            {isFrameSelected ? (
+              <div className="flex flex-wrap items-center gap-1 rounded-md bg-white/5 px-2 py-1">
+                <span className="px-2 text-xs text-[var(--ps-text-muted)]">
+                  {frameHasImage
+                    ? "Frame selected"
+                    : "Select a photo to fill this frame"}
+                </span>
+                {frameHasImage ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 rounded-md text-sm font-normal text-[var(--ps-text)] hover:bg-white/5"
+                      onClick={onStartFrameImageEdit}
+                    >
+                      Edit Image
+                    </Button>
+                    <div className="mx-1 h-4 w-px bg-[var(--ps-border)]" />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 rounded-md text-sm font-normal text-[var(--ps-text)] hover:bg-white/5"
+                      onClick={onClearFrame}
+                    >
+                      Clear Frame
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           {/* Right side tools */}
@@ -386,7 +514,7 @@ export function PhotoStudioContextToolbar({
                     className="size-8 rounded-md text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)]"
                     title="Transparency"
                   >
-                    <Droplet className="size-4" />
+                    <FadingCheckerboardIcon className="size-4" />
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent

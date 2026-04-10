@@ -1,9 +1,13 @@
 "use client"
 
+import type { DragEvent } from "react"
 import { Loader2, Search } from "lucide-react"
 
 import { Input } from "@/components/ui/input"
-import type { PhotoStudioPhotoSearchResult } from "@/types/photo-studio"
+import type {
+  PhotoStudioCanvasAssetRef,
+  PhotoStudioPhotoSearchResult,
+} from "@/types/photo-studio"
 
 type PhotoStudioPhotosPanelProps = {
   photoQuery: string
@@ -26,7 +30,20 @@ export function PhotoStudioPhotosPanel({
 }: PhotoStudioPhotosPanelProps) {
   const trimmedQuery = photoQuery.trim()
   const showEmptyState =
-    !isLoading && !error && trimmedQuery.length >= 2 && photoResults.length === 0
+    !isLoading &&
+    !error &&
+    trimmedQuery.length >= 2 &&
+    photoResults.length === 0
+  const onDragStart = (
+    event: DragEvent<HTMLButtonElement>,
+    asset: PhotoStudioCanvasAssetRef
+  ) => {
+    event.dataTransfer.effectAllowed = "copy"
+    event.dataTransfer.setData(
+      "application/x-photo-studio-asset",
+      JSON.stringify(asset)
+    )
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--ps-panel)]">
@@ -79,7 +96,25 @@ export function PhotoStudioPhotosPanel({
                 >
                   <button
                     type="button"
+                    draggable={!isInserting}
                     onClick={() => void onInsertPhoto(photo)}
+                    onDragStart={(event) =>
+                      onDragStart(event, {
+                        name:
+                          photo.description ?? `${photo.photographer} photo`,
+                        modifiedAt: null,
+                        path: null,
+                        sourceKind: "unsplash",
+                        sourceUrl: photo.insertUrl,
+                        attribution: {
+                          provider: "unsplash",
+                          photographer: photo.photographer,
+                          photographerUrl: photo.photographerUrl,
+                          photoUrl: photo.photoUrl,
+                          downloadLocation: photo.downloadLocation,
+                        },
+                      })
+                    }
                     disabled={isInserting}
                     className="group block w-full text-left transition focus:outline-none disabled:cursor-wait disabled:opacity-70"
                   >
@@ -96,7 +131,10 @@ export function PhotoStudioPhotosPanel({
                       ) : (
                         <img
                           src={photo.previewUrl}
-                          alt={photo.description ?? `Photo by ${photo.photographer}`}
+                          alt={
+                            photo.description ??
+                            `Photo by ${photo.photographer}`
+                          }
                           className="absolute inset-0 h-full w-full object-cover"
                           loading="lazy"
                         />

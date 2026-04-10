@@ -1,10 +1,12 @@
 "use client"
 
+import type { DragEvent } from "react"
 import { Search } from "lucide-react"
 
 import { ProgressiveImage } from "@/components/ui/progressive-image"
 import { Input } from "@/components/ui/input"
 import { buildProjectImageUrl } from "@/lib/project-image-url"
+import type { PhotoStudioCanvasAssetRef } from "@/types/photo-studio"
 import type { ProjectFileWithUrls } from "@/types/workspace"
 
 type PhotoStudioWorkspacePanelProps = {
@@ -22,6 +24,17 @@ export function PhotoStudioWorkspacePanel({
   imageAssets,
   onAddImage,
 }: PhotoStudioWorkspacePanelProps) {
+  const onDragStart = (
+    event: DragEvent<HTMLButtonElement>,
+    asset: PhotoStudioCanvasAssetRef
+  ) => {
+    event.dataTransfer.effectAllowed = "copy"
+    event.dataTransfer.setData(
+      "application/x-photo-studio-asset",
+      JSON.stringify(asset)
+    )
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--ps-panel)]">
       {/* Search Header */}
@@ -44,7 +57,15 @@ export function PhotoStudioWorkspacePanel({
             <button
               key={file.path}
               type="button"
+              draggable
               onClick={() => onAddImage(file)}
+              onDragStart={(event) =>
+                onDragStart(event, {
+                  path: file.path,
+                  name: file.name,
+                  modifiedAt: file.modifiedAt,
+                })
+              }
               className="group relative overflow-hidden rounded-md transition hover:opacity-90 focus:ring-2 focus:ring-[var(--ps-accent)] focus:outline-none"
             >
               <ProgressiveImage
