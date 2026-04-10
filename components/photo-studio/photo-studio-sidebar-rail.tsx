@@ -23,10 +23,7 @@ function UnsplashIcon({ className }: { className?: string }) {
       aria-hidden="true"
       className={className}
     >
-      <path
-        d="M8 6V2h8v4H8Zm8 4h6v12H2V10h6v4h8v-4Z"
-        fill="currentColor"
-      />
+      <path d="M8 6V2h8v4H8Zm8 4h6v12H2V10h6v4h8v-4Z" fill="currentColor" />
     </svg>
   )
 }
@@ -70,8 +67,8 @@ export function PhotoStudioSidebarRail({
           className={cn(
             "group relative flex w-[72px] flex-col items-center gap-1.5 rounded-lg py-3 text-[10px] font-medium transition",
             isSelectActive
-              ? "bg-[#2b2b2b] text-white"
-              : "text-[#aaaaaa] hover:bg-[#2b2b2b] hover:text-white"
+              ? "bg-[#2b2b2b] text-[var(--ps-accent)]"
+              : "text-[#aaaaaa] hover:bg-[#2b2b2b] hover:text-[var(--ps-accent)]"
           )}
         >
           <MousePointer2 className="size-6 stroke-[1.5]" />
@@ -86,8 +83,8 @@ export function PhotoStudioSidebarRail({
             className={cn(
               "group relative flex w-[72px] flex-col items-center gap-1.5 rounded-lg py-3 text-[10px] font-medium transition",
               activePanel === panel
-                ? "bg-[#2b2b2b] text-white"
-                : "text-[#aaaaaa] hover:bg-[#2b2b2b] hover:text-white"
+                ? "bg-[#2b2b2b] text-[var(--ps-accent)]"
+                : "text-[#aaaaaa] hover:bg-[#2b2b2b] hover:text-[var(--ps-accent)]"
             )}
           >
             <Icon className="size-6 stroke-[1.5]" />

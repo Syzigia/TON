@@ -37,15 +37,17 @@ export function PhotoStudioNavbar({
       {/* Left: Logo, Menu, Document Name */}
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-2">
-          <div className="size-5 bg-[var(--ps-accent)] rounded-sm" />
-          <span className="text-xl font-bold tracking-tight text-[var(--ps-text)]">Studio</span>
+          <div className="size-5 rounded-sm bg-[var(--ps-accent)]" />
+          <span className="text-xl font-bold tracking-tight text-[var(--ps-text)]">
+            Studio
+          </span>
         </div>
-        
+
         <Button
           asChild
           variant="ghost"
           size="icon-sm"
-          className="rounded-lg text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)] ml-2"
+          className="ml-2 rounded-lg text-[var(--ps-text-muted)] hover:bg-white/5 hover:text-[var(--ps-text)]"
           aria-label={`Back to ${projectName} studio`}
         >
           <Link href={`/dashboard/${projectId}/studio`}>
@@ -62,7 +64,21 @@ export function PhotoStudioNavbar({
             disabled={!canUndo}
             onClick={onUndo}
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-undo-2"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="lucide lucide-undo-2"
+            >
+              <path d="M9 14 4 9l5-5" />
+              <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
+            </svg>
           </Button>
           <Button
             type="button"
@@ -72,7 +88,21 @@ export function PhotoStudioNavbar({
             disabled={!canRedo}
             onClick={onRedo}
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-redo-2"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="lucide lucide-redo-2"
+            >
+              <path d="m15 14 5-5-5-5" />
+              <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13" />
+            </svg>
           </Button>
         </div>
 
@@ -81,7 +111,7 @@ export function PhotoStudioNavbar({
             type="text"
             value={documentName}
             onChange={onDocumentNameChange}
-            className="h-6 w-32 bg-transparent text-sm text-[var(--ps-text)] placeholder:text-[var(--ps-text-dim)] hover:text-[var(--ps-text)] focus:outline-none focus:ring-0"
+            className="h-6 w-32 bg-transparent text-sm text-[var(--ps-text)] placeholder:text-[var(--ps-text-dim)] hover:text-[var(--ps-text)] focus:ring-0 focus:outline-none"
             placeholder="Design name"
           />
         </div>
@@ -89,17 +119,13 @@ export function PhotoStudioNavbar({
 
       {/* Right: Actions */}
       <div className="flex items-center gap-4">
-        <Button 
+        <Button
           className="h-8 gap-2 rounded-xl bg-[var(--ps-accent)] text-xs font-semibold text-black hover:bg-[var(--ps-accent)] hover:brightness-110"
           onClick={onOpenExport}
         >
           <ChevronDown className="size-3.5" />
           Export
         </Button>
-
-        <div className="flex size-8 items-center justify-center rounded-full border border-[var(--ps-border-strong)] text-[var(--ps-text-muted)] bg-[var(--ps-panel)]">
-          <User className="size-4" />
-        </div>
       </div>
     </header>
   )

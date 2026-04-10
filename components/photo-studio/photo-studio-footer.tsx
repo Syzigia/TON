@@ -51,7 +51,10 @@ function SortablePageCard({
   const [persistedLoaded, setPersistedLoaded] = useState(false)
 
   const persistedThumbnailPath = `.studio/photo-studio/thumbnails/${documentId}/${page.id}.webp`
-  const ratio = Math.max(0.25, Math.min(2.5, page.canvas.width / Math.max(1, page.canvas.height)))
+  const ratio = Math.max(
+    0.25,
+    Math.min(2.5, page.canvas.width / Math.max(1, page.canvas.height))
+  )
 
   return (
     <div
@@ -63,7 +66,7 @@ function SortablePageCard({
       className={cn(
         "group relative flex shrink-0 gap-2.5 rounded-[20px] border p-2.5 transition",
         active
-          ? "border-[#1ab6a8]/45 bg-[#12272c] shadow-[0_18px_30px_rgba(0,0,0,0.26)]"
+          ? "border-[var(--ps-accent)]/45 bg-[var(--ps-accent-soft)] shadow-[0_18px_30px_rgba(0,0,0,0.26)]"
           : "border-white/8 bg-[#10161a] hover:border-white/16 hover:bg-[#131b20]"
       )}
     >
@@ -107,7 +110,7 @@ function SortablePageCard({
 
           <div
             className={cn(
-              "absolute inset-0 flex items-center justify-center text-[10px] font-semibold uppercase tracking-[0.18em]",
+              "absolute inset-0 flex items-center justify-center text-[10px] font-semibold tracking-[0.18em] uppercase",
               thumbnailSrc || persistedLoaded
                 ? "hidden"
                 : "bg-[linear-gradient(180deg,transparent,rgba(0,0,0,0.28))]"
@@ -215,7 +218,7 @@ export function PhotoStudioFooter({
         <Button
           type="button"
           variant="outline"
-          className="h-11 shrink-0 rounded-2xl border-[#1ab6a8]/30 bg-[#113036] px-4 text-[#d4fff8] hover:bg-[#15373e]"
+          className="h-11 shrink-0 rounded-2xl border-[var(--ps-accent)]/30 bg-[var(--ps-accent-soft)] px-4 text-[var(--ps-accent)] hover:bg-[var(--ps-accent)]/20"
           onClick={onAddPage}
         >
           <Plus className="size-4" />
