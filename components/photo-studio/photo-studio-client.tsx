@@ -392,6 +392,8 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         onReorderLayers={editor.reorderLayers}
         onDuplicateLayer={() => void editor.duplicateSelection()}
         onDeleteLayer={editor.deleteSelection}
+        onSmartGuidesChange={editor.updateSmartGuides}
+        onLayoutGridChange={editor.updateLayoutGrid}
         canvasRef={editor.canvasNodeRef}
         containerRef={editor.containerNodeRef}
         surfaceState={editor.surfaceState}

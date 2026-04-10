@@ -198,6 +198,19 @@ export type PhotoStudioGrid = {
   snap: boolean
 }
 
+export type PhotoStudioSmartGuides = {
+  enabled: boolean
+  snapThreshold: number
+}
+
+export type PhotoStudioLayoutGridPreset = "none" | "thirds" | "quarters"
+
+export type PhotoStudioLayoutGrid = {
+  preset: PhotoStudioLayoutGridPreset
+  visible: boolean
+  snap: boolean
+}
+
 export type PhotoStudioGuide = {
   id: string
   axis: "x" | "y"
@@ -221,6 +234,8 @@ export type PhotoStudioPage = {
   activeLayerIds: string[]
   masks: Record<string, PhotoStudioMask>
   grid: PhotoStudioGrid
+  smartGuides: PhotoStudioSmartGuides
+  layoutGrid: PhotoStudioLayoutGrid
   guides: PhotoStudioGuide[]
   scene?: PhotoStudioScene | null
   updatedAt: string
@@ -229,7 +244,7 @@ export type PhotoStudioPage = {
 
 export type PhotoStudioDocument = {
   id: string
-  version: 1 | 2 | 3
+  version: 1 | 2 | 3 | 4
   name: string
   sourcePaths: string[]
   pages: PhotoStudioPage[]

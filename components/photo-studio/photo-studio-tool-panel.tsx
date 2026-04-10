@@ -15,6 +15,7 @@ import { PhotoStudioWorkspacePanel } from "@/components/photo-studio/panels/phot
 import type {
   PhotoStudioAdjustmentStack,
   PhotoStudioCanvas,
+  PhotoStudioLayoutGrid,
   PhotoStudioCanvasPreset,
   PhotoStudioCanvasUnit,
   PhotoStudioImageLayer,
@@ -25,6 +26,7 @@ import type {
   PhotoStudioPreset,
   PhotoStudioDrawState,
   PhotoStudioDrawTool,
+  PhotoStudioSmartGuides,
 } from "@/types/photo-studio"
 import type { ProjectFileWithUrls } from "@/types/workspace"
 
@@ -64,6 +66,8 @@ type PhotoStudioToolPanelProps = {
     kind: import("../../types/photo-studio").PhotoStudioShapeKind
   ) => void
   canvas: PhotoStudioCanvas
+  smartGuides: PhotoStudioSmartGuides
+  layoutGrid: PhotoStudioLayoutGrid
   canvasPresets: PhotoStudioCanvasPreset[]
   onApplyCanvasPreset: (presetId: string) => void
   onApplyCanvasCustomSize: (params: {
@@ -73,6 +77,8 @@ type PhotoStudioToolPanelProps = {
     dpi?: number | null
   }) => void
   onCanvasBackgroundChange: (value: string) => void
+  onSmartGuidesChange: (patch: Partial<PhotoStudioSmartGuides>) => void
+  onLayoutGridChange: (patch: Partial<PhotoStudioLayoutGrid>) => void
   layers: PhotoStudioLayer[]
   selectedLayerIds: string[]
   onSelectLayer: (layerId: string) => void
@@ -130,10 +136,14 @@ export function PhotoStudioToolPanel({
   onAddText,
   onAddShape,
   canvas,
+  smartGuides,
+  layoutGrid,
   canvasPresets,
   onApplyCanvasPreset,
   onApplyCanvasCustomSize,
   onCanvasBackgroundChange,
+  onSmartGuidesChange,
+  onLayoutGridChange,
   layers,
   selectedLayerIds,
   onSelectLayer,
@@ -275,10 +285,14 @@ export function PhotoStudioToolPanel({
       {activePanel === "canvas" ? (
         <PhotoStudioSettingsPanel
           canvas={canvas}
+          smartGuides={smartGuides}
+          layoutGrid={layoutGrid}
           presets={canvasPresets}
           onApplyPreset={onApplyCanvasPreset}
           onApplyCustomSize={onApplyCanvasCustomSize}
           onCanvasBackgroundChange={onCanvasBackgroundChange}
+          onSmartGuidesChange={onSmartGuidesChange}
+          onLayoutGridChange={onLayoutGridChange}
         />
       ) : null}
     </aside>

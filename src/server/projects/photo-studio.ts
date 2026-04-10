@@ -148,7 +148,7 @@ export async function writePhotoStudioDocument(
   const migrated = migratePhotoStudioDocument(document)
   const nextDocument: PhotoStudioDocument = {
     ...migrated,
-    version: 3,
+    version: 4,
     updatedAt: nowIso(),
   }
 

@@ -39,6 +39,7 @@ import { usePhotoStudioHistory } from "@/hooks/photo-studio/use-photo-studio-his
 import { usePhotoStudioHotkeys } from "@/hooks/photo-studio/use-photo-studio-hotkeys"
 import { usePhotoStudioLoadState } from "@/hooks/photo-studio/use-photo-studio-load-state"
 import { usePhotoStudioSelectionUi } from "@/hooks/photo-studio/use-photo-studio-selection-ui"
+import { usePhotoStudioSmartGuides } from "@/hooks/photo-studio/use-photo-studio-smart-guides"
 import { usePhotoStudioViewport } from "@/hooks/photo-studio/use-photo-studio-viewport"
 import { usePhotoStudioPenTool } from "@/hooks/photo-studio/use-photo-studio-pen-tool"
 import type {
@@ -572,6 +573,35 @@ export function usePhotoStudioEditor({
       setSaveState("unsaved")
     },
     [buildDocumentFromCanvas, history]
+  )
+
+  const patchActivePageState = useCallback(
+    (updater: (page: PhotoStudioPage) => PhotoStudioPage) => {
+      const currentDocument = activeDocumentRef.current
+      const currentPage = currentDocument
+        ? getActivePage(currentDocument)
+        : null
+      if (!currentDocument || !currentPage) {
+        return
+      }
+
+      history.push(currentDocument)
+      const nextPage = {
+        ...updater(currentPage),
+        updatedAt: new Date().toISOString(),
+      }
+      const nextDocument = replaceActivePage(currentDocument, nextPage)
+      const syncedDocument = {
+        ...nextDocument,
+        sourcePaths: getDocumentSourcePaths(nextDocument),
+      } satisfies PhotoStudioDocument
+
+      activeDocumentRef.current = syncedDocument
+      setActiveDocument(syncedDocument)
+      setSelectedLayerIds(nextPage.activeLayerIds)
+      setSaveState("unsaved")
+    },
+    [history]
   )
 
   const hydrateCanvasFromDocument = useCallback(
@@ -1193,6 +1223,7 @@ export function usePhotoStudioEditor({
 
       history.push(currentDocument)
       workspace.set({ width: params.width, height: params.height })
+      workspace.setCoords()
       canvas.requestRenderAll()
       syncDocumentFromCanvas(false)
 
@@ -1234,17 +1265,49 @@ export function usePhotoStudioEditor({
     (background: string) => {
       const canvas = canvasRef.current
       const workspace = findWorkspaceRect(canvas)
-      const currentDocument = activeDocumentRef.current
-      if (!canvas || !workspace || !currentDocument) {
+      if (!canvas || !workspace) {
         return
       }
 
-      history.push(currentDocument)
       workspace.set({ fill: background })
       canvas.requestRenderAll()
-      syncDocumentFromCanvas(false)
+      patchActivePageState((page) => ({
+        ...page,
+        canvas: {
+          ...page.canvas,
+          background,
+        },
+      }))
     },
-    [history, syncDocumentFromCanvas]
+    [patchActivePageState]
+  )
+
+  const updateSmartGuides = useCallback(
+    (patch: Partial<PhotoStudioPage["smartGuides"]>) => {
+      patchActivePageState((page) => ({
+        ...page,
+        smartGuides: {
+          ...page.smartGuides,
+          ...patch,
+        },
+      }))
+      canvasRef.current?.requestRenderAll()
+    },
+    [patchActivePageState]
+  )
+
+  const updateLayoutGrid = useCallback(
+    (patch: Partial<PhotoStudioPage["layoutGrid"]>) => {
+      patchActivePageState((page) => ({
+        ...page,
+        layoutGrid: {
+          ...page.layoutGrid,
+          ...patch,
+        },
+      }))
+      canvasRef.current?.requestRenderAll()
+    },
+    [patchActivePageState]
   )
 
   const applyCanvasPreset = useCallback(
@@ -2281,6 +2344,12 @@ export function usePhotoStudioEditor({
       canvas: {
         ...freshCurrentPage.canvas,
       },
+      smartGuides: {
+        ...freshCurrentPage.smartGuides,
+      },
+      layoutGrid: {
+        ...freshCurrentPage.layoutGrid,
+      },
     })
 
     const nextDocument: PhotoStudioDocument = {
@@ -2654,6 +2723,12 @@ export function usePhotoStudioEditor({
     },
   })
 
+  usePhotoStudioSmartGuides({
+    canvas: canvasInstance,
+    smartGuides: activePage?.smartGuides,
+    layoutGrid: activePage?.layoutGrid,
+  })
+
   usePhotoStudioLoadState({
     ready: surfaceState === "ready",
     onLoad: async () => {
@@ -2816,6 +2891,8 @@ export function usePhotoStudioEditor({
     sendBackward,
     applyCanvasPreset,
     updateCanvasCustomSize,
+    updateSmartGuides,
+    updateLayoutGrid,
     changeBlendMode,
     flipSelectionHorizontal,
     flipSelectionVertical,

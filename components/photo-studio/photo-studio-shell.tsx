@@ -96,6 +96,8 @@ type PhotoStudioShellProps = {
     dpi?: number | null
   }) => void
   onChangeCanvasBackground: (background: string) => void
+  onSmartGuidesChange: (patch: Partial<PhotoStudioPage["smartGuides"]>) => void
+  onLayoutGridChange: (patch: Partial<PhotoStudioPage["layoutGrid"]>) => void
   canvasRef: (node: HTMLCanvasElement | null) => void
   containerRef: (node: HTMLDivElement | null) => void
   surfaceState: "idle" | "booting" | "ready" | "failed"
@@ -222,6 +224,8 @@ export function PhotoStudioShell({
   onApplyCanvasPreset,
   onApplyCanvasCustomSize,
   onChangeCanvasBackground,
+  onSmartGuidesChange,
+  onLayoutGridChange,
   canvasRef,
   containerRef,
   surfaceState,
@@ -274,6 +278,9 @@ export function PhotoStudioShell({
   onReorderPages,
 }: PhotoStudioShellProps) {
   const pageCanvas = activePage?.canvas ?? document.pages[0]?.canvas
+  const pageSmartGuides =
+    activePage?.smartGuides ?? document.pages[0]?.smartGuides
+  const pageLayoutGrid = activePage?.layoutGrid ?? document.pages[0]?.layoutGrid
 
   return (
     <div className="photo-studio-theme relative flex h-screen w-full flex-col overflow-hidden bg-[var(--ps-bg)]">
@@ -327,10 +334,14 @@ export function PhotoStudioShell({
               onAddText={onAddText}
               onAddShape={onAddShape}
               canvas={pageCanvas ?? document.pages[0].canvas}
+              smartGuides={pageSmartGuides}
+              layoutGrid={pageLayoutGrid}
               canvasPresets={canvasPresets}
               onApplyCanvasPreset={onApplyCanvasPreset}
               onApplyCanvasCustomSize={onApplyCanvasCustomSize}
               onCanvasBackgroundChange={onChangeCanvasBackground}
+              onSmartGuidesChange={onSmartGuidesChange}
+              onLayoutGridChange={onLayoutGridChange}
               layers={layers}
               selectedLayerIds={selectedLayerIds}
               onSelectLayer={onSelectLayer}

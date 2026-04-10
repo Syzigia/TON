@@ -9,12 +9,16 @@ import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import type {
   PhotoStudioCanvas,
+  PhotoStudioLayoutGrid,
   PhotoStudioCanvasPreset,
   PhotoStudioCanvasUnit,
+  PhotoStudioSmartGuides,
 } from "@/types/photo-studio"
 
 type PhotoStudioSettingsPanelProps = {
   canvas: PhotoStudioCanvas
+  smartGuides: PhotoStudioSmartGuides
+  layoutGrid: PhotoStudioLayoutGrid
   presets: PhotoStudioCanvasPreset[]
   onApplyPreset: (presetId: string) => void
   onApplyCustomSize: (params: {
@@ -24,6 +28,8 @@ type PhotoStudioSettingsPanelProps = {
     dpi?: number | null
   }) => void
   onCanvasBackgroundChange: (value: string) => void
+  onSmartGuidesChange: (patch: Partial<PhotoStudioSmartGuides>) => void
+  onLayoutGridChange: (patch: Partial<PhotoStudioLayoutGrid>) => void
 }
 
 const CATEGORY_TITLES: Record<PhotoStudioCanvasPreset["category"], string> = {
@@ -57,10 +63,14 @@ function formatPresetSize(preset: PhotoStudioCanvasPreset) {
 
 export function PhotoStudioSettingsPanel({
   canvas,
+  smartGuides,
+  layoutGrid,
   presets,
   onApplyPreset,
   onApplyCustomSize,
   onCanvasBackgroundChange,
+  onSmartGuidesChange,
+  onLayoutGridChange,
 }: PhotoStudioSettingsPanelProps) {
   const [widthInput, setWidthInput] = useState(String(canvas.displayWidth))
   const [heightInput, setHeightInput] = useState(String(canvas.displayHeight))
@@ -181,6 +191,84 @@ export function PhotoStudioSettingsPanel({
                 style={{ backgroundColor: swatch }}
               />
             ))}
+          </div>
+        </section>
+
+        <section className="rounded-[24px] border border-white/8 bg-[var(--ps-panel-strong)] p-4">
+          <div className="text-xs font-semibold tracking-[0.18em] text-[var(--ps-text-dim)] uppercase">
+            Smart Guides
+          </div>
+          <p className="mt-2 text-sm text-[var(--ps-text-muted)]">
+            Align against the canvas, nearby objects, and proportional layout
+            grids while dragging.
+          </p>
+
+          <label className="mt-4 flex items-center justify-between rounded-[18px] border border-white/8 bg-black/15 px-3 py-3 text-sm text-[var(--ps-text)]">
+            <span>Enable smart guides</span>
+            <input
+              type="checkbox"
+              checked={smartGuides.enabled}
+              onChange={(event) =>
+                onSmartGuidesChange({ enabled: event.target.checked })
+              }
+              className="size-4 accent-[var(--ps-accent)]"
+            />
+          </label>
+        </section>
+
+        <section className="rounded-[24px] border border-white/8 bg-[var(--ps-panel-strong)] p-4">
+          <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.18em] text-[var(--ps-text-dim)] uppercase">
+            <Ruler className="size-3.5" />
+            Layout Grid
+          </div>
+          <p className="mt-2 text-sm text-[var(--ps-text-muted)]">
+            Use proportional divisions of the canvas to keep compositions
+            balanced.
+          </p>
+
+          <label className="mt-4 grid gap-2">
+            <span className="text-[11px] font-medium tracking-[0.16em] text-[var(--ps-text-dim)] uppercase">
+              Preset
+            </span>
+            <select
+              value={layoutGrid.preset}
+              onChange={(event) =>
+                onLayoutGridChange({
+                  preset: event.target.value as PhotoStudioLayoutGrid["preset"],
+                })
+              }
+              className="h-11 rounded-2xl border border-white/10 bg-black/20 px-3 text-sm text-[var(--ps-text)]"
+            >
+              <option value="none">Off</option>
+              <option value="thirds">Thirds</option>
+              <option value="quarters">Quarters</option>
+            </select>
+          </label>
+
+          <div className="mt-3 grid gap-3">
+            <label className="flex items-center justify-between rounded-[18px] border border-white/8 bg-black/15 px-3 py-3 text-sm text-[var(--ps-text)]">
+              <span>Show layout grid</span>
+              <input
+                type="checkbox"
+                checked={layoutGrid.visible}
+                onChange={(event) =>
+                  onLayoutGridChange({ visible: event.target.checked })
+                }
+                className="size-4 accent-[var(--ps-accent)]"
+              />
+            </label>
+
+            <label className="flex items-center justify-between rounded-[18px] border border-white/8 bg-black/15 px-3 py-3 text-sm text-[var(--ps-text)]">
+              <span>Snap to layout grid</span>
+              <input
+                type="checkbox"
+                checked={layoutGrid.snap}
+                onChange={(event) =>
+                  onLayoutGridChange({ snap: event.target.checked })
+                }
+                className="size-4 accent-[var(--ps-accent)]"
+              />
+            </label>
           </div>
         </section>
 

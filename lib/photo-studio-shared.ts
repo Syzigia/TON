@@ -5,8 +5,10 @@ import type {
   PhotoStudioCanvasPreset,
   PhotoStudioCanvasUnit,
   PhotoStudioDocument,
+  PhotoStudioLayoutGrid,
   PhotoStudioPage,
   PhotoStudioPreset,
+  PhotoStudioSmartGuides,
 } from "@/types/photo-studio"
 
 export const PHOTO_STUDIO_BLEND_MODES: PhotoStudioBlendMode[] = [
@@ -51,6 +53,8 @@ type LegacyPhotoStudioDocument = {
   activeLayerIds?: string[]
   masks?: PhotoStudioPage["masks"]
   grid?: PhotoStudioPage["grid"]
+  smartGuides?: PhotoStudioPage["smartGuides"]
+  layoutGrid?: PhotoStudioPage["layoutGrid"]
   guides?: PhotoStudioPage["guides"]
   scene?: PhotoStudioPage["scene"]
   updatedAt?: string
@@ -74,7 +78,9 @@ export function convertSizeToPixels(params: {
 
   if (params.unit === "cm") {
     return {
-      width: roundDimension((params.width / 2.54) * (dpi ?? PHOTO_STUDIO_PRINT_DPI)),
+      width: roundDimension(
+        (params.width / 2.54) * (dpi ?? PHOTO_STUDIO_PRINT_DPI)
+      ),
       height: roundDimension(
         (params.height / 2.54) * (dpi ?? PHOTO_STUDIO_PRINT_DPI)
       ),
@@ -141,6 +147,29 @@ export function createDefaultPhotoStudioAdjustments(): PhotoStudioAdjustmentStac
     invert: false,
     blur: 0,
     presetId: null,
+  }
+}
+
+export function createDefaultPhotoStudioSmartGuides(
+  current?: Partial<PhotoStudioSmartGuides>
+): PhotoStudioSmartGuides {
+  return {
+    enabled: current?.enabled ?? true,
+    snapThreshold: Math.max(1, Math.round(current?.snapThreshold ?? 6)),
+  }
+}
+
+export function createDefaultPhotoStudioLayoutGrid(
+  current?: Partial<PhotoStudioLayoutGrid>
+): PhotoStudioLayoutGrid {
+  const preset = current?.preset
+  return {
+    preset:
+      preset === "thirds" || preset === "quarters" || preset === "none"
+        ? preset
+        : "none",
+    visible: current?.visible ?? false,
+    snap: current?.snap ?? true,
   }
 }
 
@@ -424,7 +453,9 @@ export const PHOTO_STUDIO_CANVAS_PRESETS: PhotoStudioCanvasPreset[] = [
   }),
 ]
 
-export function getPhotoStudioCanvasPreset(presetId: string | null | undefined) {
+export function getPhotoStudioCanvasPreset(
+  presetId: string | null | undefined
+) {
   if (!presetId) {
     return null
   }
@@ -462,6 +493,8 @@ export function createBlankPhotoStudioPage(params?: {
   id?: string
   name?: string
   canvas?: Partial<PhotoStudioCanvas>
+  smartGuides?: Partial<PhotoStudioSmartGuides>
+  layoutGrid?: Partial<PhotoStudioLayoutGrid>
   createdAt?: string
   updatedAt?: string
 }) {
@@ -482,6 +515,8 @@ export function createBlankPhotoStudioPage(params?: {
       size: 16,
       snap: true,
     },
+    smartGuides: createDefaultPhotoStudioSmartGuides(params?.smartGuides),
+    layoutGrid: createDefaultPhotoStudioLayoutGrid(params?.layoutGrid),
     guides: [],
     scene: null,
     createdAt: timestamp,
@@ -519,7 +554,10 @@ export function replaceActivePage(
   } satisfies PhotoStudioDocument
 }
 
-function clonePhotoStudioPage(page: PhotoStudioPage, params?: { id?: string; name?: string }) {
+function clonePhotoStudioPage(
+  page: PhotoStudioPage,
+  params?: { id?: string; name?: string }
+) {
   return {
     ...page,
     id: params?.id ?? crypto.randomUUID(),
@@ -532,6 +570,8 @@ function clonePhotoStudioPage(page: PhotoStudioPage, params?: { id?: string; nam
     activeLayerIds: [...page.activeLayerIds],
     masks: structuredClone(page.masks),
     grid: { ...page.grid },
+    smartGuides: { ...page.smartGuides },
+    layoutGrid: { ...page.layoutGrid },
     guides: page.guides.map((guide) => ({ ...guide })),
     scene: page.scene ? structuredClone(page.scene) : null,
     createdAt: new Date().toISOString(),
@@ -577,7 +617,7 @@ export function createBasePhotoStudioDocument(params?: {
 
   return {
     id: params?.id ?? crypto.randomUUID(),
-    version: 3,
+    version: 4,
     name: params?.name?.trim() || "Untitled Composition",
     sourcePaths: params?.sourcePath ? [params.sourcePath] : [],
     pages: [firstPage],
@@ -616,6 +656,8 @@ function migrateLegacyPage(
     id: page?.id,
     name: page?.name ?? fallbackName,
     canvas: migrateLegacyCanvas(page?.canvas),
+    smartGuides: page?.smartGuides,
+    layoutGrid: page?.layoutGrid,
     createdAt: page?.createdAt,
     updatedAt: page?.updatedAt,
   })
@@ -633,21 +675,32 @@ function migrateLegacyPage(
           adjustments: {
             ...createDefaultPhotoStudioAdjustments(),
             brightness:
-              "brightness" in layer.adjustments ? layer.adjustments.brightness : 0,
+              "brightness" in layer.adjustments
+                ? layer.adjustments.brightness
+                : 0,
             contrast:
               "contrast" in layer.adjustments ? layer.adjustments.contrast : 0,
             saturation:
-              "saturation" in layer.adjustments ? layer.adjustments.saturation : 0,
+              "saturation" in layer.adjustments
+                ? layer.adjustments.saturation
+                : 0,
             grayscale:
               "greyscale" in layer.adjustments
                 ? Boolean(layer.adjustments.greyscale)
                 : Boolean(layer.adjustments.grayscale),
-            sepia: "sepia" in layer.adjustments ? Boolean(layer.adjustments.sepia) : false,
+            sepia:
+              "sepia" in layer.adjustments
+                ? Boolean(layer.adjustments.sepia)
+                : false,
             invert:
-              "invert" in layer.adjustments ? Boolean(layer.adjustments.invert) : false,
+              "invert" in layer.adjustments
+                ? Boolean(layer.adjustments.invert)
+                : false,
             blur: "blur" in layer.adjustments ? layer.adjustments.blur : 0,
             presetId:
-              "presetId" in layer.adjustments ? layer.adjustments.presetId ?? null : null,
+              "presetId" in layer.adjustments
+                ? (layer.adjustments.presetId ?? null)
+                : null,
           },
         },
       ]
@@ -663,6 +716,8 @@ function migrateLegacyPage(
     activeLayerIds: page?.activeLayerIds ?? [],
     masks: page?.masks ?? {},
     grid: page?.grid ?? basePage.grid,
+    smartGuides: createDefaultPhotoStudioSmartGuides(page?.smartGuides),
+    layoutGrid: createDefaultPhotoStudioLayoutGrid(page?.layoutGrid),
     guides: page?.guides ?? [],
     scene: page?.scene ?? null,
     createdAt: page?.createdAt ?? basePage.createdAt,
@@ -692,6 +747,8 @@ export function createPhotoStudioDocumentFromLegacy(
       activeLayerIds: document.activeLayerIds ?? [],
       masks: document.masks ?? {},
       grid: document.grid,
+      smartGuides: document.smartGuides,
+      layoutGrid: document.layoutGrid,
       guides: document.guides ?? [],
       scene: document.scene ?? null,
       createdAt: document.createdAt,
@@ -715,7 +772,11 @@ export function migratePhotoStudioDocument(
 ): PhotoStudioDocument {
   const current = document as PhotoStudioDocument & LegacyPhotoStudioDocument
 
-  if (current.version === 3 && Array.isArray(current.pages) && current.pages.length > 0) {
+  if (
+    (current.version === 3 || current.version === 4) &&
+    Array.isArray(current.pages) &&
+    current.pages.length > 0
+  ) {
     const pages = current.pages.map((page, index) =>
       migrateLegacyPage(page, `Page ${index + 1}`)
     )
@@ -729,7 +790,7 @@ export function migratePhotoStudioDocument(
 
     return {
       ...current,
-      version: 3,
+      version: 4,
       pages,
       activePageId: activePage?.id ?? pages[0].id,
       createdAt: current.createdAt,
