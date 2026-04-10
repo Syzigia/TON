@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ArrowLeftRight, Check, Ruler, SwatchBook } from "lucide-react"
 
 import { PhotoStudioColorField } from "@/components/photo-studio/photo-studio-color-picker"
@@ -67,8 +67,25 @@ export function PhotoStudioSettingsPanel({
   const [unit, setUnit] = useState<PhotoStudioCanvasUnit>(canvas.displayUnit)
   const [dpiInput, setDpiInput] = useState(String(canvas.dpi ?? 300))
 
+  useEffect(() => {
+    setWidthInput(String(canvas.displayWidth))
+    setHeightInput(String(canvas.displayHeight))
+    setUnit(canvas.displayUnit)
+    setDpiInput(String(canvas.dpi ?? 300))
+  }, [
+    canvas.displayWidth,
+    canvas.displayHeight,
+    canvas.displayUnit,
+    canvas.dpi,
+    canvas.presetId,
+    canvas.width,
+    canvas.height,
+  ])
+
   const groupedPresets = useMemo(() => {
-    return presets.reduce<Record<PhotoStudioCanvasPreset["category"], PhotoStudioCanvasPreset[]>>(
+    return presets.reduce<
+      Record<PhotoStudioCanvasPreset["category"], PhotoStudioCanvasPreset[]>
+    >(
       (accumulator, preset) => {
         accumulator[preset.category].push(preset)
         return accumulator
@@ -105,7 +122,12 @@ export function PhotoStudioSettingsPanel({
     const width = Number(widthInput)
     const height = Number(heightInput)
     const dpi = unit === "px" ? null : Math.max(1, Number(dpiInput) || 300)
-    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    if (
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width <= 0 ||
+      height <= 0
+    ) {
       return
     }
 
@@ -124,7 +146,8 @@ export function PhotoStudioSettingsPanel({
           Canvas
         </div>
         <p className="mt-2 text-sm text-[var(--ps-text-muted)]">
-          Control the active page background, choose standard formats, or set a custom size.
+          Control the active page background, choose standard formats, or set a
+          custom size.
         </p>
       </div>
 
@@ -161,46 +184,58 @@ export function PhotoStudioSettingsPanel({
           </div>
         </section>
 
-        {(["quick", "instagram", "facebook", "youtube", "linkedin", "twitter", "print"] as const).map(
-          (category) => (
-            <section
-              key={category}
-              className="rounded-[24px] border border-white/8 bg-[var(--ps-panel-strong)] p-4"
-            >
-              <div className="text-xs font-semibold tracking-[0.18em] text-[var(--ps-text-dim)] uppercase">
-                {CATEGORY_TITLES[category]}
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                {groupedPresets[category].map((preset) => {
-                  const active = canvas.presetId === preset.id
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => onApplyPreset(preset.id)}
-                      className={cn(
-                        "rounded-[20px] border px-3 py-3 text-left transition",
-                        active
-                          ? "border-[#1ab6a8]/45 bg-[#123138] text-[#ebfffb]"
-                          : "border-white/8 bg-[#11181d] text-[var(--ps-text)] hover:border-[var(--ps-border-strong)] hover:bg-[#152126]"
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-medium">{preset.name}</div>
-                          <div className="mt-1 text-[11px] text-[var(--ps-text-muted)]">
-                            {formatPresetSize(preset)}
-                          </div>
+        {(
+          [
+            "quick",
+            "instagram",
+            "facebook",
+            "youtube",
+            "linkedin",
+            "twitter",
+            "print",
+          ] as const
+        ).map((category) => (
+          <section
+            key={category}
+            className="rounded-[24px] border border-white/8 bg-[var(--ps-panel-strong)] p-4"
+          >
+            <div className="text-xs font-semibold tracking-[0.18em] text-[var(--ps-text-dim)] uppercase">
+              {CATEGORY_TITLES[category]}
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              {groupedPresets[category].map((preset) => {
+                const active = canvas.presetId === preset.id
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onApplyPreset(preset.id)}
+                    className={cn(
+                      "rounded-[20px] border px-3 py-3 text-left transition",
+                      active
+                        ? "border-[#1ab6a8]/45 bg-[#123138] text-[#ebfffb]"
+                        : "border-white/8 bg-[#11181d] text-[var(--ps-text)] hover:border-[var(--ps-border-strong)] hover:bg-[#152126]"
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium">
+                          {preset.name}
                         </div>
-                        {active ? <Check className="mt-0.5 size-4 text-[#7af0df]" /> : null}
+                        <div className="mt-1 text-[11px] text-[var(--ps-text-muted)]">
+                          {formatPresetSize(preset)}
+                        </div>
                       </div>
-                    </button>
-                  )
-                })}
-              </div>
-            </section>
-          )
-        )}
+                      {active ? (
+                        <Check className="mt-0.5 size-4 text-[#7af0df]" />
+                      ) : null}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        ))}
 
         <section className="rounded-[24px] border border-white/8 bg-[var(--ps-panel-strong)] p-4">
           <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.18em] text-[var(--ps-text-dim)] uppercase">
@@ -209,7 +244,7 @@ export function PhotoStudioSettingsPanel({
           </div>
           <div className="mt-4 grid grid-cols-[1fr_1fr_auto] gap-3">
             <label className="grid gap-2">
-              <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--ps-text-dim)]">
+              <span className="text-[11px] font-medium tracking-[0.16em] text-[var(--ps-text-dim)] uppercase">
                 Width
               </span>
               <Input
@@ -223,7 +258,7 @@ export function PhotoStudioSettingsPanel({
             </label>
 
             <label className="grid gap-2">
-              <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--ps-text-dim)]">
+              <span className="text-[11px] font-medium tracking-[0.16em] text-[var(--ps-text-dim)] uppercase">
                 Height
               </span>
               <Input
@@ -237,7 +272,7 @@ export function PhotoStudioSettingsPanel({
             </label>
 
             <div className="grid gap-2">
-              <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--ps-text-dim)]">
+              <span className="text-[11px] font-medium tracking-[0.16em] text-[var(--ps-text-dim)] uppercase">
                 Swap
               </span>
               <Button
@@ -256,12 +291,14 @@ export function PhotoStudioSettingsPanel({
 
           <div className="mt-3 grid grid-cols-[1fr_1fr] gap-3">
             <label className="grid gap-2">
-              <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--ps-text-dim)]">
+              <span className="text-[11px] font-medium tracking-[0.16em] text-[var(--ps-text-dim)] uppercase">
                 Unit
               </span>
               <select
                 value={unit}
-                onChange={(event) => setUnit(event.target.value as PhotoStudioCanvasUnit)}
+                onChange={(event) =>
+                  setUnit(event.target.value as PhotoStudioCanvasUnit)
+                }
                 className="h-11 rounded-2xl border border-white/10 bg-black/20 px-3 text-sm text-[var(--ps-text)]"
               >
                 <option value="px">px</option>
@@ -276,7 +313,7 @@ export function PhotoStudioSettingsPanel({
               </div>
             ) : (
               <label className="grid gap-2">
-                <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--ps-text-dim)]">
+                <span className="text-[11px] font-medium tracking-[0.16em] text-[var(--ps-text-dim)] uppercase">
                   DPI
                 </span>
                 <Input
@@ -291,7 +328,7 @@ export function PhotoStudioSettingsPanel({
           </div>
 
           <div className="mt-4 rounded-[20px] border border-[#1ab6a8]/18 bg-[#102327] px-4 py-3">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#88d9cd]">
+            <div className="text-[11px] font-semibold tracking-[0.16em] text-[#88d9cd] uppercase">
               Pixel Preview
             </div>
             <div className="mt-1 text-sm text-[#e8fffb]">{previewLabel}</div>

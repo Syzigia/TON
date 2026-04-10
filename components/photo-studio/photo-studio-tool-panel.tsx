@@ -60,7 +60,9 @@ type PhotoStudioToolPanelProps = {
     fontWeight?: string
     fontStyle?: string
   }) => void
-  onAddShape: (kind: import("../../types/photo-studio").PhotoStudioShapeKind) => void
+  onAddShape: (
+    kind: import("../../types/photo-studio").PhotoStudioShapeKind
+  ) => void
   canvas: PhotoStudioCanvas
   canvasPresets: PhotoStudioCanvasPreset[]
   onApplyCanvasPreset: (presetId: string) => void
@@ -272,7 +274,6 @@ export function PhotoStudioToolPanel({
 
       {activePanel === "canvas" ? (
         <PhotoStudioSettingsPanel
-          key={`${canvas.width}-${canvas.height}-${canvas.displayUnit}-${canvas.displayWidth}-${canvas.displayHeight}-${canvas.dpi ?? "none"}-${canvas.presetId ?? "custom"}-${canvas.background}`}
           canvas={canvas}
           presets={canvasPresets}
           onApplyPreset={onApplyCanvasPreset}

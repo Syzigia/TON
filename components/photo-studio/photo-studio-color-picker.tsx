@@ -92,6 +92,12 @@ export function PhotoStudioColorPicker({
         className="w-[232px] rounded-2xl border border-white/10 bg-[var(--ps-panel-strong)] p-3 shadow-[var(--ps-shadow)]"
         sideOffset={8}
         align="start"
+        onPointerDownOutside={(event) => {
+          const target = event.target as HTMLElement | null
+          if (target?.closest(".react-colorful")) {
+            event.preventDefault()
+          }
+        }}
       >
         <HexColorPicker
           color={pickerColor}
