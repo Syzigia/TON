@@ -140,24 +140,15 @@ export const brandManualSpecSchema = z.object({
   }),
   pages: z
     .array(brandManualPageSpecSchema)
-    .min(5)
-    .max(9)
+    .min(3)
+    .max(12)
     .superRefine((pages, ctx) => {
-      const requiredTypes = ["cover", "logo", "color", "typography"] as const
-      for (const type of requiredTypes) {
-        if (!pages.some((page) => page.type === type)) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ["pages"],
-            message: `Missing required page type "${type}".`,
-          })
-        }
-      }
-      if (!pages.some((page) => page.type === "composition" || page.type === "applications")) {
+      // Cover is the only truly required page
+      if (!pages.some((page) => page.type === "cover")) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["pages"],
-          message: "Include at least one composition or applications page.",
+          message: `Missing required page type "cover".`,
         })
       }
       for (const page of pages) {
@@ -184,7 +175,7 @@ export const brandManualSpecSchema = z.object({
     secondaryUsage: shortLine,
     accentUsage: shortLine,
   }).optional(),
-  toneAttributes: z.array(captionLine).min(3).max(5).optional(),
+  toneAttributes: z.array(captionLine).min(1).max(6).optional(),
   logoRules: z.object({
     clearSpace: shortLine,
     minSize: shortLine,
@@ -194,17 +185,17 @@ export const brandManualSpecSchema = z.object({
   typographyRules: z.object({
     headingExample: captionLine,
     bodyExample: paragraphLine,
-    hierarchy: z.array(shortLine).length(3),
+    hierarchy: z.array(shortLine).min(1).max(5),
     spacingRule: shortLine,
   }).optional(),
   compositionRules: z.object({
-    principles: z.array(shortLine).min(3).max(4),
+    principles: z.array(shortLine).min(1).max(6),
     dividerMotif: captionLine,
     shapeLanguage: captionLine,
     spacingLogic: shortLine,
   }).optional(),
-  dos: z.array(shortLine).length(3).optional(),
-  donts: z.array(shortLine).length(3).optional(),
+  dos: z.array(shortLine).min(1).max(5).optional(),
+  donts: z.array(shortLine).min(1).max(5).optional(),
   applicationCards: z
     .array(
       z.object({
@@ -212,7 +203,7 @@ export const brandManualSpecSchema = z.object({
         description: shortLine,
       })
     )
-    .length(3).optional(),
+    .min(1).max(4).optional(),
 })
 
 export type BrandManualSpec = z.infer<typeof brandManualSpecSchema>
@@ -350,9 +341,8 @@ PAGE TEMPLATE OPTIONS:
 ${templateOptions}
 
 PAGE STRUCTURE RULES:
-- Pick exactly ${initData.pageCount} pages unless the content would be obviously weaker; never go outside 5-9 pages.
-- Required page types: cover, logo, color, typography.
-- Include at least one composition or applications page.
+- Aim for ${initData.pageCount} pages but use 3-12 if the content benefits from it.
+- Required: cover page. Strongly recommended: logo, color, typography.
 - Each page.template must match its page.type.
 - Cover and logo pages must use the real logo; logoRole must not be none.
 
@@ -382,7 +372,7 @@ FIELD CONSTRAINTS
 • all copyBlocks    → max 220 chars each
 • goal/highlights   → max 72 chars each
 • captions/labels   → max 40 chars each
-• pages             → 5-9 pages. Recommended order: Cover → Brand Essence → Logo System → Color System → Typography → Composition → Applications/Rules.
+• pages             → 3-12 pages. Recommended order: Cover → Brand Essence → Logo System → Color System → Typography → Composition → Applications/Rules.
 • template          → must be one of PAGE TEMPLATE OPTIONS and must match the page type.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

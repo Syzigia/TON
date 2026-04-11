@@ -1,6 +1,8 @@
 import { createWorkflow } from "@mastra/core/workflows"
 import z from "zod"
 
+import { templateStyleIds } from "./templates/template-styles"
+
 import { selectReferenceStylesStep } from "./steps/select-reference-styles"
 import { generateManualSpecStep } from "./steps/generate-manual-spec"
 import { renderPhotoStudioDocumentStep } from "./steps/render-photo-studio-document"
@@ -25,7 +27,8 @@ export const brandManualWorkflow = createWorkflow({
       accent: z.array(z.string()).min(1).max(2),
     }),
     documentName: z.string(),
-    pageCount: z.number().int().min(5).max(9),
+    templateStyle: z.enum(templateStyleIds).default("pitch-deck"),
+    pageCount: z.number().int().min(3).max(12),
     warnings: z.array(z.string()),
   }),
   outputSchema: z.object({

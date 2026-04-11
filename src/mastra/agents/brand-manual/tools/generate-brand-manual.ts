@@ -67,7 +67,7 @@ export function normalizeRequestedPageCount(value: number | undefined) {
     return 7
   }
 
-  return Math.max(5, Math.min(9, Math.round(value)))
+  return Math.max(3, Math.min(12, Math.round(value)))
 }
 
 export function normalizeBrandPalette(input: {
@@ -249,6 +249,7 @@ export const generateBrandManualTool = createTool({
       accent: z.array(z.string()).max(2).optional(),
     }),
     documentName: z.string().optional(),
+    templateStyle: z.enum(["pitch-deck", "brutalist", "swiss-editorial"]).optional(),
     pageCount: z.number().optional(),
   }),
   outputSchema: z.object({
@@ -302,6 +303,7 @@ export const generateBrandManualTool = createTool({
           logoAnalysis: preparedLogo.logoAnalysis,
           palette,
           documentName,
+          templateStyle: input.templateStyle ?? "pitch-deck",
           pageCount,
           warnings,
         },

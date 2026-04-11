@@ -5,7 +5,7 @@ import { createRectLayer, createTextLayer, mixHex } from "../primitives"
 export const compositionShapeSystemSlotsSchema = z.object({
   title: z.string().min(1).max(40),
   intro: z.string().min(1).max(220),
-  principles: z.array(z.string().min(1).max(72)).min(3).max(4),
+  principles: z.array(z.string().min(1).max(72)).min(1).max(6),
   dividerMotif: z.string().min(1).max(40),
   shapeLanguage: z.string().min(1).max(40),
   spacingLogic: z.string().min(1).max(72),

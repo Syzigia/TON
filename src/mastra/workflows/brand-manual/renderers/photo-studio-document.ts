@@ -32,6 +32,7 @@ import {
   type BrandManualStylePack,
 } from "../templates/style-packs"
 import { getTemplateById } from "../templates/registry"
+import type { TemplateStyleId } from "../templates/template-styles"
 
 export type BrandManualPalette = {
   primary: string[]
@@ -54,6 +55,7 @@ type PersistBrandManualDocumentParams = {
   logoPath: string
   palette: BrandManualPalette
   spec: BrandManualSpec
+  templateStyle?: TemplateStyleId
   referenceIds: string[]
   warnings: string[]
 }
@@ -449,7 +451,7 @@ function buildCoverPage(
       y: Math.round(H * 0.33),
       width: Math.round(W * 0.38),
       height: Math.round(H * 0.07),
-      text: spec.copyBlocks.coverIntro,
+      text: spec.copyBlocks?.coverIntro ?? "",
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.0105),
       lineHeight: 1.28,
@@ -516,7 +518,7 @@ function buildEssencePage(
       y: Math.round(H * 0.182),
       width: Math.round(W * 0.4),
       height: Math.round(H * 0.115),
-      text: spec.copyBlocks.essenceParagraph,
+      text: spec.copyBlocks?.essenceParagraph ?? "",
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.012),
       lineHeight: 1.28,
@@ -557,7 +559,7 @@ function buildEssencePage(
       fill: subtleColor,
     }),
     // Tone chips
-    ...spec.toneAttributes.map((attribute, index) =>
+    ...(spec.toneAttributes || []).map((attribute, index) =>
       createRectLayer({
         name: `tone chip ${index + 1}`,
         x: Math.round(W * 0.63),
@@ -568,7 +570,7 @@ function buildEssencePage(
         radius: Math.round(H * 0.022),
       })
     ),
-    ...spec.toneAttributes.map((attribute, index) =>
+    ...(spec.toneAttributes || []).map((attribute, index) =>
       createTextLayer({
         name: `tone chip label ${index + 1}`,
         x: Math.round(W * 0.645),
@@ -631,7 +633,7 @@ function buildLogoPage(
       y: Math.round(H * 0.16),
       width: Math.round(W * 0.4),
       height: Math.round(H * 0.09),
-      text: spec.copyBlocks.logoParagraph,
+      text: spec.copyBlocks?.logoParagraph ?? "",
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.011),
       lineHeight: 1.25,
@@ -833,7 +835,7 @@ function buildColorPage(
       y: Math.round(H * 0.155),
       width: Math.round(W * 0.38),
       height: Math.round(H * 0.09),
-      text: spec.copyBlocks.colorParagraph,
+      text: spec.copyBlocks?.colorParagraph ?? "",
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.011),
       lineHeight: 1.24,
@@ -846,21 +848,21 @@ function buildColorPage(
     {
       title: "Primary",
       colors: palette.primary,
-      note: spec.paletteRoles.primaryUsage,
+      note: spec.paletteRoles?.primaryUsage ?? "",
       x: mX,
       y: Math.round(H * 0.3),
     },
     {
       title: "Secondary",
       colors: palette.secondary,
-      note: spec.paletteRoles.secondaryUsage,
+      note: spec.paletteRoles?.secondaryUsage ?? "",
       x: mX + swatchGroupW + Math.round(W * 0.03),
       y: Math.round(H * 0.3),
     },
     {
       title: "Accent",
       colors: palette.accent,
-      note: spec.paletteRoles.accentUsage,
+      note: spec.paletteRoles?.accentUsage ?? "",
       x: mX + (swatchGroupW + Math.round(W * 0.03)) * 2,
       y: Math.round(H * 0.3),
     },
@@ -967,7 +969,7 @@ function buildTypographyPage(
       y: Math.round(H * 0.155),
       width: Math.round(W * 0.38),
       height: Math.round(H * 0.09),
-      text: spec.copyBlocks.typographyParagraph,
+      text: spec.copyBlocks?.typographyParagraph ?? "",
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.011),
       lineHeight: 1.24,
@@ -1011,7 +1013,7 @@ function buildTypographyPage(
       y: cardTop + Math.round(H * 0.115),
       width: Math.round(W * 0.305),
       height: Math.round(H * 0.2),
-      text: spec.typographyRules.headingExample,
+      text: spec.typographyRules?.headingExample ?? "Aa",
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.038 * pack.headingScale),
       fontWeight: "700",
@@ -1023,7 +1025,7 @@ function buildTypographyPage(
       x: headingCardX + Math.round(W * 0.036),
       y: cardTop + Math.round(H * 0.44),
       width: Math.round(W * 0.305),
-      text: spec.typographyRules.spacingRule,
+      text: spec.typographyRules?.spacingRule ?? "",
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.01),
       lineHeight: 1.18,
@@ -1047,13 +1049,13 @@ function buildTypographyPage(
       y: cardTop + Math.round(H * 0.115),
       width: Math.round(W * 0.335),
       height: Math.round(H * 0.15),
-      text: spec.typographyRules.bodyExample,
+      text: spec.typographyRules?.bodyExample ?? "Aa",
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.011),
       lineHeight: 1.28,
       fill: textColor,
     }),
-    ...spec.typographyRules.hierarchy.map((item, index) =>
+    ...(spec.typographyRules?.hierarchy || []).map((item, index) =>
       createTextLayer({
         name: `hierarchy item ${index + 1}`,
         x: bodyCardX + Math.round(W * 0.036),
@@ -1123,7 +1125,7 @@ function buildCompositionPage(
       y: Math.round(H * 0.155),
       width: Math.round(W * 0.38),
       height: Math.round(H * 0.09),
-      text: spec.copyBlocks.compositionParagraph,
+      text: spec.copyBlocks?.compositionParagraph ?? "",
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.011),
       lineHeight: 1.24,
@@ -1184,7 +1186,7 @@ function buildCompositionPage(
       x: canvasCardX + Math.round(canvasCardW * 0.17),
       y: canvasCardY + Math.round(canvasCardH * 0.77),
       width: Math.round(canvasCardW * 0.6),
-      text: spec.compositionRules.dividerMotif,
+      text: spec.compositionRules?.dividerMotif ?? "",
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.016),
       fontWeight: "700",
@@ -1200,7 +1202,7 @@ function buildCompositionPage(
       fill: pack.isDark ? "#1C1C1C" : mixHex(pack.panelFill, "#FFFFFF", 0.22),
       radius: pack.cardRadius,
     }),
-    ...spec.compositionRules.principles.map((item, index) =>
+    ...(spec.compositionRules?.principles || []).map((item, index) =>
       createTextLayer({
         name: `principle ${index + 1}`,
         x: rulesCardX + Math.round(rulesCardW * 0.11),
@@ -1219,7 +1221,7 @@ function buildCompositionPage(
       x: rulesCardX + Math.round(rulesCardW * 0.11),
       y: canvasCardY + Math.round(canvasCardH * 0.6),
       width: Math.round(rulesCardW * 0.78),
-      text: `Shape language\n${spec.compositionRules.shapeLanguage}`,
+      text: `Shape language\n${(spec.compositionRules?.shapeLanguage ?? "")}`,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.016),
       fontWeight: "700",
@@ -1231,7 +1233,7 @@ function buildCompositionPage(
       x: rulesCardX + Math.round(rulesCardW * 0.11),
       y: canvasCardY + Math.round(canvasCardH * 0.77),
       width: Math.round(rulesCardW * 0.78),
-      text: `Spacing logic\n${spec.compositionRules.spacingLogic}`,
+      text: `Spacing logic\n${(spec.compositionRules?.spacingLogic ?? "")}`,
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.01),
       lineHeight: 1.18,
@@ -1282,7 +1284,7 @@ function buildApplicationsPage(
       y: Math.round(H * 0.155),
       width: Math.round(W * 0.4),
       height: Math.round(H * 0.09),
-      text: spec.copyBlocks.applicationsParagraph,
+      text: spec.copyBlocks?.applicationsParagraph ?? "",
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.011),
       lineHeight: 1.24,
@@ -1480,7 +1482,7 @@ function buildRulesPage(
       y: Math.round(H * 0.155),
       width: Math.round(W * 0.44),
       height: Math.round(H * 0.08),
-      text: spec.logoRules.lockupGuidance,
+      text: spec.logoRules?.lockupGuidance ?? "",
       fontFamily: spec.fontPair.body,
       fontSize: Math.round(H * 0.011),
       lineHeight: 1.22,
@@ -1648,6 +1650,7 @@ function buildBrandManualDocument(params: {
   logo: BrandManualLogoAsset
   palette: BrandManualPalette
   spec: BrandManualSpec
+  templateStyle?: TemplateStyleId
   warnings: string[]
 }): BuiltBrandManualDocument {
   const pack = brandManualStylePacks[params.spec.stylePack]
@@ -1662,7 +1665,7 @@ function buildBrandManualDocument(params: {
   const documentId = crypto.randomUUID()
 
   const pages = params.spec.pages.map((manualPage) => {
-    const template = getTemplateById(manualPage.template)
+    const template = getTemplateById(manualPage.template, params.templateStyle)
     if (template && "slots" in manualPage && manualPage.slots) {
       const isCover = manualPage.type === "cover"
       const { page, W, H, mX, mY } = buildPageShell({
@@ -1864,6 +1867,7 @@ export async function persistBrandManualDocument(
     logo,
     palette: params.palette,
     spec: params.spec,
+    templateStyle: params.templateStyle,
     warnings: params.warnings,
   })
   const saved = await writePhotoStudioDocument(params.filesystem, built.document)

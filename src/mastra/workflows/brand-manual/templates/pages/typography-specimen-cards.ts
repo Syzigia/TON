@@ -7,7 +7,7 @@ export const typographySpecimenCardsSlotsSchema = z.object({
   intro: z.string().min(1).max(220),
   headingExample: z.string().min(1).max(40),
   bodyExample: z.string().min(1).max(220),
-  hierarchy: z.array(z.string().min(1).max(72)).length(3),
+  hierarchy: z.array(z.string().min(1).max(72)).min(1).max(5),
   spacingRule: z.string().min(1).max(72),
 })
 

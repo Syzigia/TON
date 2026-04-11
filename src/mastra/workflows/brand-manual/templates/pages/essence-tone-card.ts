@@ -6,7 +6,7 @@ export const essenceToneCardSlotsSchema = z.object({
   title: z.string().min(1).max(40),
   intro: z.string().min(1).max(220),
   body: z.string().min(1).max(220),
-  toneAttributes: z.array(z.string().min(1).max(40)).min(3).max(5),
+  toneAttributes: z.array(z.string().min(1).max(40)).min(1).max(6),
 })
 
 export type EssenceToneCardSlots = z.infer<typeof essenceToneCardSlotsSchema>

@@ -5,8 +5,8 @@ import { createRectLayer, createTextLayer, createImageLayer, createLineLayer, mi
 export const rulesDosDontsGridSlotsSchema = z.object({
   title: z.string().min(1).max(40),
   intro: z.string().min(1).max(220),
-  dos: z.array(z.string().min(1).max(72)).length(3),
-  donts: z.array(z.string().min(1).max(72)).length(3),
+  dos: z.array(z.string().min(1).max(72)).min(1).max(5),
+  donts: z.array(z.string().min(1).max(72)).min(1).max(5),
 })
 
 export type RulesDosDontsGridSlots = z.infer<typeof rulesDosDontsGridSlotsSchema>

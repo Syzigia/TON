@@ -31,6 +31,7 @@ export const renderPhotoStudioDocumentStep = createStep({
       const initData = getInitData<{
         brandName: string
         documentName: string
+        templateStyle?: string
         logoPath: string
         logoAnalysis: {
           format: string
@@ -55,6 +56,7 @@ export const renderPhotoStudioDocumentStep = createStep({
         logoPath: initData.logoPath,
         palette: initData.palette,
         spec: inputData.spec,
+        templateStyle: (initData.templateStyle as any) ?? "pitch-deck",
         referenceIds: inputData.references.referenceIds,
         warnings: initData.warnings,
       })

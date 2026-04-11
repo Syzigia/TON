@@ -8,9 +8,9 @@ export const applicationsMockupCardsSlotsSchema = z.object({
   cards: z.array(z.object({
     title: z.string().min(1).max(40),
     description: z.string().min(1).max(72),
-  })).length(3),
-  dos: z.array(z.string().min(1).max(72)).length(3),
-  donts: z.array(z.string().min(1).max(72)).length(3),
+  })).min(1).max(4),
+  dos: z.array(z.string().min(1).max(72)).min(1).max(5),
+  donts: z.array(z.string().min(1).max(72)).min(1).max(5),
 })
 
 export type ApplicationsMockupCardsSlots = z.infer<typeof applicationsMockupCardsSlotsSchema>

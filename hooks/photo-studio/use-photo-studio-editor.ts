@@ -233,24 +233,30 @@ async function downloadDataUrlAsFile(dataUrl: string, fileName: string) {
   await downloadBlobAsFile(blob, fileName)
 }
 
-async function buildPdfBlobFromImages(imageDataUrls: string[]) {
+async function buildPdfBlobFromImages(
+  imageDataUrls: Array<{
+    dataUrl: string
+    pointsWidth: number
+    pointsHeight: number
+  }>
+) {
   if (!imageDataUrls.length) {
     throw new Error("No pages available for PDF export")
   }
 
   const pdf = await PDFDocument.create()
 
-  for (const imageDataUrl of imageDataUrls) {
-    const imageResponse = await fetch(imageDataUrl)
+  for (const pageInfo of imageDataUrls) {
+    const imageResponse = await fetch(pageInfo.dataUrl)
     const imageBytes = await imageResponse.arrayBuffer()
     const image = await pdf.embedPng(imageBytes)
 
-    const page = pdf.addPage([image.width, image.height])
+    const page = pdf.addPage([pageInfo.pointsWidth, pageInfo.pointsHeight])
     page.drawImage(image, {
       x: 0,
       y: 0,
-      width: image.width,
-      height: image.height,
+      width: pageInfo.pointsWidth,
+      height: pageInfo.pointsHeight,
     })
   }
 
@@ -2942,7 +2948,11 @@ export function usePhotoStudioEditor({
           ? exportDocument.pages
           : [activePage]
         const baseName = normalizeExportBaseName(fileName)
-        const imageDataUrlsForPdf: string[] = []
+        const imageDataUrlsForPdf: Array<{
+          dataUrl: string
+          pointsWidth: number
+          pointsHeight: number
+        }> = []
         let currentlyRenderedPageId = originalActivePageId
 
         for (const [index, page] of pagesToExport.entries()) {
@@ -3005,7 +3015,12 @@ export function usePhotoStudioEditor({
           }
 
           if (format === "pdf") {
-            imageDataUrlsForPdf.push(dataUrl)
+            const dpi = page.canvas.dpi || 72
+            imageDataUrlsForPdf.push({
+              dataUrl,
+              pointsWidth: (bounds.width * 72) / dpi,
+              pointsHeight: (bounds.height * 72) / dpi,
+            })
             continue
           }
 
