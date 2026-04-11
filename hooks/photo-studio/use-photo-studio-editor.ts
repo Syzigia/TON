@@ -987,6 +987,31 @@ export function usePhotoStudioEditor({
       setAssetLoadError(null)
 
       try {
+        const imageLayers = currentPage.layers.order.flatMap((layerId) => {
+          const layer = currentPage.layers.entities[layerId]
+          if (layer?.type !== "image") return []
+          return [
+            {
+              layerId,
+              name: layer.name,
+              workspacePath: layer.workspacePath,
+              sourceKind: layer.sourceKind ?? "workspace",
+              sourceUrl: layer.sourceUrl ?? null,
+              tintColor: layer.tintColor ?? null,
+              transform: layer.transform,
+            },
+          ]
+        })
+        console.info("[photo-studio] hydrate:page", {
+          documentId: document.id,
+          documentName: document.name,
+          pageId: currentPage.id,
+          pageName: currentPage.name,
+          projectId,
+          imageLayerCount: imageLayers.length,
+          imageLayers,
+        })
+
         const result = await loadPhotoStudioPageIntoCanvas({
           fabricModule,
           canvas,
@@ -994,9 +1019,19 @@ export function usePhotoStudioEditor({
           projectId,
         })
         if (result.failedAssetPaths.length) {
+          console.warn("[photo-studio] hydrate:failed-assets", {
+            documentId: document.id,
+            pageId: currentPage.id,
+            failedAssetPaths: result.failedAssetPaths,
+          })
           setLastAttemptedAssetPath(result.failedAssetPaths[0] ?? null)
+          const failedPaths = result.failedAssetPaths.slice(0, 3).join(", ")
+          const suffix =
+            result.failedAssetPaths.length > 3
+              ? ` and ${result.failedAssetPaths.length - 3} more`
+              : ""
           setAssetLoadError(
-            "One or more project assets could not be rendered on the canvas."
+            `One or more project assets could not be rendered on the canvas: ${failedPaths}${suffix}.`
           )
         }
         syncSelectionFromCanvas()

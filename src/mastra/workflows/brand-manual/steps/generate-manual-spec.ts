@@ -8,6 +8,13 @@ import {
   brandManualFontFamilies,
   brandManualStylePacks,
 } from "../templates/style-packs"
+import {
+  brandManualLayoutTemplateIds,
+  brandManualLayoutTemplates,
+  brandManualLogoRoles,
+  brandManualPageTypes,
+  templateMatchesPageType,
+} from "../templates/layout-templates"
 import { referenceSelectionSchema } from "./select-reference-styles"
 
 /** S3 prefix where brand manual reference PDFs are stored (shared, not user-scoped). */
@@ -19,6 +26,27 @@ const paragraphLine = z.string().min(1).max(220)
 const stylePackIds = Object.keys(brandManualStylePacks) as Array<
   keyof typeof brandManualStylePacks
 >
+
+export const brandManualPageSpecSchema = z
+  .object({
+    type: z.enum(brandManualPageTypes),
+    template: z.enum(brandManualLayoutTemplateIds),
+    title: captionLine,
+    goal: shortLine,
+    highlights: z.array(shortLine).min(2).max(4),
+    logoRole: z.enum(brandManualLogoRoles),
+  })
+  .superRefine((page, ctx) => {
+    if (!templateMatchesPageType(page.template, page.type)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["template"],
+        message: `Template "${page.template}" does not match page type "${page.type}".`,
+      })
+    }
+  })
+
+export type BrandManualPageSpec = z.infer<typeof brandManualPageSpecSchema>
 
 // Supported canvas formats for brand manuals.
 // portrait = tall traditional brand book; landscape = wide modern/presentation format.
@@ -38,15 +66,38 @@ export const brandManualSpecSchema = z.object({
     heading: z.enum(brandManualFontFamilies),
     body: z.enum(brandManualFontFamilies),
   }),
-  pageDefinitions: z
-    .array(
-      z.object({
-        title: captionLine,
-        goal: shortLine,
-        highlights: z.array(shortLine).min(2).max(4),
-      })
-    )
-    .length(7),
+  pages: z
+    .array(brandManualPageSpecSchema)
+    .min(5)
+    .max(9)
+    .superRefine((pages, ctx) => {
+      const requiredTypes = ["cover", "logo", "color", "typography"] as const
+      for (const type of requiredTypes) {
+        if (!pages.some((page) => page.type === type)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["pages"],
+            message: `Missing required page type "${type}".`,
+          })
+        }
+      }
+      if (!pages.some((page) => page.type === "composition" || page.type === "applications")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["pages"],
+          message: "Include at least one composition or applications page.",
+        })
+      }
+      for (const page of pages) {
+        if ((page.type === "cover" || page.type === "logo") && page.logoRole === "none") {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["pages"],
+            message: `${page.type} pages must use the logo.`,
+          })
+        }
+      }
+    }),
   copyBlocks: z.object({
     coverIntro: paragraphLine,
     essenceParagraph: paragraphLine,
@@ -155,6 +206,7 @@ export const generateManualSpecStep = createStep({
       brandName: string
       brandDescription: string
       brandTone: string
+      pageCount: number
       logoAnalysis: {
         format: string
         width: number | null
@@ -177,6 +229,19 @@ export const generateManualSpecStep = createStep({
       })
       .join("\n")
 
+    const templateOptions = brandManualPageTypes
+      .map((pageType) => {
+        const templates = Object.values(brandManualLayoutTemplates)
+          .filter((template) => template.pageType === pageType)
+          .map(
+            (template) =>
+              `  - ${template.id}: ${template.description} Logo roles: ${template.logoRoles.join(", ")}.`
+          )
+          .join("\n")
+        return `${pageType}:\n${templates}`
+      })
+      .join("\n\n")
+
     const prompt = `
 You are designing a brand manual for a creative editor (Photo Studio).
 The output will be rendered into real pages with text, color swatches, logo placements, and shape blocks.
@@ -188,6 +253,7 @@ BRAND INPUT
 Brand name      : ${initData.brandName}
 Description     : ${initData.brandDescription}
 Tone            : ${initData.brandTone}
+Target pages    : ${initData.pageCount}
 Primary palette : ${initData.palette.primary.join(", ")}
 Secondary color : ${initData.palette.secondary.join(", ")}
 Accent color    : ${initData.palette.accent.join(", ")}
@@ -207,6 +273,16 @@ ${inputData.referenceSummaries.map((summary, i) => `Reference ${i + 1}:\n${summa
 STYLE PACK OPTIONS (pick one):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ${stylePackOptions}
+
+PAGE TEMPLATE OPTIONS:
+${templateOptions}
+
+PAGE STRUCTURE RULES:
+- Pick exactly ${initData.pageCount} pages unless the content would be obviously weaker; never go outside 5-9 pages.
+- Required page types: cover, logo, color, typography.
+- Include at least one composition or applications page.
+- Each page.template must match its page.type.
+- Cover and logo pages must use the real logo; logoRole must not be none.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 CANVAS FORMAT OPTIONS (pick one):
@@ -234,7 +310,8 @@ FIELD CONSTRAINTS
 • all copyBlocks    → max 220 chars each
 • goal/highlights   → max 72 chars each
 • captions/labels   → max 40 chars each
-• Page order (fixed): Cover → Brand Essence → Logo System → Color System → Typography → Composition → Applications
+• pages             → 5-9 pages. Recommended order: Cover → Brand Essence → Logo System → Color System → Typography → Composition → Applications/Rules.
+• template          → must be one of PAGE TEMPLATE OPTIONS and must match the page type.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 QUALITY REQUIREMENTS
@@ -265,18 +342,54 @@ QUALITY REQUIREMENTS
       }
     }
 
+    async function generateSpecFromMessage(messageInput: string | Array<{
+      role: "user"
+      content: UserContentPart[]
+    }>) {
+      const result = await brandManualPlannerAgent.generate(messageInput, {
+        structuredOutput: {
+          schema: brandManualSpecSchema,
+          // Gemini/OpenRouter rejects provider-native response_format for this
+          // multimodal planner call, so inject the JSON schema into the prompt
+          // and keep Zod validation local in Mastra.
+          jsonPromptInjection: true,
+        },
+      })
+      return await result.object
+    }
+
     // If we only have text (no PDFs loaded), pass the prompt as a plain string (faster path)
     const messageInput =
       userContent.length === 1 && userContent[0]?.type === "text"
         ? (userContent[0] as TextPart).text
         : [{ role: "user" as const, content: userContent }]
 
-    const result = await brandManualPlannerAgent.generate(messageInput, {
-      structuredOutput: { schema: brandManualSpecSchema },
+    let spec: BrandManualSpec
+    try {
+      spec = await generateSpecFromMessage(messageInput)
+    } catch (error) {
+      if (userContent.length === 1) throw error
+      spec = await generateSpecFromMessage(
+        `${prompt}\n\nPDF attachment fallback: the provider rejected attached reference PDFs for this request. Use only the reference summaries above for visual direction.`
+      )
+    }
+
+    console.info("[brand-manual] planner:spec", {
+      brandName: initData.brandName,
+      stylePack: spec.stylePack,
+      canvasFormat: spec.canvasFormat,
+      pageCount: spec.pages.length,
+      pages: spec.pages.map((page) => ({
+        type: page.type,
+        template: page.template,
+        title: page.title,
+        logoRole: page.logoRole,
+      })),
+      references: inputData.referenceIds,
     })
 
     return {
-      spec: await result.object,
+      spec,
       references: inputData,
     }
   },

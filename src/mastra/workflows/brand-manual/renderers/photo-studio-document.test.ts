@@ -17,37 +17,62 @@ const sampleSpec: BrandManualSpec = {
     heading: "Helvetica Neue",
     body: "Arial",
   },
-  pageDefinitions: [
-    { title: "Cover", goal: "Brand foundation", highlights: ["Logo", "Intro"] },
+  pages: [
     {
+      type: "cover",
+      template: "cover-split-monolith",
+      title: "Cover",
+      goal: "Brand foundation",
+      highlights: ["Logo", "Intro"],
+      logoRole: "hero",
+    },
+    {
+      type: "essence",
+      template: "essence-tone-card",
       title: "Brand Essence",
       goal: "Define tone",
       highlights: ["Mission", "Attributes"],
+      logoRole: "badge",
     },
     {
+      type: "logo",
+      template: "logo-clearspace-lab",
       title: "Logo System",
       goal: "Control usage",
       highlights: ["Clear space", "Lockups"],
+      logoRole: "system",
     },
     {
+      type: "color",
+      template: "color-swatch-matrix",
       title: "Color System",
       goal: "Define palette",
       highlights: ["Primary", "Accent"],
+      logoRole: "none",
     },
     {
+      type: "typography",
+      template: "typography-specimen-cards",
       title: "Typography",
       goal: "Set hierarchy",
       highlights: ["Heading", "Body"],
+      logoRole: "none",
     },
     {
+      type: "composition",
+      template: "composition-grid-lab",
       title: "Composition",
       goal: "Guide layouts",
       highlights: ["Spacing", "Shapes"],
+      logoRole: "none",
     },
     {
+      type: "applications",
+      template: "applications-mockup-cards",
       title: "Applications",
       goal: "Show usage",
       highlights: ["Do", "Don't"],
+      logoRole: "badge",
     },
   ],
   copyBlocks: {
@@ -135,7 +160,7 @@ const pngLogo = Buffer.from(
   "base64"
 )
 
-test("buildBrandManualDocument creates a valid seven-page Photo Studio document", () => {
+test("buildBrandManualDocument creates a valid section-driven Photo Studio document", () => {
   const result = buildBrandManualDocument({
     documentName: "Atlas Brand Manual",
     logo: {
@@ -154,8 +179,10 @@ test("buildBrandManualDocument creates a valid seven-page Photo Studio document"
   })
 
   assert.equal(result.document.version, 7)
-  assert.equal(result.document.pages.length, 7)
+  assert.equal(result.document.pages.length, sampleSpec.pages.length)
   assert.equal(result.document.activePageId, result.document.pages[0]?.id)
+
+  let logoLayerCount = 0
 
   for (const page of result.document.pages) {
     assert.doesNotMatch(page.canvas.background, /linear-gradient/)
@@ -164,10 +191,49 @@ test("buildBrandManualDocument creates a valid seven-page Photo Studio document"
       const layer = page.layers.entities[layerId]
       assert.ok(layer)
       assert.match(layer.type, /^(text|image|shape)$/)
+      if (layer.type === "image" && layer.workspacePath === "logos/atlas.svg") {
+        logoLayerCount += 1
+      }
       if ("fill" in layer) {
         assert.doesNotMatch(layer.fill, /linear-gradient/)
       }
     }
+  }
+
+  assert.ok(logoLayerCount >= 2)
+})
+
+test("buildBrandManualDocument preserves original SVG colors on main logo placements", () => {
+  const darkSpec: BrandManualSpec = {
+    ...sampleSpec,
+    stylePack: "dark-minimal",
+  }
+
+  const result = buildBrandManualDocument({
+    documentName: "Atlas Brand Manual",
+    logo: {
+      path: "logos/atlas.svg",
+      width: 240,
+      height: 80,
+      isSvg: true,
+    },
+    palette: {
+      primary: ["#0F172A"],
+      secondary: ["#D8E3F0"],
+      accent: ["#22C55E"],
+    },
+    spec: darkSpec,
+    warnings: [],
+  })
+
+  const coverPage = result.document.pages[0]
+  assert.ok(coverPage)
+  const coverLogo = Object.values(coverPage.layers.entities).find(
+    (layer) => layer.type === "image" && layer.name === "cover logo"
+  )
+  assert.equal(coverLogo?.type, "image")
+  if (coverLogo?.type === "image") {
+    assert.equal(coverLogo.tintColor, null)
   }
 })
 

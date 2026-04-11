@@ -39,7 +39,7 @@ SCHEMA FIELDS — what each field means:
   • intro              : 1–2 sentence teaser for the cover page. NOT a generic description. 220 chars max.
   • fontPair.heading   : The display font for all large headings. Must match the brand's personality.
   • fontPair.body      : The readable font for all body text. Should pair well with heading.
-  • pageDefinitions    : Exactly 7 pages in order: Cover, Brand Essence, Logo System, Color System, Typography, Composition, Applications.
+  • pages              : 5-9 pages selected from allowed templates. Include cover, logo, color, typography, and at least one composition or applications page.
     - title            : Short descriptive page name (40 chars max, NOT just "Cover" or "Page 1").
     - goal             : One-line purpose of this page (72 chars max).
     - highlights       : 2–4 short bullet points of key content on this page (72 chars max each).

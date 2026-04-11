@@ -25,7 +25,7 @@ export const brandManualWorkflow = createWorkflow({
       accent: z.array(z.string()).min(1).max(2),
     }),
     documentName: z.string(),
-    pageCount: z.number(),
+    pageCount: z.number().int().min(5).max(9),
     warnings: z.array(z.string()),
   }),
   outputSchema: z.object({

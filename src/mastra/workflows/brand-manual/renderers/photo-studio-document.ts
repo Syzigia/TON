@@ -22,7 +22,10 @@ import {
   getPhotoStudioDocumentPath,
   writePhotoStudioDocument,
 } from "@/src/server/projects/photo-studio"
-import type { BrandManualSpec } from "../steps/generate-manual-spec"
+import type {
+  BrandManualPageSpec,
+  BrandManualSpec,
+} from "../steps/generate-manual-spec"
 import type { BrandManualCanvasFormat } from "../steps/generate-manual-spec"
 import {
   brandManualStylePacks,
@@ -337,6 +340,7 @@ function buildCoverPage(
   spec: BrandManualSpec,
   pack: BrandManualStylePack,
   format: BrandManualCanvasFormat,
+  manualPage: BrandManualPageSpec,
   title: string
 ) {
   const { page, W, H, mX, mY } = buildPageShell({
@@ -403,7 +407,7 @@ function buildCoverPage(
       x: mX,
       y: Math.round(H * 0.072),
       width: Math.round(W * 0.3),
-      text: spec.pageDefinitions[0].goal.toUpperCase(),
+      text: manualPage.goal.toUpperCase(),
       fontFamily: pack.bodyFont,
       fontSize: Math.round(H * 0.01),
       fontWeight: "700",
@@ -473,6 +477,7 @@ function buildEssencePage(
   spec: BrandManualSpec,
   pack: BrandManualStylePack,
   format: BrandManualCanvasFormat,
+  manualPage: BrandManualPageSpec,
   title: string
 ) {
   const { page, W, H, mX, mY } = buildPageShell({
@@ -490,7 +495,7 @@ function buildEssencePage(
       x: mX,
       y: mY,
       width: Math.round(W * 0.38),
-      text: spec.pageDefinitions[1].title,
+      text: manualPage.title,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.032 * pack.headingScale),
       fontWeight: "700",
@@ -595,6 +600,7 @@ function buildLogoPage(
   spec: BrandManualSpec,
   pack: BrandManualStylePack,
   format: BrandManualCanvasFormat,
+  manualPage: BrandManualPageSpec,
   title: string
 ) {
   const { page, W, H, mX, mY } = buildPageShell({
@@ -612,7 +618,7 @@ function buildLogoPage(
       x: mX,
       y: mY,
       width: Math.round(W * 0.38),
-      text: spec.pageDefinitions[2].title,
+      text: manualPage.title,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.03 * pack.headingScale),
       fontWeight: "700",
@@ -796,6 +802,7 @@ function buildColorPage(
   spec: BrandManualSpec,
   pack: BrandManualStylePack,
   format: BrandManualCanvasFormat,
+  manualPage: BrandManualPageSpec,
   title: string
 ) {
   const { page, W, H, mX, mY } = buildPageShell({
@@ -813,7 +820,7 @@ function buildColorPage(
       x: mX,
       y: mY,
       width: Math.round(W * 0.38),
-      text: spec.pageDefinitions[3].title,
+      text: manualPage.title,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.03 * pack.headingScale),
       fontWeight: "700",
@@ -922,6 +929,7 @@ function buildTypographyPage(
   spec: BrandManualSpec,
   pack: BrandManualStylePack,
   format: BrandManualCanvasFormat,
+  manualPage: BrandManualPageSpec,
   title: string
 ) {
   const { page, W, H, mX, mY } = buildPageShell({
@@ -946,7 +954,7 @@ function buildTypographyPage(
       x: mX,
       y: mY,
       width: Math.round(W * 0.38),
-      text: spec.pageDefinitions[4].title,
+      text: manualPage.title,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.03 * pack.headingScale),
       fontWeight: "700",
@@ -1068,6 +1076,7 @@ function buildCompositionPage(
   spec: BrandManualSpec,
   pack: BrandManualStylePack,
   format: BrandManualCanvasFormat,
+  manualPage: BrandManualPageSpec,
   title: string
 ) {
   const { page, W, H, mX, mY } = buildPageShell({
@@ -1101,7 +1110,7 @@ function buildCompositionPage(
       x: mX,
       y: mY,
       width: Math.round(W * 0.38),
-      text: spec.pageDefinitions[5].title,
+      text: manualPage.title,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.03 * pack.headingScale),
       fontWeight: "700",
@@ -1238,6 +1247,7 @@ function buildApplicationsPage(
   spec: BrandManualSpec,
   pack: BrandManualStylePack,
   format: BrandManualCanvasFormat,
+  manualPage: BrandManualPageSpec,
   title: string
 ) {
   const { page, W, H, mX, mY } = buildPageShell({
@@ -1259,7 +1269,7 @@ function buildApplicationsPage(
       x: mX,
       y: mY,
       width: Math.round(W * 0.44),
-      text: spec.pageDefinitions[6].title,
+      text: manualPage.title,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.029 * pack.headingScale),
       fontWeight: "700",
@@ -1429,9 +1439,208 @@ function buildApplicationsPage(
   return finalizePage(page, layers)
 }
 
+function buildRulesPage(
+  logo: BrandManualLogoAsset,
+  palette: BrandManualPalette,
+  spec: BrandManualSpec,
+  pack: BrandManualStylePack,
+  format: BrandManualCanvasFormat,
+  manualPage: BrandManualPageSpec,
+  title: string
+) {
+  const { page, W, H, mX, mY } = buildPageShell({
+    title,
+    background: mixHex(pack.pageBackground, palette.primary[0], 0.06),
+    format,
+  })
+
+  const textColor = pack.isDark ? "#F5F5F5" : pack.textColor
+  const subtleColor = pack.isDark ? "#A0A0A0" : pack.subtleTextColor
+  const cardTop = Math.round(H * 0.27)
+  const cardH = Math.round(H * 0.58)
+  const cardW = Math.round(W * 0.37)
+  const logoCardX = Math.round(W * 0.64)
+
+  const layers: PhotoStudioLayer[] = [
+    createTextLayer({
+      name: "rules title",
+      x: mX,
+      y: mY,
+      width: Math.round(W * 0.48),
+      text: manualPage.title,
+      fontFamily: spec.fontPair.heading,
+      fontSize: Math.round(H * 0.03 * pack.headingScale),
+      fontWeight: "700",
+      fill: textColor,
+    }),
+    createTextLayer({
+      name: "rules paragraph",
+      x: mX,
+      y: Math.round(H * 0.155),
+      width: Math.round(W * 0.44),
+      height: Math.round(H * 0.08),
+      text: spec.logoRules.lockupGuidance,
+      fontFamily: spec.fontPair.body,
+      fontSize: Math.round(H * 0.011),
+      lineHeight: 1.22,
+      fill: subtleColor,
+    }),
+    createRectLayer({
+      name: "rules do card",
+      x: mX,
+      y: cardTop,
+      width: cardW,
+      height: cardH,
+      fill: pack.isDark ? "#19221D" : mixHex("#FFFFFF", palette.secondary[0], 0.16),
+      radius: pack.cardRadius,
+    }),
+    createRectLayer({
+      name: "rules dont card",
+      x: mX + cardW + Math.round(W * 0.035),
+      y: cardTop,
+      width: cardW,
+      height: cardH,
+      fill: pack.isDark ? "#221B1B" : mixHex("#FFFFFF", palette.accent[0], 0.1),
+      radius: pack.cardRadius,
+    }),
+    createTextLayer({
+      name: "rules do title",
+      x: mX + Math.round(cardW * 0.1),
+      y: cardTop + Math.round(cardH * 0.09),
+      width: Math.round(cardW * 0.7),
+      text: "Do",
+      fontFamily: spec.fontPair.heading,
+      fontSize: Math.round(H * 0.026 * pack.headingScale),
+      fontWeight: "700",
+      fill: palette.primary[0],
+    }),
+    createTextLayer({
+      name: "rules dont title",
+      x: mX + cardW + Math.round(W * 0.035) + Math.round(cardW * 0.1),
+      y: cardTop + Math.round(cardH * 0.09),
+      width: Math.round(cardW * 0.7),
+      text: "Don't",
+      fontFamily: spec.fontPair.heading,
+      fontSize: Math.round(H * 0.026 * pack.headingScale),
+      fontWeight: "700",
+      fill: palette.accent[0],
+    }),
+    createRectLayer({
+      name: "rules logo anchor",
+      x: logoCardX,
+      y: Math.round(H * 0.085),
+      width: Math.round(W * 0.25),
+      height: Math.round(H * 0.12),
+      fill: pack.isDark ? "#111111" : "#FFFFFF",
+      radius: pack.cardRadius,
+      stroke: pack.dividerColor,
+      strokeWidth: 2,
+    }),
+    createImageLayer({
+      name: "rules logo",
+      x: logoCardX + Math.round(W * 0.035),
+      y: Math.round(H * 0.11),
+      boxWidth: Math.round(W * 0.18),
+      boxHeight: Math.round(H * 0.065),
+      asset: logo,
+    }),
+  ]
+
+  spec.dos.forEach((item, index) => {
+    layers.push(
+      createTextLayer({
+        name: `rules do item ${index + 1}`,
+        x: mX + Math.round(cardW * 0.1),
+        y: cardTop + Math.round(cardH * 0.28) + index * Math.round(cardH * 0.18),
+        width: Math.round(cardW * 0.78),
+        text: `- ${item}`,
+        fontFamily: spec.fontPair.body,
+        fontSize: Math.round(H * 0.011),
+        fontWeight: "700",
+        lineHeight: 1.16,
+        fill: textColor,
+      })
+    )
+  })
+
+  spec.donts.forEach((item, index) => {
+    layers.push(
+      createTextLayer({
+        name: `rules dont item ${index + 1}`,
+        x: mX + cardW + Math.round(W * 0.035) + Math.round(cardW * 0.1),
+        y: cardTop + Math.round(cardH * 0.28) + index * Math.round(cardH * 0.18),
+        width: Math.round(cardW * 0.78),
+        text: `- ${item}`,
+        fontFamily: spec.fontPair.body,
+        fontSize: Math.round(H * 0.011),
+        fontWeight: "700",
+        lineHeight: 1.16,
+        fill: textColor,
+      })
+    )
+  })
+
+  return finalizePage(page, layers)
+}
+
 // ---------------------------------------------------------------------------
 // Document builder
 // ---------------------------------------------------------------------------
+
+function pageHasLogo(page: PhotoStudioPage, logoPath: string) {
+  return page.layers.order.some((layerId) => {
+    const layer = page.layers.entities[layerId]
+    return layer?.type === "image" && layer.workspacePath === logoPath
+  })
+}
+
+function getImageLayerDebug(pages: PhotoStudioPage[]) {
+  return pages.flatMap((page, pageIndex) =>
+    page.layers.order.flatMap((layerId) => {
+      const layer = page.layers.entities[layerId]
+      if (layer?.type !== "image") return []
+      return [
+        {
+          pageIndex,
+          pageName: page.name,
+          layerId,
+          layerName: layer.name,
+          workspacePath: layer.workspacePath,
+          sourceKind: layer.sourceKind ?? "workspace",
+          sourceUrl: layer.sourceUrl ?? null,
+          tintColor: layer.tintColor ?? null,
+          transform: layer.transform,
+        },
+      ]
+    })
+  )
+}
+
+function assertLogoUsage(
+  logo: BrandManualLogoAsset,
+  manualPages: BrandManualPageSpec[],
+  pages: PhotoStudioPage[]
+) {
+  const logoLayerCount = pages.reduce(
+    (count, page) => count + (pageHasLogo(page, logo.path) ? 1 : 0),
+    0
+  )
+  if (logoLayerCount === 0) {
+    throw new Error(
+      `Brand manual renderer produced no logo image layers for ${logo.path}.`
+    )
+  }
+
+  manualPages.forEach((manualPage, index) => {
+    if (manualPage.type !== "cover" && manualPage.type !== "logo") return
+    const renderedPage = pages[index]
+    if (!renderedPage || !pageHasLogo(renderedPage, logo.path)) {
+      throw new Error(
+        `Brand manual ${manualPage.type} page "${manualPage.title}" did not include the logo ${logo.path}.`
+      )
+    }
+  })
+}
 
 function buildBrandManualDocument(params: {
   documentName: string
@@ -1447,19 +1656,97 @@ function buildBrandManualDocument(params: {
     ? params.spec.canvasFormat
     : "print-a4-portrait"
 
-  const pageTitles = params.spec.pageDefinitions.map((page) => page.title)
+  const pageTitles = params.spec.pages.map((page) => page.title)
   const timestamp = nowIso()
   const documentId = crypto.randomUUID()
 
-  const pages = [
-    buildCoverPage(params.logo, params.palette, params.spec, pack, format, pageTitles[0]),
-    buildEssencePage(params.logo, params.palette, params.spec, pack, format, pageTitles[1]),
-    buildLogoPage(params.logo, params.palette, params.spec, pack, format, pageTitles[2]),
-    buildColorPage(params.logo, params.palette, params.spec, pack, format, pageTitles[3]),
-    buildTypographyPage(params.logo, params.palette, params.spec, pack, format, pageTitles[4]),
-    buildCompositionPage(params.logo, params.palette, params.spec, pack, format, pageTitles[5]),
-    buildApplicationsPage(params.logo, params.palette, params.spec, pack, format, pageTitles[6]),
-  ]
+  const pages = params.spec.pages.map((manualPage) => {
+    switch (manualPage.type) {
+      case "cover":
+        return buildCoverPage(
+          params.logo,
+          params.palette,
+          params.spec,
+          pack,
+          format,
+          manualPage,
+          manualPage.title
+        )
+      case "essence":
+        return buildEssencePage(
+          params.logo,
+          params.palette,
+          params.spec,
+          pack,
+          format,
+          manualPage,
+          manualPage.title
+        )
+      case "logo":
+        return buildLogoPage(
+          params.logo,
+          params.palette,
+          params.spec,
+          pack,
+          format,
+          manualPage,
+          manualPage.title
+        )
+      case "color":
+        return buildColorPage(
+          params.logo,
+          params.palette,
+          params.spec,
+          pack,
+          format,
+          manualPage,
+          manualPage.title
+        )
+      case "typography":
+        return buildTypographyPage(
+          params.logo,
+          params.palette,
+          params.spec,
+          pack,
+          format,
+          manualPage,
+          manualPage.title
+        )
+      case "composition":
+        return buildCompositionPage(
+          params.logo,
+          params.palette,
+          params.spec,
+          pack,
+          format,
+          manualPage,
+          manualPage.title
+        )
+      case "applications":
+        return buildApplicationsPage(
+          params.logo,
+          params.palette,
+          params.spec,
+          pack,
+          format,
+          manualPage,
+          manualPage.title
+        )
+      case "rules":
+        return buildRulesPage(
+          params.logo,
+          params.palette,
+          params.spec,
+          pack,
+          format,
+          manualPage,
+          manualPage.title
+        )
+    }
+  })
+
+  assertLogoUsage(params.logo, params.spec.pages, pages)
+  const imageLayerDebug = getImageLayerDebug(pages)
 
   const document: PhotoStudioDocument = {
     id: documentId,
@@ -1483,6 +1770,24 @@ function buildBrandManualDocument(params: {
       `Canvas format "${params.spec.canvasFormat}" is not supported; fell back to print-a4-portrait.`
     )
   }
+
+  console.info("[brand-manual] renderer:document", {
+    documentId,
+    documentName: params.documentName,
+    logoPath: params.logo.path,
+    logoDimensions: {
+      width: params.logo.width,
+      height: params.logo.height,
+      isSvg: params.logo.isSvg,
+    },
+    pageCount: pages.length,
+    pageTitles,
+    imageLayerCount: imageLayerDebug.length,
+    logoLayerCount: imageLayerDebug.filter(
+      (layer) => layer.workspacePath === params.logo.path
+    ).length,
+    imageLayers: imageLayerDebug,
+  })
 
   return { document, pageTitles, warnings }
 }
@@ -1536,6 +1841,14 @@ export async function persistBrandManualDocument(
   const editorUrl = params.projectId
     ? `/dashboard/${params.projectId}/studio/editor?doc=${saved.id}`
     : `?doc=${saved.id}`
+
+  console.info("[brand-manual] renderer:saved", {
+    documentId: saved.id,
+    outputPath: getPhotoStudioDocumentPath(saved.id),
+    editorUrl,
+    sourcePaths: saved.sourcePaths,
+    activePageId: saved.activePageId,
+  })
 
   return {
     success: true as const,

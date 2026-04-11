@@ -100,6 +100,15 @@ type PatternLikeFabricModule = PhotoStudioFabricModule & {
   }) => unknown
 }
 
+type SvgCapableFabricModule = PhotoStudioFabricModule & {
+  util: PhotoStudioFabricModule["util"] & {
+    groupSVGElements?: (
+      elements: FabricObject[],
+      options?: Record<string, unknown>
+    ) => FabricObject
+  }
+}
+
 type FillAwareRuntimeObject = PhotoStudioRuntimeObject & {
   fill?: unknown
   strokeDashArray?: number[] | null
@@ -791,6 +800,20 @@ export function isPhotoStudioSvgAsset(workspacePath: string) {
   return workspacePath.trim().toLowerCase().endsWith(".svg")
 }
 
+function decodeSvgDataUrl(dataUrl: string) {
+  const match = dataUrl.match(/^data:image\/svg\+xml(?:;[^,]*)?,(.*)$/i)
+  if (!match) {
+    return null
+  }
+
+  const payload = match[1] ?? ""
+  if (/;base64,/i.test(dataUrl)) {
+    return atob(payload)
+  }
+
+  return decodeURIComponent(payload)
+}
+
 function tintSvgMarkup(svg: string, color: string) {
   const parser = new DOMParser()
   const document = parser.parseFromString(svg, "image/svg+xml")
@@ -801,6 +824,19 @@ function tintSvgMarkup(svg: string, color: string) {
 
   const elements = [root, ...Array.from(root.querySelectorAll("*"))]
   for (const element of elements) {
+    if (element.tagName.toLowerCase() === "style") {
+      element.textContent = (element.textContent ?? "")
+        .replace(
+          /fill:\s*(?!none\b|url\(|currentColor\b)[^;}]+/gi,
+          `fill:${color}`
+        )
+        .replace(
+          /stroke:\s*(?!none\b|url\(|currentColor\b)[^;}]+/gi,
+          `stroke:${color}`
+        )
+      continue
+    }
+
     const fill = element.getAttribute("fill")
     if (
       fill &&
@@ -842,6 +878,65 @@ function tintSvgMarkup(svg: string, color: string) {
   return new XMLSerializer().serializeToString(document)
 }
 
+async function loadSvgMarkupFromSource(sourceUrl: string) {
+  if (sourceUrl.startsWith("data:image/svg+xml")) {
+    const decoded = decodeSvgDataUrl(sourceUrl)
+    if (decoded) {
+      return decoded
+    }
+  }
+
+  const response = await fetch(sourceUrl, {
+    cache: "no-store",
+  })
+  if (!response.ok) {
+    throw new Error(
+      `SVG source fetch failed with HTTP ${response.status} ${response.statusText}`
+    )
+  }
+
+  const svg = await response.text()
+  if (!svg.includes("<svg")) {
+    throw new Error("SVG source response did not include SVG markup.")
+  }
+
+  return svg
+}
+
+async function loadPhotoStudioSvgObject(params: {
+  fabricModule: PhotoStudioFabricModule
+  sourceUrl: string
+  tintColor?: string | null
+}) {
+  const fabricModule = params.fabricModule as SvgCapableFabricModule
+  const groupSVGElements = fabricModule.util.groupSVGElements
+  if (!groupSVGElements) {
+    throw new Error("Fabric SVG grouping is not available.")
+  }
+
+  const sourceSvg = await loadSvgMarkupFromSource(params.sourceUrl)
+  const svg = params.tintColor
+    ? tintSvgMarkup(sourceSvg, params.tintColor)
+    : sourceSvg
+  const parsed = await fabricModule.loadSVGFromString(svg, undefined, {
+    crossOrigin: "anonymous",
+  })
+  const objects = parsed.objects.filter(Boolean) as FabricObject[]
+  if (!objects.length) {
+    throw new Error("Fabric did not parse any SVG objects.")
+  }
+
+  const object = groupSVGElements(
+    objects,
+    parsed.options
+  ) as PhotoStudioRuntimeObject
+  object.set({
+    objectCaching: false,
+  })
+
+  return object
+}
+
 export async function resolvePhotoStudioImageSource(params: {
   projectId: string
   workspacePath: string
@@ -858,6 +953,14 @@ export async function resolvePhotoStudioImageSource(params: {
           params.version
         )
 
+  console.info("[photo-studio] image:resolve-source", {
+    projectId: params.projectId,
+    workspacePath: params.workspacePath,
+    sourceUrl,
+    tintColor: params.tintColor ?? null,
+    isSvg: isPhotoStudioSvgAsset(params.workspacePath),
+  })
+
   if (!params.tintColor || !isPhotoStudioSvgAsset(params.workspacePath)) {
     return sourceUrl
   }
@@ -866,6 +969,12 @@ export async function resolvePhotoStudioImageSource(params: {
     cache: "no-store",
   })
   if (!response.ok) {
+    console.warn("[photo-studio] image:tint-fetch-failed", {
+      workspacePath: params.workspacePath,
+      sourceUrl,
+      status: response.status,
+      statusText: response.statusText,
+    })
     return sourceUrl
   }
 
@@ -893,6 +1002,22 @@ export async function loadPhotoStudioImageObject(params: {
     version: params.version,
     tintColor: params.tintColor,
   })
+
+  if (isPhotoStudioSvgAsset(params.workspacePath)) {
+    try {
+      return await loadPhotoStudioSvgObject({
+        fabricModule: params.fabricModule,
+        sourceUrl,
+        tintColor: params.tintColor,
+      })
+    } catch (error) {
+      console.warn("[photo-studio] image:svg-parse-failed", {
+        workspacePath: params.workspacePath,
+        sourceUrl,
+        error,
+      })
+    }
+  }
 
   return (await params.fabricModule.FabricImage.fromURL(
     sourceUrl,
@@ -1155,6 +1280,18 @@ async function createObjectFromLayer(params: {
       version: params.version,
       tintColor: layer.tintColor ?? null,
     })
+
+    if (
+      Number.isFinite(layer.transform.width) &&
+      layer.transform.width > 0 &&
+      Number.isFinite(layer.transform.height) &&
+      layer.transform.height > 0
+    ) {
+      object.set({
+        width: layer.transform.width,
+        height: layer.transform.height,
+      })
+    }
 
     applyCommonObjectState(fabricModule, object, layer)
     object.photoStudioWorkspacePath = layer.workspacePath

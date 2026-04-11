@@ -67,7 +67,7 @@ export function normalizeRequestedPageCount(value: number | undefined) {
     return 7
   }
 
-  return Math.max(6, Math.min(8, Math.round(value)))
+  return Math.max(5, Math.min(9, Math.round(value)))
 }
 
 export function normalizeBrandPalette(input: {
@@ -128,6 +128,24 @@ export function normalizeBrandPalette(input: {
 
 function getLogoExtension(logoPath: string) {
   return path.posix.extname(logoPath).toLowerCase()
+}
+
+export function normalizeWorkspaceLogoPath(logoPath: string) {
+  const normalized = logoPath.trim().replace(/\\/g, "/").replace(/^\/+/, "")
+  const withoutDotPrefix = normalized.replace(/^\.\/+/, "")
+  const segments = withoutDotPrefix.split("/")
+
+  if (
+    !withoutDotPrefix ||
+    withoutDotPrefix.includes("\0") ||
+    segments.some(
+      (segment) => segment.length === 0 || segment === "." || segment === ".."
+    )
+  ) {
+    throw new Error(`Invalid logo path: ${logoPath}`)
+  }
+
+  return segments.join("/")
 }
 
 function assertSupportedLogoExtension(logoPath: string) {
@@ -196,19 +214,22 @@ async function prepareLogoAsset(
   logoPath: string
 ): Promise<PreparedLogo> {
   const filesystem = getFilesystem(context)
-  assertSupportedLogoExtension(logoPath)
+  const normalizedLogoPath = normalizeWorkspaceLogoPath(logoPath)
+  assertSupportedLogoExtension(normalizedLogoPath)
 
   const warnings: string[] = []
-  const workspaceExists = await filesystem.exists(logoPath).catch(() => false)
+  const workspaceExists = await filesystem
+    .exists(normalizedLogoPath)
+    .catch(() => false)
   if (!workspaceExists) {
-    throw new Error(`Logo file not found: ${logoPath}`)
+    throw new Error(`Logo file not found: ${normalizedLogoPath}`)
   }
 
-  const logoBuffer = Buffer.from(await filesystem.readFile(logoPath))
+  const logoBuffer = Buffer.from(await filesystem.readFile(normalizedLogoPath))
 
   return {
-    logoPath,
-    logoAnalysis: await analyzeLogoBuffer(logoBuffer, logoPath),
+    logoPath: normalizedLogoPath,
+    logoAnalysis: await analyzeLogoBuffer(logoBuffer, normalizedLogoPath),
     warnings,
   }
 }
@@ -216,7 +237,7 @@ async function prepareLogoAsset(
 export const generateBrandManualTool = createTool({
   id: "generate-brand-manual",
   description:
-    "Generate a seven-page editable brand manual as a Photo Studio document and save it into the project workspace.",
+    "Generate an editable multi-page brand manual as a Photo Studio document and save it into the project workspace.",
   inputSchema: z.object({
     brandName: z.string().min(1),
     brandDescription: z.string().min(1),
@@ -248,11 +269,19 @@ export const generateBrandManualTool = createTool({
 
       const { palette, warnings } = normalizeBrandPalette(input.palette)
       warnings.push(...preparedLogo.warnings)
-      // Page count is always 7 (one page per brand manual section).
+      const pageCount = normalizeRequestedPageCount(input.pageCount)
       // Canvas format (portrait vs landscape) is chosen by the AI planner at spec time.
 
       const documentName =
         input.documentName?.trim() || `${input.brandName.trim()} Brand Manual`
+
+      console.info("[brand-manual] tool:prepared-logo", {
+        requestedLogoPath: input.logoPath,
+        normalizedLogoPath: preparedLogo.logoPath,
+        logoAnalysis: preparedLogo.logoAnalysis,
+        pageCount,
+        documentName,
+      })
 
       let mastra = context?.mastra
       if (!mastra) {
@@ -273,7 +302,7 @@ export const generateBrandManualTool = createTool({
           logoAnalysis: preparedLogo.logoAnalysis,
           palette,
           documentName,
-          pageCount: 7,
+          pageCount,
           warnings,
         },
         requestContext: context?.requestContext,

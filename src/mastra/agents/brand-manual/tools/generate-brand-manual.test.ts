@@ -5,6 +5,7 @@ import {
   normalizeBrandPalette,
   normalizeHexColor,
   normalizeRequestedPageCount,
+  normalizeWorkspaceLogoPath,
 } from "./generate-brand-manual"
 
 test("normalizeHexColor expands short hex values", () => {
@@ -32,7 +33,13 @@ test("normalizeBrandPalette derives missing secondary and accent colors", () => 
 
 test("normalizeRequestedPageCount clamps values into the accepted range", () => {
   assert.equal(normalizeRequestedPageCount(undefined), 7)
-  assert.equal(normalizeRequestedPageCount(5), 6)
+  assert.equal(normalizeRequestedPageCount(4), 5)
   assert.equal(normalizeRequestedPageCount(7.4), 7)
-  assert.equal(normalizeRequestedPageCount(10), 8)
+  assert.equal(normalizeRequestedPageCount(10), 9)
+})
+
+test("normalizeWorkspaceLogoPath returns a Studio-loadable workspace path", () => {
+  assert.equal(normalizeWorkspaceLogoPath("./TON_Logooficial.svg"), "TON_Logooficial.svg")
+  assert.equal(normalizeWorkspaceLogoPath("/logos\\TON_Logooficial.svg"), "logos/TON_Logooficial.svg")
+  assert.throws(() => normalizeWorkspaceLogoPath("../TON_Logooficial.svg"), /Invalid logo path/)
 })
