@@ -29,6 +29,7 @@ export const brandManualWorkflow = createWorkflow({
     documentName: z.string(),
     templateStyle: z.enum(templateStyleIds).default("pitch-deck"),
     pageCount: z.number().int().min(3).max(12),
+    outputLanguage: z.string().optional(),
     warnings: z.array(z.string()),
   }),
   outputSchema: z.object({

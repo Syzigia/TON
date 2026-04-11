@@ -66,88 +66,164 @@ export const colorSwatchMatrixTemplate: BrandManualTemplate<ColorSwatchMatrixSlo
       }),
     ]
 
-    const swatchGroupW = Math.round(W * 0.25)
-    const startY = Math.round(H * 0.3)
-    const bandStartY = Math.round(H * 0.45)
-    const bandH = Math.round(H * 0.6) // Bleed to bottom
+    const hierarchyTop = Math.round(H * 0.31)
+    const heroX = Math.round(W * 0.52)
+    const heroW = Math.round(W * 0.38)
+    const heroH = Math.round(H * 0.45)
 
-    const swatchGroups = [
-      {
-        title: "Primary",
-        colors: palette.primary,
-        note: slots.primaryUsage,
+    layers.push(
+      createTextLayer({
+        name: "hierarchy label",
         x: mX,
-      },
-      {
-        title: "Secondary",
-        colors: palette.secondary,
-        note: slots.secondaryUsage,
-        x: mX + swatchGroupW + Math.round(W * 0.03),
-      },
-      {
-        title: "Accent",
-        colors: palette.accent,
-        note: slots.accentUsage,
-        x: mX + (swatchGroupW + Math.round(W * 0.03)) * 2,
-      },
-    ]
+        y: hierarchyTop,
+        width: Math.round(W * 0.34),
+        text: "COLOR HIERARCHY",
+        fontFamily: spec.fontPair.body,
+        fontSize: Math.round(H * 0.012),
+        fontWeight: "900",
+        letterSpacing: 180,
+        fill: textColor,
+      }),
+      createTextLayer({
+        name: "hierarchy note",
+        x: mX,
+        y: hierarchyTop + Math.round(H * 0.045),
+        width: Math.round(W * 0.34),
+        height: Math.round(H * 0.07),
+        text: slots.primaryUsage,
+        fontFamily: spec.fontPair.body,
+        fontSize: Math.round(H * 0.01),
+        lineHeight: 1.3,
+        fill: subtleColor,
+      }),
+      createRectLayer({
+        name: "primary hero field",
+        x: heroX,
+        y: hierarchyTop,
+        width: heroW,
+        height: heroH,
+        fill: palette.primary[0],
+        radius: 0,
+      }),
+      createTextLayer({
+        name: "primary hero hex",
+        x: heroX + Math.round(heroW * 0.06),
+        y: hierarchyTop + Math.round(heroH * 0.08),
+        width: Math.round(heroW * 0.8),
+        text: palette.primary[0].toUpperCase(),
+        fontFamily: spec.fontPair.heading,
+        fontSize: Math.round(H * 0.035 * pack.headingScale),
+        fontWeight: "900",
+        letterSpacing: 80,
+        fill: "#FFFFFF",
+      }),
+      createTextLayer({
+        name: "primary hero label",
+        x: heroX + Math.round(heroW * 0.06),
+        y: hierarchyTop + Math.round(heroH * 0.76),
+        width: Math.round(heroW * 0.76),
+        text: "PRIMARY FIELD",
+        fontFamily: spec.fontPair.body,
+        fontSize: Math.round(H * 0.011),
+        fontWeight: "900",
+        letterSpacing: 200,
+        fill: "#FFFFFF",
+      })
+    )
 
-    swatchGroups.forEach((group) => {
+    palette.primary.slice(1).forEach((color, index) => {
+      const chipW = Math.round(W * 0.12)
       layers.push(
-        createTextLayer({
-          name: `${group.title} group title`,
-          x: group.x,
-          y: startY,
-          width: swatchGroupW,
-          text: group.title.toUpperCase(),
-          fontFamily: spec.fontPair.body,
-          fontSize: Math.round(H * 0.012),
-          fontWeight: "900",
-          letterSpacing: 180,
-          fill: textColor,
+        createRectLayer({
+          name: `primary support chip ${index + 1}`,
+          x: heroX + heroW - chipW,
+          y: hierarchyTop + heroH + index * Math.round(H * 0.055) + Math.round(H * 0.02),
+          width: chipW,
+          height: Math.round(H * 0.04),
+          fill: color,
+          radius: 0,
         }),
         createTextLayer({
-          name: `${group.title} usage note`,
-          x: group.x,
-          y: startY + Math.round(H * 0.05),
-          width: swatchGroupW,
-          height: Math.round(H * 0.08),
-          text: group.note,
+          name: `primary support hex ${index + 1}`,
+          x: heroX,
+          y: hierarchyTop + heroH + index * Math.round(H * 0.055) + Math.round(H * 0.028),
+          width: Math.round(W * 0.2),
+          text: color.toUpperCase(),
           fontFamily: spec.fontPair.body,
-          fontSize: Math.round(H * 0.01),
-          lineHeight: 1.3,
+          fontSize: Math.round(H * 0.009),
+          fontWeight: "900",
+          letterSpacing: 120,
+          fill: textColor,
+        })
+      )
+    })
+
+    const secondaryRailX = mX
+    palette.secondary.forEach((color, index) => {
+      const railY = Math.round(H * 0.48) + index * Math.round(H * 0.055)
+      layers.push(
+        createRectLayer({
+          name: `secondary rail ${index + 1}`,
+          x: secondaryRailX,
+          y: railY,
+          width: Math.round(W * (0.18 + index * 0.025)),
+          height: Math.round(H * 0.035),
+          fill: color,
+          radius: 0,
+        }),
+        createTextLayer({
+          name: `secondary rail hex ${index + 1}`,
+          x: secondaryRailX + Math.round(W * 0.21),
+          y: railY + Math.round(H * 0.007),
+          width: Math.round(W * 0.16),
+          text: color.toUpperCase(),
+          fontFamily: spec.fontPair.body,
+          fontSize: Math.round(H * 0.008),
+          fontWeight: "900",
           fill: subtleColor,
         })
       )
+    })
 
-      const numColors = group.colors.length
-      const bandW = swatchGroupW / numColors
-
-      group.colors.forEach((color, index) => {
-        const bx = Math.round(group.x + index * bandW)
-        layers.push(
-          createRectLayer({
-            name: `${group.title} band ${index + 1}`,
-            x: bx,
-            y: bandStartY,
-            width: Math.ceil(bandW), // Avoid pixel gaps
-            height: bandH,
-            fill: color,
-            radius: 0,
-          }),
-          createTextLayer({
-            name: `${group.title} hex label ${index + 1}`,
-            x: bx + Math.round(bandW * 0.1),
-            y: bandStartY + Math.round(H * 0.02),
-            width: Math.round(bandW * 0.8),
-            text: color.toUpperCase(),
-            fontFamily: spec.fontPair.body,
-            fontSize: Math.round(H * 0.011),
-            fontWeight: "900",
-            fill: "#FFFFFF", // Usually visible enough if we assume mixed colors, or can be dark depending on logic.
-          })
-        )
+    layers.push(
+      createTextLayer({
+        name: "secondary usage",
+        x: secondaryRailX,
+        y: Math.round(H * 0.72),
+        width: Math.round(W * 0.36),
+        height: Math.round(H * 0.05),
+        text: slots.secondaryUsage,
+        fontFamily: spec.fontPair.body,
+        fontSize: Math.round(H * 0.01),
+        lineHeight: 1.3,
+        fill: subtleColor,
+      }),
+      createTextLayer({
+        name: "accent usage",
+        x: secondaryRailX,
+        y: Math.round(H * 0.84),
+        width: Math.round(W * 0.36),
+        height: Math.round(H * 0.05),
+        text: slots.accentUsage,
+        fontFamily: spec.fontPair.body,
+        fontSize: Math.round(H * 0.01),
+        lineHeight: 1.3,
+        fill: textColor,
       })
+    )
+
+    palette.accent.forEach((color, index) => {
+      layers.push(
+        createRectLayer({
+          name: `accent pulse ${index + 1}`,
+          x: secondaryRailX + index * Math.round(W * 0.085),
+          y: Math.round(H * 0.79),
+          width: Math.round(W * 0.065),
+          height: Math.round(H * 0.035),
+          fill: color,
+          radius: 0,
+        })
+      )
     })
 
     return layers

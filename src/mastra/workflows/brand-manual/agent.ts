@@ -45,6 +45,11 @@ SCHEMA FIELDS — what each field means:
   • compositionRules   : Principles guiding layout decisions. dividerMotif is a short text label like "Rule of halves" or "Golden thirds."
   • dos / donts        : 3 concrete actionable rules each. NOT vague like "Use brand colors." GOOD: "Always use the logo on a background from the approved list."
   • applicationCards   : 3 real-world brand application scenarios (e.g., "Business Card", "Social Media Header", "Packaging").
+
+LANGUAGE RULE:
+  Write all user-facing manual content in the requested output language from the prompt.
+  If no explicit language is provided, match the language used by the user with the coordinator.
+  Do not default to English for Spanish requests.
 `.trim()
 
 const ANTI_HALLUCINATION_RULES = `

@@ -70,6 +70,60 @@ export function normalizeRequestedPageCount(value: number | undefined) {
   return Math.max(3, Math.min(12, Math.round(value)))
 }
 
+export function inferBrandManualOutputLanguage(input: {
+  outputLanguage?: string
+  brandDescription?: string
+  brandTone?: string
+  documentName?: string
+}) {
+  const explicit = input.outputLanguage?.trim()
+  if (explicit) return explicit
+
+  const text = [input.brandDescription, input.brandTone, input.documentName]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+
+  if (/[áéíóúñü¿¡]/i.test(text)) return "Spanish"
+
+  const spanishSignals = [
+    " de ",
+    " del ",
+    " para ",
+    " con ",
+    " una ",
+    " un ",
+    " los ",
+    " las ",
+    " marca",
+    " plataforma",
+    " tecnología",
+    " tecnologica",
+    " tecnologico",
+    " tecnológico",
+    " claro",
+    " clara",
+    " confiable",
+    " moderno",
+    " moderna",
+  ]
+
+  if (spanishSignals.some((signal) => text.includes(signal))) {
+    return "Spanish"
+  }
+
+  return "English"
+}
+
+function defaultBrandManualDocumentName(brandName: string, outputLanguage: string) {
+  const normalizedLanguage = outputLanguage.trim().toLowerCase()
+  if (normalizedLanguage.includes("spanish") || normalizedLanguage.includes("español")) {
+    return `${brandName.trim()} Manual de marca`
+  }
+
+  return `${brandName.trim()} Brand Manual`
+}
+
 export function normalizeBrandPalette(input: {
   primary: string[]
   secondary?: string[]
@@ -251,6 +305,7 @@ export const generateBrandManualTool = createTool({
     documentName: z.string().optional(),
     templateStyle: z.enum(["pitch-deck", "brutalist", "swiss-editorial"]).optional(),
     pageCount: z.number().optional(),
+    outputLanguage: z.string().min(2).max(40).optional(),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -271,10 +326,12 @@ export const generateBrandManualTool = createTool({
       const { palette, warnings } = normalizeBrandPalette(input.palette)
       warnings.push(...preparedLogo.warnings)
       const pageCount = normalizeRequestedPageCount(input.pageCount)
+      const outputLanguage = inferBrandManualOutputLanguage(input)
       // Canvas format (portrait vs landscape) is chosen by the AI planner at spec time.
 
       const documentName =
-        input.documentName?.trim() || `${input.brandName.trim()} Brand Manual`
+        input.documentName?.trim() ||
+        defaultBrandManualDocumentName(input.brandName, outputLanguage)
 
       console.info("[brand-manual] tool:prepared-logo", {
         requestedLogoPath: input.logoPath,
@@ -305,6 +362,7 @@ export const generateBrandManualTool = createTool({
           documentName,
           templateStyle: input.templateStyle ?? "pitch-deck",
           pageCount,
+          outputLanguage,
           warnings,
         },
         requestContext: context?.requestContext,
@@ -336,7 +394,11 @@ export const generateBrandManualTool = createTool({
         success: false,
         documentId: "",
         documentName:
-          input.documentName?.trim() || `${input.brandName.trim()} Brand Manual`,
+          input.documentName?.trim() ||
+          defaultBrandManualDocumentName(
+            input.brandName,
+            inferBrandManualOutputLanguage(input)
+          ),
         outputPath: "",
         editorUrl: "",
         pageCount: 0,

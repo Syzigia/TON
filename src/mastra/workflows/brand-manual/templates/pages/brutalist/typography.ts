@@ -4,7 +4,7 @@
  */
 import { z } from "zod"
 import type { BrandManualTemplate } from "../../types"
-import { createRectLayer, createTextLayer, createLineLayer, mixHex } from "../../primitives"
+import { createRectLayer, createTextLayer, mixHex } from "../../primitives"
 
 export const brutalistTypographySlotsSchema = z.object({
   title: z.string().min(1).max(40),
@@ -158,7 +158,7 @@ export const brutalistTypographyTemplate: BrandManualTemplate<BrutalistTypograph
           name: `hierarchy ${index + 1}`,
           x: mX,
           y: Math.round(H * 0.8) + index * Math.round(H * 0.04),
-          width: Math.round(W * 0.85),
+          width: Math.round(W * 0.45),
           text: `${String(index + 1).padStart(2, "0")}  ${item}`,
           fontFamily: "Courier New",
           fontSize: Math.round(H * 0.012),
@@ -166,6 +166,42 @@ export const brutalistTypographyTemplate: BrandManualTemplate<BrutalistTypograph
           fill: mixHex(textColor, bg, index * 0.2),
         })
       ),
+      createRectLayer({
+        name: "spacing rule block",
+        x: Math.round(W * 0.58),
+        y: Math.round(H * 0.76),
+        width: Math.round(W * 0.34),
+        height: Math.round(H * 0.16),
+        fill: "#111111",
+        radius: 0,
+        stroke: palette.primary[0],
+        strokeWidth: 3,
+      }),
+      createTextLayer({
+        name: "spacing rule label",
+        x: Math.round(W * 0.6),
+        y: Math.round(H * 0.79),
+        width: Math.round(W * 0.3),
+        text: "SPACING ORDER",
+        fontFamily: "Courier New",
+        fontSize: Math.round(H * 0.009),
+        fontWeight: "700",
+        letterSpacing: 300,
+        fill: palette.primary[0],
+      }),
+      createTextLayer({
+        name: "spacing rule",
+        x: Math.round(W * 0.6),
+        y: Math.round(H * 0.83),
+        width: Math.round(W * 0.28),
+        height: Math.round(H * 0.07),
+        text: slots.spacingRule.toUpperCase(),
+        fontFamily: "Courier New",
+        fontSize: Math.round(H * 0.012),
+        fontWeight: "700",
+        lineHeight: 1.35,
+        fill: textColor,
+      }),
     ]
 
     return layers

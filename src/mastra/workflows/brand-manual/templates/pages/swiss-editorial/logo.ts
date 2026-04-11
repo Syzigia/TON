@@ -174,12 +174,12 @@ export const swissLogoTemplate: BrandManualTemplate<SwissLogoSlots> = {
     // SVG variants — strict vertical sidebar on the right
     if (assets.logo.isSvg) {
       const variants = [
-        { label: "Original", tint: null, cardBg: "#FFFFFF" },
-        { label: "Ink", tint: "#000000", cardBg: "#FFFFFF" },
-        { label: "Primary", tint: palette.primary[0], cardBg: mixHex(bg, palette.primary[0], 0.1) },
+        { label: "Master", tint: null, cardBg: "#FFFFFF" },
+        { label: "Black", tint: "#000000", cardBg: "#FFFFFF" },
+        { label: "Accent", tint: palette.primary[0], cardBg: mixHex(bg, palette.primary[0], 0.1) },
       ]
-      const vW = Math.round(W * 0.1)
-      const vH = Math.round(H * 0.12)
+      const vW = Math.round(W * 0.12)
+      const vH = Math.round(H * 0.1)
       const sidebarX = W - mX - vW
       const sidebarStartY = Math.round(H * 0.28)
 
@@ -230,15 +230,26 @@ export const swissLogoTemplate: BrandManualTemplate<SwissLogoSlots> = {
             tintColor: v.tint,
           }),
           createTextLayer({
-            name: `${v.label} label`,
+            name: `${v.label} number`,
             x: sidebarX,
             y: vY + vH - Math.round(H * 0.025),
-            width: vW,
+            width: Math.round(vW * 0.22),
+            text: `0${i + 1}`,
+            fontFamily: spec.fontPair.body,
+            fontSize: Math.round(H * 0.007),
+            fontWeight: "700",
+            fill: subtleColor,
+          }),
+          createTextLayer({
+            name: `${v.label} label`,
+            x: sidebarX + Math.round(vW * 0.25),
+            y: vY + vH - Math.round(H * 0.025),
+            width: Math.round(vW * 0.7),
             text: v.label,
             fontFamily: spec.fontPair.body,
             fontSize: Math.round(H * 0.007),
             fontWeight: "500",
-            textAlign: "center",
+            textAlign: "right",
             fill: subtleColor,
           })
         )

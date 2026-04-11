@@ -156,23 +156,48 @@ export const logoClearspaceLabTemplate: BrandManualTemplate<LogoClearspaceLabSlo
 
     if (assets.logo.isSvg) {
       const variantConfigs = [
-        { label: "Original", tint: null, bg: mixHex(bg, "#FFFFFF", 0.05) },
-        { label: "Ink", tint: "#000000", bg: "#FFFFFF" },
-        { label: "Primary", tint: palette.primary[0], bg: mixHex(bg, "#FFFFFF", 0.03) },
+        { label: "NEGATIVE", tint: "#FFFFFF", bg: "#000000" },
+        { label: "DAYLIGHT", tint: "#000000", bg: "#FFFFFF" },
+        { label: "SIGNAL", tint: palette.primary[0], bg: mixHex(bg, "#FFFFFF", 0.08) },
       ]
 
-      const variantCardW = Math.round(W * 0.12)
-      const variantCardH = Math.round(H * 0.08)
-      const variantStartX = mX
-      const variantStartY = Math.round(H * 0.85)
+      const variantCardW = Math.round(W * 0.11)
+      const variantBaseH = Math.round(H * 0.1)
+      const variantStartX = Math.round(W * 0.55)
+      const variantBaseY = Math.round(H * 0.84)
+
+      layers.push(
+        createTextLayer({
+          name: "variant runway label",
+          x: variantStartX,
+          y: variantBaseY - Math.round(H * 0.045),
+          width: Math.round(W * 0.38),
+          text: "SVG COLOR RUNWAY",
+          fontFamily: spec.fontPair.body,
+          fontSize: Math.round(H * 0.008),
+          fontWeight: "900",
+          letterSpacing: 220,
+          fill: subtleColor,
+        }),
+        createLineLayer({
+          name: "variant runway axis",
+          x: variantStartX,
+          y: variantBaseY - Math.round(H * 0.018),
+          width: Math.round(W * 0.38),
+          stroke: accentLine,
+          strokeWidth: 1,
+        })
+      )
 
       variantConfigs.forEach((variant, index) => {
-        const x = variantStartX + index * (variantCardW + Math.round(W * 0.02))
+        const x = variantStartX + index * (variantCardW + Math.round(W * 0.025))
+        const variantCardH = variantBaseH + index * Math.round(H * 0.018)
+        const y = variantBaseY - index * Math.round(H * 0.018)
         layers.push(
           createRectLayer({
-            name: `${variant.label} variant card`,
+            name: `${variant.label} runway tile`,
             x,
-            y: variantStartY,
+            y,
             width: variantCardW,
             height: variantCardH,
             fill: variant.bg,
@@ -183,23 +208,24 @@ export const logoClearspaceLabTemplate: BrandManualTemplate<LogoClearspaceLabSlo
           createImageLayer({
             name: `${variant.label} variant`,
             x: x + Math.round(variantCardW * 0.2),
-            y: variantStartY + Math.round(variantCardH * 0.2),
+            y: y + Math.round(variantCardH * 0.18),
             boxWidth: Math.round(variantCardW * 0.6),
-            boxHeight: Math.round(variantCardH * 0.6),
+            boxHeight: Math.round(variantCardH * 0.5),
             asset: assets.logo,
             tintColor: variant.tint,
           }),
           createTextLayer({
             name: `${variant.label} label`,
             x,
-            y: variantStartY - Math.round(H * 0.025),
+            y: y + variantCardH - Math.round(H * 0.024),
             width: variantCardW,
             text: variant.label,
             fontFamily: spec.fontPair.body,
             fontSize: Math.round(H * 0.009),
-            fontWeight: "700",
-            letterSpacing: 100,
-            fill: subtleColor,
+            fontWeight: "900",
+            letterSpacing: 120,
+            textAlign: "center",
+            fill: variant.label === "DAYLIGHT" ? "#000000" : "#FFFFFF",
           })
         )
       })

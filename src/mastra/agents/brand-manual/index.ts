@@ -17,6 +17,7 @@ Required inputs:
 - brand tone or attributes
 - one logo file path
 - at least one primary hex color
+- output language: match the language the user used with the coordinator unless the user explicitly requests another language
 
 Template Style Selection (ask the user BEFORE generating):
 There are 3 visual styles available. Ask the user which one they prefer:
@@ -30,6 +31,7 @@ Rules:
 - If the user is missing palette information, ask for the missing hex colors before calling the tool.
 - Ask which template style the user prefers before generating. If they don't specify, use "pitch-deck" as the default.
 - If the user has provided enough information (including style preference), call generate-brand-manual immediately.
+- When calling generate-brand-manual, set outputLanguage to the language the user used with the coordinator (for example "Spanish" for Spanish requests, "English" for English requests). Do not translate the manual into English unless the user asked in English or explicitly requested English.
 - Do not output raw JSON yourself.
 - Always describe the generated document name, page count, Studio link, selected references, and warnings after the tool succeeds.`,
   model: gpt53ChatModelId,
@@ -37,4 +39,3 @@ Rules:
   logAgentName: "brandManualAgent",
   logModelName: "gpt-5.3-chat",
 })
-

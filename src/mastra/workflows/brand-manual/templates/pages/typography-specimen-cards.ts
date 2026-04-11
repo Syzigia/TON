@@ -83,12 +83,12 @@ export const typographySpecimenCardsTemplate: BrandManualTemplate<TypographySpec
         fill: subtleColor,
       }),
       
-      // Pure clean text without cards
+      // Cinematic specimen: a large editorial sample on the left, scale ladder on the right.
       createTextLayer({
         name: "heading font label",
         x: mX,
-        y: Math.round(H * 0.35),
-        width: Math.round(W * 0.4),
+        y: Math.round(H * 0.31),
+        width: Math.round(W * 0.42),
         text: `HEADING SYSTEM — ${spec.fontPair.heading}`,
         fontFamily: spec.fontPair.body,
         fontSize: Math.round(H * 0.009),
@@ -99,12 +99,12 @@ export const typographySpecimenCardsTemplate: BrandManualTemplate<TypographySpec
       createTextLayer({
         name: "heading sample",
         x: mX,
-        y: Math.round(H * 0.39),
-        width: Math.round(W * 0.45),
-        height: Math.round(H * 0.15),
+        y: Math.round(H * 0.35),
+        width: Math.round(W * 0.48),
+        height: Math.round(H * 0.22),
         text: slots.headingExample,
         fontFamily: spec.fontPair.heading,
-        fontSize: Math.round(H * 0.045 * pack.headingScale),
+        fontSize: Math.round(H * 0.06 * pack.headingScale),
         fontWeight: "900",
         lineHeight: 0.95,
         letterSpacing: -50,
@@ -112,9 +112,9 @@ export const typographySpecimenCardsTemplate: BrandManualTemplate<TypographySpec
       }),
       createTextLayer({
         name: "body font label",
-        x: Math.round(W * 0.55),
-        y: Math.round(H * 0.35),
-        width: Math.round(W * 0.4),
+        x: mX,
+        y: Math.round(H * 0.62),
+        width: Math.round(W * 0.42),
         text: `BODY SYSTEM — ${spec.fontPair.body}`,
         fontFamily: spec.fontPair.body,
         fontSize: Math.round(H * 0.009),
@@ -124,44 +124,89 @@ export const typographySpecimenCardsTemplate: BrandManualTemplate<TypographySpec
       }),
       createTextLayer({
         name: "body sample",
-        x: Math.round(W * 0.55),
-        y: Math.round(H * 0.4),
-        width: Math.round(W * 0.35),
-        height: Math.round(H * 0.15),
+        x: mX,
+        y: Math.round(H * 0.66),
+        width: Math.round(W * 0.38),
+        height: Math.round(H * 0.12),
         text: slots.bodyExample,
         fontFamily: spec.fontPair.body,
         fontSize: Math.round(H * 0.012),
         lineHeight: 1.3,
         fill: textColor,
       }),
-
-      // Hierarchy mapped cleanly to the bottom
+      createLineLayer({
+        name: "scale rail",
+        x: Math.round(W * 0.52),
+        y: Math.round(H * 0.28),
+        width: 1,
+        height: Math.round(H * 0.54),
+        stroke: mixHex(textColor, bg, 0.75),
+        strokeWidth: 1,
+      }),
       createTextLayer({
-        name: "hierarchy title",
-        x: mX,
-        y: Math.round(H * 0.7),
-        width: Math.round(W * 0.4),
-        text: "TYPESETTING HIERARCHY",
+        name: "scale ladder title",
+        x: Math.round(W * 0.57),
+        y: Math.round(H * 0.29),
+        width: Math.round(W * 0.34),
+        text: "TYPE SCALE / HIERARCHY",
         fontFamily: spec.fontPair.body,
         fontSize: Math.round(H * 0.009),
         fontWeight: "700",
         letterSpacing: 200,
         fill: subtleColor,
       }),
-      ...slots.hierarchy.map((item, index) =>
-        createTextLayer({
-          name: `hierarchy item ${index + 1}`,
-          x: mX,
-          y: Math.round(H * 0.75) + index * Math.round(H * 0.05),
-          width: Math.round(W * 0.8),
-          text: item,
-          fontFamily: spec.fontPair.body,
-          fontSize: Math.round(H * 0.011),
-          fontWeight: "700",
-          letterSpacing: 50,
-          fill: [textColor, mixHex(textColor, bg, 0.4), mixHex(textColor, bg, 0.6)][index % 3], // Fades nicely down
-        })
-      ),
+      ...slots.hierarchy.flatMap((item, index) => {
+        const rowY = Math.round(H * 0.35) + index * Math.round(H * 0.075)
+        const rowW = Math.round(W * (0.34 - index * 0.035))
+        const chipColor = [palette.primary[0], palette.secondary[0], palette.accent[0]][
+          index % 3
+        ]
+        return [
+          createRectLayer({
+            name: `scale rung ${index + 1}`,
+            x: Math.round(W * 0.57) + index * Math.round(W * 0.02),
+            y: rowY,
+            width: Math.max(Math.round(W * 0.2), rowW),
+            height: Math.round(H * 0.045),
+            fill: mixHex(bg, chipColor, 0.28 + index * 0.08),
+            radius: 0,
+          }),
+          createTextLayer({
+            name: `scale item ${index + 1}`,
+            x: Math.round(W * 0.59) + index * Math.round(W * 0.02),
+            y: rowY + Math.round(H * 0.012),
+            width: Math.max(Math.round(W * 0.16), rowW - Math.round(W * 0.04)),
+            text: item.toUpperCase(),
+            fontFamily: spec.fontPair.body,
+            fontSize: Math.round(H * (0.013 - index * 0.0009)),
+            fontWeight: "900",
+            letterSpacing: 90,
+            fill: textColor,
+          }),
+        ]
+      }),
+      createRectLayer({
+        name: "spacing rule marker",
+        x: Math.round(W * 0.57),
+        y: Math.round(H * 0.78),
+        width: Math.round(W * 0.34),
+        height: Math.round(H * 0.0025),
+        fill: palette.accent[0],
+        radius: 0,
+      }),
+      createTextLayer({
+        name: "spacing rule",
+        x: Math.round(W * 0.57),
+        y: Math.round(H * 0.81),
+        width: Math.round(W * 0.34),
+        height: Math.round(H * 0.08),
+        text: slots.spacingRule,
+        fontFamily: spec.fontPair.body,
+        fontSize: Math.round(H * 0.01),
+        fontWeight: "700",
+        lineHeight: 1.35,
+        fill: subtleColor,
+      }),
     ]
 
     return layers

@@ -171,19 +171,35 @@ export const brutalistLogoTemplate: BrandManualTemplate<BrutalistLogoSlots> = {
     // SVG variants
     if (assets.logo.isSvg) {
       const variants = [
-        { label: "ORIGINAL", tint: null, bg: "#0A0A0A" },
-        { label: "INK", tint: "#000000", bg: "#FFFFFF" },
-        { label: "PRIMARY", tint: palette.primary[0], bg: "#0A0A0A" },
+        { label: "WHITE", tint: "#FFFFFF", bg: "#0A0A0A" },
+        { label: "BLACK", tint: "#000000", bg: "#FFFFFF" },
+        { label: "BLAST", tint: palette.primary[0], bg: "#0A0A0A" },
       ]
-      const vW = Math.round(W * 0.14)
-      const vH = Math.round(H * 0.07)
-      const vY = Math.round(H * 0.9)
+      const vW = Math.round(W * 0.15)
+      const vH = Math.round(H * 0.1)
+      const vX = Math.round(W * 0.78)
+      const vStartY = Math.round(H * 0.28)
+
+      layers.push(
+        createTextLayer({
+          name: "variants brutal label",
+          x: vX,
+          y: vStartY - Math.round(H * 0.05),
+          width: vW,
+          text: "SVG STAMPS",
+          fontFamily: "Courier New",
+          fontSize: Math.round(H * 0.009),
+          fontWeight: "700",
+          letterSpacing: 300,
+          fill: palette.primary[0],
+        })
+      )
 
       variants.forEach((v, i) => {
-        const vX = Math.round(W * 0.55) + i * (vW + Math.round(W * 0.02))
+        const vY = vStartY + i * (vH + Math.round(H * 0.035))
         layers.push(
           createRectLayer({
-            name: `${v.label} variant box`,
+            name: `${v.label} stamp box`,
             x: vX,
             y: vY,
             width: vW,
@@ -195,24 +211,35 @@ export const brutalistLogoTemplate: BrandManualTemplate<BrutalistLogoSlots> = {
           }),
           createImageLayer({
             name: `${v.label} variant`,
-            x: vX + Math.round(vW * 0.15),
-            y: vY + Math.round(vH * 0.15),
-            boxWidth: Math.round(vW * 0.7),
-            boxHeight: Math.round(vH * 0.7),
+            x: vX + Math.round(vW * 0.25),
+            y: vY + Math.round(vH * 0.18),
+            boxWidth: Math.round(vW * 0.5),
+            boxHeight: Math.round(vH * 0.46),
             asset: assets.logo,
             tintColor: v.tint,
           }),
           createTextLayer({
-            name: `${v.label} label`,
-            x: vX,
-            y: vY - Math.round(H * 0.025),
+            name: `${v.label} stamp number`,
+            x: vX + Math.round(W * 0.008),
+            y: vY + Math.round(H * 0.01),
+            width: Math.round(vW * 0.2),
+            text: `0${i + 1}`,
+            fontFamily: spec.fontPair.heading,
+            fontSize: Math.round(H * 0.018),
+            fontWeight: "900",
+            fill: v.label === "BLACK" ? "#000000" : palette.primary[0],
+          }),
+          createTextLayer({
+            name: `${v.label} stamp label`,
+            x: vX + Math.round(vW * 0.08),
+            y: vY + Math.round(vH * 0.72),
             width: vW,
             text: v.label,
             fontFamily: "Courier New",
             fontSize: Math.round(H * 0.008),
             fontWeight: "700",
             letterSpacing: 200,
-            fill: "#666666",
+            fill: v.label === "BLACK" ? "#000000" : "#FFFFFF",
           })
         )
       })

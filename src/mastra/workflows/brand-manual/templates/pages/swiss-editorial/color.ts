@@ -4,7 +4,7 @@
  */
 import { z } from "zod"
 import type { BrandManualTemplate } from "../../types"
-import { createRectLayer, createTextLayer, createLineLayer, mixHex } from "../../primitives"
+import { createRectLayer, createTextLayer, createLineLayer } from "../../primitives"
 
 export const swissColorSlotsSchema = z.object({
   title: z.string().min(1).max(40),
@@ -108,7 +108,7 @@ export const swissColorTemplate: BrandManualTemplate<SwissColorSlots> = {
       const pX = mX + ci * pWidthPerSwatch
       layers.push(
         createRectLayer({
-          name: \`primary swatch \${ci + 1}\`,
+          name: `primary swatch ${ci + 1}`,
           x: pX,
           y: Math.round(H * 0.32),
           width: pWidthPerSwatch,
@@ -117,7 +117,7 @@ export const swissColorTemplate: BrandManualTemplate<SwissColorSlots> = {
           radius: 0,
         }),
         createTextLayer({
-          name: \`primary hex \${ci + 1}\`,
+          name: `primary hex ${ci + 1}`,
           x: pX + Math.round(pWidthPerSwatch * 0.05),
           y: Math.round(H * 0.32) + primaryH + Math.round(H * 0.015),
           width: Math.round(pWidthPerSwatch * 0.9),
@@ -194,7 +194,7 @@ export const swissColorTemplate: BrandManualTemplate<SwissColorSlots> = {
       
       layers.push(
         createRectLayer({
-          name: \`secondary \${ci + 1}\`,
+          name: `secondary ${ci + 1}`,
           x: sX,
           y: sY,
           width: smallSwatchW,
@@ -203,7 +203,7 @@ export const swissColorTemplate: BrandManualTemplate<SwissColorSlots> = {
           radius: Math.round(H * 0.003),
         }),
         createTextLayer({
-          name: \`secondary hex \${ci + 1}\`,
+          name: `secondary hex ${ci + 1}`,
           x: sX,
           y: sY + smallSwatchH + Math.round(H * 0.006),
           width: smallSwatchW,
@@ -262,7 +262,7 @@ export const swissColorTemplate: BrandManualTemplate<SwissColorSlots> = {
       
       layers.push(
         createRectLayer({
-          name: \`accent \${ci + 1}\`,
+          name: `accent ${ci + 1}`,
           x: aX,
           y: aY,
           width: smallSwatchW,
@@ -271,7 +271,7 @@ export const swissColorTemplate: BrandManualTemplate<SwissColorSlots> = {
           radius: Math.round(H * 0.003),
         }),
         createTextLayer({
-          name: \`accent hex \${ci + 1}\`,
+          name: `accent hex ${ci + 1}`,
           x: aX,
           y: aY + smallSwatchH + Math.round(H * 0.006),
           width: smallSwatchW,
