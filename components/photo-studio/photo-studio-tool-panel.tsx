@@ -1,16 +1,9 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { PhotoStudioImageAdjustmentsPanel } from "@/components/photo-studio/photo-studio-image-adjustments-panel"
-import { PhotoStudioDrawPanel } from "@/components/photo-studio/panels/photo-studio-draw-panel"
-import { PhotoStudioIconsPanel } from "@/components/photo-studio/panels/photo-studio-icons-panel"
-import { PhotoStudioLayersPanel } from "@/components/photo-studio/panels/photo-studio-layers-panel"
-import { PhotoStudioPhotosPanel } from "@/components/photo-studio/panels/photo-studio-photos-panel"
-import { PhotoStudioSettingsPanel } from "@/components/photo-studio/panels/photo-studio-settings-panel"
-import { PhotoStudioShapesPanel } from "@/components/photo-studio/panels/photo-studio-shapes-panel"
-import { PhotoStudioTextPanel } from "@/components/photo-studio/panels/photo-studio-text-panel"
 import { PhotoStudioWorkspacePanel } from "@/components/photo-studio/panels/photo-studio-workspace-panel"
 import type { PhotoStudioAddShapeKind } from "@/lib/photo-studio-shape-library"
 import type {
@@ -32,6 +25,86 @@ import type {
 } from "@/types/photo-studio"
 import type { ProjectFileWithUrls } from "@/types/workspace"
 
+const PhotoStudioImageAdjustmentsPanel = dynamic(
+  () =>
+    import(
+      "@/components/photo-studio/photo-studio-image-adjustments-panel"
+    ).then((module) => ({
+      default: module.PhotoStudioImageAdjustmentsPanel,
+    })),
+  { ssr: false }
+)
+
+const PhotoStudioDrawPanel = dynamic(
+  () =>
+    import("@/components/photo-studio/panels/photo-studio-draw-panel").then(
+      (module) => ({
+        default: module.PhotoStudioDrawPanel,
+      })
+    ),
+  { ssr: false }
+)
+
+const PhotoStudioIconsPanel = dynamic(
+  () =>
+    import("@/components/photo-studio/panels/photo-studio-icons-panel").then(
+      (module) => ({
+        default: module.PhotoStudioIconsPanel,
+      })
+    ),
+  { ssr: false }
+)
+
+const PhotoStudioLayersPanel = dynamic(
+  () =>
+    import("@/components/photo-studio/panels/photo-studio-layers-panel").then(
+      (module) => ({
+        default: module.PhotoStudioLayersPanel,
+      })
+    ),
+  { ssr: false }
+)
+
+const PhotoStudioPhotosPanel = dynamic(
+  () =>
+    import("@/components/photo-studio/panels/photo-studio-photos-panel").then(
+      (module) => ({
+        default: module.PhotoStudioPhotosPanel,
+      })
+    ),
+  { ssr: false }
+)
+
+const PhotoStudioSettingsPanel = dynamic(
+  () =>
+    import(
+      "@/components/photo-studio/panels/photo-studio-settings-panel"
+    ).then((module) => ({
+      default: module.PhotoStudioSettingsPanel,
+    })),
+  { ssr: false }
+)
+
+const PhotoStudioShapesPanel = dynamic(
+  () =>
+    import("@/components/photo-studio/panels/photo-studio-shapes-panel").then(
+      (module) => ({
+        default: module.PhotoStudioShapesPanel,
+      })
+    ),
+  { ssr: false }
+)
+
+const PhotoStudioTextPanel = dynamic(
+  () =>
+    import("@/components/photo-studio/panels/photo-studio-text-panel").then(
+      (module) => ({
+        default: module.PhotoStudioTextPanel,
+      })
+    ),
+  { ssr: false }
+)
+
 type PhotoStudioToolPanelProps = {
   projectId: string
   activePanel: PhotoStudioPanel
@@ -40,6 +113,7 @@ type PhotoStudioToolPanelProps = {
   assetQuery: string
   onAssetQueryChange: (value: string) => void
   imageAssets: ProjectFileWithUrls[]
+  areWorkspaceFilesLoading: boolean
   onAddImage: (file: ProjectFileWithUrls) => void
   photoQuery: string
   onPhotoQueryChange: (value: string) => void
@@ -119,6 +193,7 @@ export function PhotoStudioToolPanel({
   assetQuery,
   onAssetQueryChange,
   imageAssets,
+  areWorkspaceFilesLoading,
   onAddImage,
   photoQuery,
   onPhotoQueryChange,
@@ -224,6 +299,7 @@ export function PhotoStudioToolPanel({
           assetQuery={assetQuery}
           onAssetQueryChange={onAssetQueryChange}
           imageAssets={imageAssets}
+          isLoading={areWorkspaceFilesLoading}
           onAddImage={onAddImage}
         />
       ) : null}

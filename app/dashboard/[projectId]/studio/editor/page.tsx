@@ -27,6 +27,9 @@ export default async function StudioEditorPage({
     projectId,
     userId,
     documentId: typeof doc === "string" ? doc : null,
+    includeEditorData: true,
+    loadLatestDocument: typeof doc !== "string" && typeof source !== "string",
+    includeImageAssets: false,
   })
 
   if (!studioData) {
@@ -42,6 +45,7 @@ export default async function StudioEditorPage({
       initialPresets={studioData.presets}
       initialDocument={studioData.activeDocument}
       initialSourcePath={typeof source === "string" ? source : null}
+      initialFilesDeferred
     />
   )
 }

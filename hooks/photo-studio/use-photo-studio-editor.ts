@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ChangeEvent } from "react"
 import type { Canvas as FabricCanvas } from "fabric"
-import { PDFDocument } from "pdf-lib"
 
 import {
   getPhotoStudioLibraryShapeByKind,
@@ -60,7 +59,6 @@ import type {
   PhotoStudioCanvasUnit,
   PhotoStudioDocument,
   PhotoStudioDocumentSummary,
-  PhotoStudioFrameLayer,
   PhotoStudioFrameImage,
   PhotoStudioImageMask,
   PhotoStudioPage,
@@ -244,6 +242,7 @@ async function buildPdfBlobFromImages(
     throw new Error("No pages available for PDF export")
   }
 
+  const { PDFDocument } = await import("pdf-lib")
   const pdf = await PDFDocument.create()
 
   for (const pageInfo of imageDataUrls) {
@@ -1447,8 +1446,9 @@ export function usePhotoStudioEditor({
   const createFromSource = useCallback(
     async (sourcePath: string) => {
       const file = initialFiles.find((item) => item.path === sourcePath)
+      const fallbackName = sourcePath.split("/").pop() || "Image"
       const document = await createBlankDocument({
-        name: file?.name.replace(/\.[^.]+$/, "") ?? "Studio Composition",
+        name: (file?.name ?? fallbackName).replace(/\.[^.]+$/, ""),
         sourcePath,
       })
 
@@ -1456,16 +1456,10 @@ export function usePhotoStudioEditor({
       setActiveDocument(document)
       setSaveState("unsaved")
 
-      if (!file) {
-        setLastAttemptedAssetPath(sourcePath)
-        setAssetLoadError("The requested project asset could not be found.")
-        return
-      }
-
       await addImageAsset({
-        path: file.path,
-        name: file.name,
-        modifiedAt: file.modifiedAt,
+        path: file?.path ?? sourcePath,
+        name: file?.name ?? fallbackName,
+        modifiedAt: file?.modifiedAt ?? null,
       })
     },
     [addImageAsset, createBlankDocument, initialFiles]

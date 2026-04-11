@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { PhotoStudioExportDialog } from "@/components/photo-studio/photo-studio-export-dialog"
 import { PhotoStudioShell } from "@/components/photo-studio/photo-studio-shell"
@@ -14,7 +14,7 @@ import type {
   PhotoStudioPhotoSearchResult,
   PhotoStudioPreset,
 } from "@/types/photo-studio"
-import type { ProjectFileWithUrls } from "@/types/workspace"
+import type { ProjectFileRecord, ProjectFileWithUrls } from "@/types/workspace"
 
 type PhotoStudioClientProps = {
   projectId: string
@@ -24,6 +24,7 @@ type PhotoStudioClientProps = {
   initialPresets: PhotoStudioPreset[]
   initialDocument: PhotoStudioDocument | null
   initialSourcePath: string | null
+  initialFilesDeferred?: boolean
 }
 
 function prettySaveState(state: "saved" | "saving" | "unsaved" | "error") {
@@ -40,6 +41,12 @@ function prettySaveState(state: "saved" | "saving" | "unsaved" | "error") {
 }
 
 export default function PhotoStudioClient(props: PhotoStudioClientProps) {
+  const [workspaceFiles, setWorkspaceFiles] = useState<ProjectFileWithUrls[]>(
+    props.initialFiles
+  )
+  const [areWorkspaceFilesLoading, setAreWorkspaceFilesLoading] = useState(
+    props.initialFilesDeferred === true
+  )
   const [assetQuery, setAssetQuery] = useState("")
   const [photoQuery, setPhotoQuery] = useState("")
   const [photoResults, setPhotoResults] = useState<
@@ -68,7 +75,12 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
     createBasePhotoStudioDocument({ name: "Untitled Studio" })
   )
 
-  const editor = usePhotoStudioEditor(props)
+  const editor = usePhotoStudioEditor({
+    ...props,
+    initialFiles: workspaceFiles,
+  })
+  const isPhotoPanelActive = editor.activePanel === "photos"
+  const isIconPanelActive = editor.activePanel === "icons"
 
   // Keep the URL in sync with the active document so that page reloads
   // restore the same document instead of creating a new blank one.
@@ -82,15 +94,69 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
     }
   }, [activeDocumentId])
 
-  const imageAssets = props.initialFiles.filter((file) => {
+  useEffect(() => {
+    if (!props.initialFilesDeferred) {
+      return
+    }
+
+    let cancelled = false
+    async function loadWorkspaceFiles() {
+      setAreWorkspaceFilesLoading(true)
+      try {
+        const response = await fetch(`/api/projects/${props.projectId}/files`, {
+          cache: "no-store",
+        })
+        if (!response.ok) {
+          return
+        }
+
+        const payload = (await response.json()) as {
+          files?: ProjectFileRecord[]
+        }
+        const imageFiles = Array.isArray(payload.files)
+          ? payload.files.filter((file) => file.kind === "image")
+          : []
+
+        if (!cancelled) {
+          setWorkspaceFiles(
+            imageFiles.map((file) => ({
+              ...file,
+              inlineUrl: null,
+              downloadUrl: null,
+              urlExpiresAt: null,
+            }))
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setAreWorkspaceFilesLoading(false)
+        }
+      }
+    }
+
+    void loadWorkspaceFiles()
+
+    return () => {
+      cancelled = true
+    }
+  }, [props.initialFilesDeferred, props.projectId])
+
+  const imageAssets = useMemo(() => workspaceFiles.filter((file) => {
     const query = assetQuery.trim().toLowerCase()
     return query
       ? file.name.toLowerCase().includes(query) ||
           file.path.toLowerCase().includes(query)
       : true
-  })
+  }), [assetQuery, workspaceFiles])
 
   useEffect(() => {
+    if (!isPhotoPanelActive) {
+      photoSearchAbortRef.current?.abort()
+      photoSearchAbortRef.current = null
+      setIsPhotoSearchLoading(false)
+      return
+    }
+
     const query = photoQuery.trim()
     if (query.length > 0 && query.length < 2) {
       photoSearchAbortRef.current?.abort()
@@ -166,9 +232,16 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
       }
       window.clearTimeout(timeout)
     }
-  }, [photoQuery, props.projectId])
+  }, [isPhotoPanelActive, photoQuery, props.projectId])
 
   useEffect(() => {
+    if (!isIconPanelActive) {
+      iconSearchAbortRef.current?.abort()
+      iconSearchAbortRef.current = null
+      setIsIconSearchLoading(false)
+      return
+    }
+
     const query = iconQuery.trim()
     if (query.length > 0 && query.length < 2) {
       iconSearchAbortRef.current?.abort()
@@ -244,7 +317,7 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
       }
       window.clearTimeout(timeout)
     }
-  }, [iconQuery, props.projectId])
+  }, [iconQuery, isIconPanelActive, props.projectId])
 
   const insertPhoto = async (photo: PhotoStudioPhotoSearchResult) => {
     setInsertingPhotoId(photo.id)
@@ -360,6 +433,7 @@ export default function PhotoStudioClient(props: PhotoStudioClientProps) {
         assetQuery={assetQuery}
         onAssetQueryChange={setAssetQuery}
         imageAssets={imageAssets}
+        areWorkspaceFilesLoading={areWorkspaceFilesLoading}
         onAddImage={(file) => void editor.addImageFromWorkspace(file)}
         photoQuery={photoQuery}
         onPhotoQueryChange={setPhotoQuery}

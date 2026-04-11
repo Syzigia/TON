@@ -51,6 +51,7 @@ type PhotoStudioShellProps = {
   assetQuery: string
   onAssetQueryChange: (value: string) => void
   imageAssets: ProjectFileWithUrls[]
+  areWorkspaceFilesLoading: boolean
   onAddImage: (file: ProjectFileWithUrls) => void
   photoQuery: string
   onPhotoQueryChange: (value: string) => void
@@ -212,6 +213,7 @@ export function PhotoStudioShell({
   assetQuery,
   onAssetQueryChange,
   imageAssets,
+  areWorkspaceFilesLoading,
   onAddImage,
   photoQuery,
   onPhotoQueryChange,
@@ -347,6 +349,7 @@ export function PhotoStudioShell({
               assetQuery={assetQuery}
               onAssetQueryChange={onAssetQueryChange}
               imageAssets={imageAssets}
+              areWorkspaceFilesLoading={areWorkspaceFilesLoading}
               onAddImage={onAddImage}
               photoQuery={photoQuery}
               onPhotoQueryChange={onPhotoQueryChange}

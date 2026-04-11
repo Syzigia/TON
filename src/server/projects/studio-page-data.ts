@@ -2,7 +2,6 @@ import { getProject } from "@/src/mastra/db"
 import { createProjectWorkspace } from "@/src/mastra/workspace/s3"
 import {
   listProjectFilesSnapshot,
-  lookupProjectFiles,
   sortProjectFiles,
 } from "@/src/server/projects/files"
 import {
@@ -29,12 +28,18 @@ type LoadStudioPageDataParams = {
   projectId: string
   userId: string
   documentId?: string | null
+  includeEditorData?: boolean
+  loadLatestDocument?: boolean
+  includeImageAssets?: boolean
 }
 
 export async function loadStudioPageData({
   projectId,
   userId,
   documentId,
+  includeEditorData = false,
+  loadLatestDocument = includeEditorData,
+  includeImageAssets = true,
 }: LoadStudioPageDataParams): Promise<StudioPageData | null> {
   const project = await getProject(projectId)
   if (!project || project.userId !== userId) {
@@ -42,39 +47,49 @@ export async function loadStudioPageData({
   }
 
   const { filesystem } = createProjectWorkspace(project.s3Prefix)
-  const [files, documents, presets] = await Promise.all([
-    sortProjectFiles(await listProjectFilesSnapshot(filesystem)),
-    listPhotoStudioDocumentSummaries(filesystem),
-    readPhotoStudioPresets(filesystem),
+  const requestedDocumentId =
+    includeEditorData && typeof documentId === "string" ? documentId : null
+  const shouldLoadDocumentSummaries =
+    !includeEditorData || (!requestedDocumentId && loadLatestDocument)
+
+  const [files, documents, presets, requestedDocument] = await Promise.all([
+    includeImageAssets
+      ? sortProjectFiles(await listProjectFilesSnapshot(filesystem))
+      : Promise.resolve([]),
+    shouldLoadDocumentSummaries
+      ? listPhotoStudioDocumentSummaries(filesystem)
+      : Promise.resolve([]),
+    includeEditorData
+      ? readPhotoStudioPresets(filesystem)
+      : Promise.resolve({ presets: [] }),
+    requestedDocumentId
+      ? readPhotoStudioDocument(filesystem, requestedDocumentId).catch(
+          () => null
+        )
+      : Promise.resolve(null),
   ])
 
   // If no document ID is provided, fall back to the most recently updated document
   // so that page reloads after an auto-save restore the user's work.
   const effectiveDocumentId =
-    typeof documentId === "string"
-      ? documentId
-      : (documents.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id ?? null)
+    includeEditorData && !requestedDocument && loadLatestDocument
+      ? (documents[0]?.id ?? null)
+      : null
 
-  const activeDocument = effectiveDocumentId
-    ? await readPhotoStudioDocument(filesystem, effectiveDocumentId).catch(() => null)
-    : null
+  const activeDocument =
+    requestedDocument ??
+    (effectiveDocumentId
+      ? await readPhotoStudioDocument(filesystem, effectiveDocumentId).catch(
+          () => null
+        )
+      : null)
 
   const imageFiles = files.filter((file) => file.kind === "image")
-  const imageLookup = await lookupProjectFiles({
-    filesystem,
-    s3Prefix: project.s3Prefix,
-    paths: imageFiles.map((file) => file.path),
-    includeImageMeta: true,
-  })
-  const imageLookupByPath = new Map(
-    imageLookup.files.map((file) => [file.path, file])
-  )
 
   return {
     projectName: project.name,
     imageAssets: imageFiles.map((file) => ({
       ...file,
-      ...imageLookupByPath.get(file.path),
       inlineUrl: null,
       downloadUrl: null,
       urlExpiresAt: null,

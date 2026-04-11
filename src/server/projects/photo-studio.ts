@@ -1,4 +1,5 @@
 import path from "node:path"
+import pLimit from "p-limit"
 
 import type { WorkspaceFilesystem } from "@mastra/core/workspace"
 
@@ -24,6 +25,7 @@ export const PHOTO_STUDIO_PRESETS_DIR = `${PHOTO_STUDIO_ROOT}/presets`
 export const PHOTO_STUDIO_ICONS_DIR = `${PHOTO_STUDIO_ROOT}/icons`
 export const PHOTO_STUDIO_PRESETS_PATH = `${PHOTO_STUDIO_PRESETS_DIR}/project-presets.json`
 export const PHOTO_STUDIO_EXPORTS_DIR = "exports/photo-studio"
+const PHOTO_STUDIO_SUMMARY_CONCURRENCY = 8
 
 function toText(content: unknown) {
   if (typeof content === "string") {
@@ -191,54 +193,59 @@ export async function listPhotoStudioDocumentSummaries(
     .readdir(PHOTO_STUDIO_DOCUMENTS_DIR)
     .catch(() => [] as Array<{ name: string; type?: string }>)
 
-  const summaries: PhotoStudioDocumentSummary[] = []
+  const limit = pLimit(PHOTO_STUDIO_SUMMARY_CONCURRENCY)
 
-  for (const entry of entries) {
-    if (!entry.name.endsWith(".json")) {
-      continue
-    }
+  const summaries = (
+    await Promise.all(
+      entries
+        .filter((entry) => entry.name.endsWith(".json"))
+        .map((entry) =>
+          limit(async (): Promise<PhotoStudioDocumentSummary | null> => {
+            const documentId = entry.name.replace(/\.json$/, "")
+            const document = await readPhotoStudioDocument(
+              filesystem,
+              documentId
+            ).catch(() => null)
 
-    const documentId = entry.name.replace(/\.json$/, "")
-    const document = await readPhotoStudioDocument(
-      filesystem,
-      documentId
-    ).catch(() => null)
+            if (!document) {
+              return null
+            }
 
-    if (!document) {
-      continue
-    }
+            const activePage = getActivePage(document)
+            if (!activePage) {
+              return null
+            }
 
-    const activePage = getActivePage(document)
-    if (!activePage) {
-      continue
-    }
+            const activeThumbnailPath = getPhotoStudioThumbnailPath(
+              document.id,
+              activePage.id
+            )
+            const legacyThumbnailPath = getPhotoStudioThumbnailPath(document.id)
+            const [activeThumbnailExists, legacyThumbnailExists] =
+              await Promise.all([
+                filesystem.exists(activeThumbnailPath).catch(() => false),
+                filesystem.exists(legacyThumbnailPath).catch(() => false),
+              ])
 
-    const activeThumbnailPath = getPhotoStudioThumbnailPath(
-      document.id,
-      activePage.id
+            return {
+              id: document.id,
+              name: document.name,
+              createdAt: document.createdAt,
+              updatedAt: document.updatedAt,
+              sourcePaths: document.sourcePaths,
+              canvas: activePage.canvas,
+              activePageId: activePage.id,
+              pageCount: document.pages.length,
+              thumbnailPath: activeThumbnailExists
+                ? activeThumbnailPath
+                : legacyThumbnailExists
+                  ? legacyThumbnailPath
+                  : null,
+            }
+          })
+        )
     )
-    const legacyThumbnailPath = getPhotoStudioThumbnailPath(document.id)
-    const [activeThumbnailExists, legacyThumbnailExists] = await Promise.all([
-      filesystem.exists(activeThumbnailPath).catch(() => false),
-      filesystem.exists(legacyThumbnailPath).catch(() => false),
-    ])
-
-    summaries.push({
-      id: document.id,
-      name: document.name,
-      createdAt: document.createdAt,
-      updatedAt: document.updatedAt,
-      sourcePaths: document.sourcePaths,
-      canvas: activePage.canvas,
-      activePageId: activePage.id,
-      pageCount: document.pages.length,
-      thumbnailPath: activeThumbnailExists
-        ? activeThumbnailPath
-        : legacyThumbnailExists
-          ? legacyThumbnailPath
-          : null,
-    })
-  }
+  ).filter((summary): summary is PhotoStudioDocumentSummary => Boolean(summary))
 
   return summaries.sort((left, right) =>
     right.updatedAt.localeCompare(left.updatedAt)
