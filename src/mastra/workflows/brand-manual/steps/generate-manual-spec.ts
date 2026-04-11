@@ -16,6 +16,14 @@ import {
   templateMatchesPageType,
 } from "../templates/layout-templates"
 import { referenceSelectionSchema } from "./select-reference-styles"
+import { coverSplitMonolithSlotsSchema } from "../templates/pages/cover-split-monolith"
+import { logoClearspaceLabSlotsSchema } from "../templates/pages/logo-clearspace-lab"
+import { colorSwatchMatrixSlotsSchema } from "../templates/pages/color-swatch-matrix"
+import { essenceToneCardSlotsSchema } from "../templates/pages/essence-tone-card"
+import { typographySpecimenCardsSlotsSchema } from "../templates/pages/typography-specimen-cards"
+import { compositionShapeSystemSlotsSchema } from "../templates/pages/composition-shape-system"
+import { applicationsMockupCardsSlotsSchema } from "../templates/pages/applications-mockup-cards"
+import { rulesDosDontsGridSlotsSchema } from "../templates/pages/rules-dos-donts-grid"
 
 /** S3 prefix where brand manual reference PDFs are stored (shared, not user-scoped). */
 const BRAND_MANUAL_REFERENCES_S3_PREFIX = "brand-manual-references"
@@ -27,24 +35,88 @@ const stylePackIds = Object.keys(brandManualStylePacks) as Array<
   keyof typeof brandManualStylePacks
 >
 
-export const brandManualPageSpecSchema = z
-  .object({
+const basePageSpec = {
+  title: captionLine,
+  goal: shortLine,
+  highlights: z.array(shortLine).min(2).max(4),
+  logoRole: z.enum(brandManualLogoRoles),
+}
+
+const legacyTemplateIds = brandManualLayoutTemplateIds.filter(
+  id => 
+    id !== "cover-split-monolith" && 
+    id !== "logo-clearspace-lab" && 
+    id !== "color-swatch-matrix" &&
+    id !== "essence-tone-card" &&
+    id !== "typography-specimen-cards" &&
+    id !== "composition-shape-system" &&
+    id !== "applications-mockup-cards" &&
+    id !== "rules-dos-donts-grid"
+)
+
+export const brandManualPageSpecSchema = z.discriminatedUnion("template", [
+  z.object({
+    template: z.literal("cover-split-monolith"),
+    type: z.literal("cover"),
+    ...basePageSpec,
+    slots: coverSplitMonolithSlotsSchema,
+  }),
+  z.object({
+    template: z.literal("logo-clearspace-lab"),
+    type: z.literal("logo"),
+    ...basePageSpec,
+    slots: logoClearspaceLabSlotsSchema,
+  }),
+  z.object({
+    template: z.literal("color-swatch-matrix"),
+    type: z.literal("color"),
+    ...basePageSpec,
+    slots: colorSwatchMatrixSlotsSchema,
+  }),
+  z.object({
+    template: z.literal("essence-tone-card"),
+    type: z.literal("essence"),
+    ...basePageSpec,
+    slots: essenceToneCardSlotsSchema,
+  }),
+  z.object({
+    template: z.literal("typography-specimen-cards"),
+    type: z.literal("typography"),
+    ...basePageSpec,
+    slots: typographySpecimenCardsSlotsSchema,
+  }),
+  z.object({
+    template: z.literal("composition-shape-system"),
+    type: z.literal("composition"),
+    ...basePageSpec,
+    slots: compositionShapeSystemSlotsSchema,
+  }),
+  z.object({
+    template: z.literal("applications-mockup-cards"),
+    type: z.literal("applications"),
+    ...basePageSpec,
+    slots: applicationsMockupCardsSlotsSchema,
+  }),
+  z.object({
+    template: z.literal("rules-dos-donts-grid"),
+    type: z.literal("rules"),
+    ...basePageSpec,
+    slots: rulesDosDontsGridSlotsSchema,
+  }),
+  ...legacyTemplateIds.map(id => z.object({
+    template: z.literal(id as any),
     type: z.enum(brandManualPageTypes),
-    template: z.enum(brandManualLayoutTemplateIds),
-    title: captionLine,
-    goal: shortLine,
-    highlights: z.array(shortLine).min(2).max(4),
-    logoRole: z.enum(brandManualLogoRoles),
-  })
-  .superRefine((page, ctx) => {
-    if (!templateMatchesPageType(page.template, page.type)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["template"],
-        message: `Template "${page.template}" does not match page type "${page.type}".`,
-      })
-    }
-  })
+    ...basePageSpec,
+  }))
+]).superRefine((page, ctx) => {
+  if (!templateMatchesPageType(page.template as any, page.type as any)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["template"],
+      message: `Template "${page.template}" does not match page type "${page.type}".`,
+    })
+  }
+})
 
 export type BrandManualPageSpec = z.infer<typeof brandManualPageSpecSchema>
 
@@ -99,40 +171,40 @@ export const brandManualSpecSchema = z.object({
       }
     }),
   copyBlocks: z.object({
-    coverIntro: paragraphLine,
-    essenceParagraph: paragraphLine,
-    logoParagraph: paragraphLine,
-    colorParagraph: paragraphLine,
-    typographyParagraph: paragraphLine,
-    compositionParagraph: paragraphLine,
-    applicationsParagraph: paragraphLine,
-  }),
+    coverIntro: paragraphLine.optional(),
+    essenceParagraph: paragraphLine.optional(),
+    logoParagraph: paragraphLine.optional(),
+    colorParagraph: paragraphLine.optional(),
+    typographyParagraph: paragraphLine.optional(),
+    compositionParagraph: paragraphLine.optional(),
+    applicationsParagraph: paragraphLine.optional(),
+  }).optional(),
   paletteRoles: z.object({
     primaryUsage: shortLine,
     secondaryUsage: shortLine,
     accentUsage: shortLine,
-  }),
-  toneAttributes: z.array(captionLine).min(3).max(5),
+  }).optional(),
+  toneAttributes: z.array(captionLine).min(3).max(5).optional(),
   logoRules: z.object({
     clearSpace: shortLine,
     minSize: shortLine,
     approvedBackgrounds: shortLine,
     lockupGuidance: shortLine,
-  }),
+  }).optional(),
   typographyRules: z.object({
     headingExample: captionLine,
     bodyExample: paragraphLine,
     hierarchy: z.array(shortLine).length(3),
     spacingRule: shortLine,
-  }),
+  }).optional(),
   compositionRules: z.object({
     principles: z.array(shortLine).min(3).max(4),
     dividerMotif: captionLine,
     shapeLanguage: captionLine,
     spacingLogic: shortLine,
-  }),
-  dos: z.array(shortLine).length(3),
-  donts: z.array(shortLine).length(3),
+  }).optional(),
+  dos: z.array(shortLine).length(3).optional(),
+  donts: z.array(shortLine).length(3).optional(),
   applicationCards: z
     .array(
       z.object({
@@ -140,7 +212,7 @@ export const brandManualSpecSchema = z.object({
         description: shortLine,
       })
     )
-    .length(3),
+    .length(3).optional(),
 })
 
 export type BrandManualSpec = z.infer<typeof brandManualSpecSchema>

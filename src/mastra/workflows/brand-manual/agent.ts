@@ -1,12 +1,6 @@
 import { Agent } from "@mastra/core/agent"
 
-// Gemini 3.1 Pro Preview — Google's current flagship frontier model via OpenRouter.
-// Multimodal reasoning (text + PDF vision), 1M token context window.
-// Requires OPENROUTER_API_KEY in environment.
-const brandManualPlannerModel = "openrouter/google/gemini-3.1-pro-preview"
-
-// Alternative: use Flash for faster/cheaper runs during development
-// const brandManualPlannerModel = "openrouter/google/gemini-3-flash-preview"
+import { gpt53ChatModelId } from "../../models/azure-openai"
 
 const STYLE_PACK_GUIDE = `
 STYLE PACK GUIDE — choose exactly one:
@@ -84,5 +78,5 @@ QUALITY BAR:
   - The spec must be internally consistent: the stylePack, fontPair, and copyBlocks should all reinforce the same brand personality.
   - Avoid any generic content that could belong to ANY brand. Every field should feel specific to THIS brand.
   - The reference summaries you receive describe visual styles from real brand manuals — use them to guide layout decisions and visual tone, not to copy their content.`,
-  model: brandManualPlannerModel,
+  model: gpt53ChatModelId,
 })

@@ -31,6 +31,7 @@ import {
   brandManualStylePacks,
   type BrandManualStylePack,
 } from "../templates/style-packs"
+import { getTemplateById } from "../templates/registry"
 
 export type BrandManualPalette = {
   primary: string[]
@@ -688,7 +689,7 @@ function buildLogoPage(
       x: Math.round(W * 0.625),
       y: Math.round(H * 0.21),
       width: Math.round(W * 0.25),
-      text: `Clear space\n${spec.logoRules.clearSpace}`,
+      text: `Clear space\n${spec.logoRules?.clearSpace ?? ""}`,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.016),
       fontWeight: "700",
@@ -700,7 +701,7 @@ function buildLogoPage(
       x: Math.round(W * 0.625),
       y: Math.round(H * 0.33),
       width: Math.round(W * 0.25),
-      text: `Minimum size\n${spec.logoRules.minSize}`,
+      text: `Minimum size\n${spec.logoRules?.minSize ?? ""}`,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.016),
       fontWeight: "700",
@@ -712,7 +713,7 @@ function buildLogoPage(
       x: Math.round(W * 0.625),
       y: Math.round(H * 0.455),
       width: Math.round(W * 0.25),
-      text: `Backgrounds\n${spec.logoRules.approvedBackgrounds}`,
+      text: `Backgrounds\n${spec.logoRules?.approvedBackgrounds ?? ""}`,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.016),
       fontWeight: "700",
@@ -724,7 +725,7 @@ function buildLogoPage(
       x: Math.round(W * 0.625),
       y: Math.round(H * 0.58),
       width: Math.round(W * 0.25),
-      text: `Lockup\n${spec.logoRules.lockupGuidance}`,
+      text: `Lockup\n${spec.logoRules?.lockupGuidance ?? ""}`,
       fontFamily: spec.fontPair.heading,
       fontSize: Math.round(H * 0.016),
       fontWeight: "700",
@@ -1290,7 +1291,7 @@ function buildApplicationsPage(
   ]
 
   // Application cards
-  spec.applicationCards.forEach((card, index) => {
+  spec.applicationCards?.forEach((card: any, index: number) => {
     const x = mX + index * (cardW + Math.round(W * 0.015))
     const y = cardsY
     const headerH = Math.round(cardH * 0.26)
@@ -1404,7 +1405,7 @@ function buildApplicationsPage(
     })
   )
 
-  spec.dos.forEach((item, index) => {
+  spec.dos?.forEach((item: any, index: number) => {
     layers.push(
       createTextLayer({
         name: `do item ${index + 1}`,
@@ -1420,7 +1421,7 @@ function buildApplicationsPage(
     )
   })
 
-  spec.donts.forEach((item, index) => {
+  spec.donts?.forEach((item: any, index: number) => {
     layers.push(
       createTextLayer({
         name: `dont item ${index + 1}`,
@@ -1546,7 +1547,7 @@ function buildRulesPage(
     }),
   ]
 
-  spec.dos.forEach((item, index) => {
+  spec.dos?.forEach((item, index) => {
     layers.push(
       createTextLayer({
         name: `rules do item ${index + 1}`,
@@ -1563,7 +1564,7 @@ function buildRulesPage(
     )
   })
 
-  spec.donts.forEach((item, index) => {
+  spec.donts?.forEach((item, index) => {
     layers.push(
       createTextLayer({
         name: `rules dont item ${index + 1}`,
@@ -1661,6 +1662,34 @@ function buildBrandManualDocument(params: {
   const documentId = crypto.randomUUID()
 
   const pages = params.spec.pages.map((manualPage) => {
+    const template = getTemplateById(manualPage.template)
+    if (template && "slots" in manualPage && manualPage.slots) {
+      const isCover = manualPage.type === "cover"
+      const { page, W, H, mX, mY } = buildPageShell({
+        title: manualPage.title,
+        background: isCover 
+          ? pack.canvasBackground 
+          : (manualPage.type === "logo" 
+              ? mixHex(pack.pageBackground, params.palette.primary[0], 0.05)
+              : pack.pageBackground),
+        format,
+      })
+
+      const layers = template.compileToPhotoStudio({
+        slots: (manualPage as any).slots,
+        canvas: page.canvas,
+        dimensions: { W, H, mX, mY },
+        theme: pack,
+        palette: params.palette,
+        assets: { logo: params.logo },
+        spec: {
+          title: params.spec.title,
+          fontPair: params.spec.fontPair,
+        }
+      })
+      return finalizePage(page, layers)
+    }
+
     switch (manualPage.type) {
       case "cover":
         return buildCoverPage(
