@@ -17,6 +17,7 @@ import { photosAgent } from "./agents/photos"
 import { pdfAgent } from "./agents/pdf"
 import { creativeAgent } from "./agents/creative"
 import { audioVideoAgent } from "./agents/audio-video"
+import { brandManualAgent } from "./agents/brand-manual"
 import { searchTrending } from "./workflows/trending-research/workflow"
 import {
   projectExamplesAgent,
@@ -27,6 +28,8 @@ import {
 import { trendingResearchReportWorkflow } from "./workflows/trending-research-report/workflow"
 import { backgroundRemoveEnhanceWorkflow } from "./workflows/background-remove-enhance/workflow"
 import { writerAgent } from "./workflows/trending-research-report/agent"
+import { brandManualPlannerAgent } from "./workflows/brand-manual/agent"
+import { brandManualWorkflow } from "./workflows/brand-manual/workflow"
 import {
   CloudExporter,
   DefaultExporter,
@@ -62,7 +65,7 @@ const observability = new Observability({
           : []),
       ],
       spanOutputProcessors: [new SensitiveDataFilter()],
-      requestContextKeys: ["userId", "s3Prefix"],
+      requestContextKeys: ["userId", "projectId", "s3Prefix"],
     },
   },
 })
@@ -78,13 +81,16 @@ export const mastra = new Mastra({
     industryShowcaseAgent,
     creativeDirectionsAgent,
     writerAgent,
+    brandManualPlannerAgent,
     creativeAgent,
+    brandManualAgent,
     audioVideoAgent,
   },
   workflows: {
     searchTrending,
     trendingResearchReportWorkflow,
     backgroundRemoveEnhanceWorkflow,
+    brandManualWorkflow,
   },
   gateways: {
     azureOpenAI: new MultiResourceAzureGateway({

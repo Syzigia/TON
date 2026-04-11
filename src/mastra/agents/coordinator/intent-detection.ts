@@ -5,9 +5,21 @@ import {
 } from "./path-analysis"
 
 export type DelegationIntent =
+  | "brandManual"
   | "backgroundRemoval"
   | "photoEnhancement"
   | "audioVideoProcessing"
+
+const BRAND_MANUAL_PATTERNS = [
+  /\bbrand\s+manual\b/i,
+  /\bbrand\s+guide\b/i,
+  /\bbrand\s+book\b/i,
+  /\bbrand\s+guidelines?\b/i,
+  /\bmanual\s+de\s+marca\b/i,
+  /\blineamientos?\s+de\s+marca\b/i,
+  /\bgu[ií]a\s+de\s+marca\b/i,
+  /\bmanual\s+corporativo\b/i,
+]
 
 const BACKGROUND_REMOVAL_PATTERNS = [
   /remove\s+background/i,
@@ -71,6 +83,10 @@ function includesAnyPattern(text: string, patterns: RegExp[]): boolean {
 
 export function shouldRequireBackgroundRemoval(text: string): boolean {
   return includesAnyPattern(text, BACKGROUND_REMOVAL_PATTERNS)
+}
+
+export function shouldRequireBrandManual(text: string): boolean {
+  return includesAnyPattern(text, BRAND_MANUAL_PATTERNS)
 }
 
 export function shouldRequirePhotoEnhancement(text: string): boolean {
@@ -149,6 +165,10 @@ export function inferDelegationIntentsFromPrompt(
   prompt: string
 ): DelegationIntent[] {
   const intents: DelegationIntent[] = []
+
+  if (shouldRequireBrandManual(prompt)) {
+    intents.push("brandManual")
+  }
 
   if (shouldRequireBackgroundRemoval(prompt)) {
     intents.push("backgroundRemoval")

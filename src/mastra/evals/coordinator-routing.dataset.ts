@@ -76,6 +76,22 @@ export const coordinatorRoutingDataset: CoordinatorRoutingCase[] = [
     expectedAgents: ["creative-agent"],
   },
   {
+    id: "brand-manual-spanish",
+    prompt: "crea un manual de marca con logo.svg y colores #0F172A #22C55E",
+    expectedAgents: ["brand-manual-agent"],
+  },
+  {
+    id: "brand-manual-english",
+    prompt:
+      "create a brand manual for Atlas using atlas-logo.svg with primary colors #111827 and #F59E0B",
+    expectedAgents: ["brand-manual-agent"],
+  },
+  {
+    id: "brand-guide-vs-research",
+    prompt: "make a brand guide for a hospitality logo instead of researching trends",
+    expectedAgents: ["brand-manual-agent"],
+  },
+  {
     id: "research-report-english",
     prompt: "research current trends in hospitality design",
     expectedAgents: ["creative-agent"],

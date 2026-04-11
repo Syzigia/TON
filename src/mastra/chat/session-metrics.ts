@@ -8,6 +8,7 @@ const AGENT_MODEL_MAP: Record<string, string> = {
   productionAgent: "gpt-5.4-nano",
   photosAgent: "gpt-5.4-mini",
   pdfAgent: "gpt-5.4-nano",
+  brandManualAgent: "gpt-5.3-chat",
   audioVideoAgent: "gpt-5.4-mini",
   creativeAgent: "gpt-5.4-mini",
 }

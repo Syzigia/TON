@@ -3,7 +3,10 @@ import { classifyAsFinalOutput, normalizePath } from "./path-analysis"
 export type DelegationFingerprint = {
   primitiveId: string
   intents: Array<
-    "backgroundRemoval" | "photoEnhancement" | "audioVideoProcessing"
+    | "brandManual"
+    | "backgroundRemoval"
+    | "photoEnhancement"
+    | "audioVideoProcessing"
   >
   paths: string[]
 }

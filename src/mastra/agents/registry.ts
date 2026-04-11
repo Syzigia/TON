@@ -4,6 +4,7 @@ import { photosAgent } from "./photos"
 import { pdfAgent } from "./pdf"
 import { audioVideoAgent } from "./audio-video"
 import { creativeAgent } from "./creative"
+import { brandManualAgent } from "./brand-manual"
 
 export type RegisteredAgentDomain =
   | "production"
@@ -166,6 +167,24 @@ const agentCapabilityRegistry: AgentCapabilityEntry[] = [
     ],
     supportedToolIds: ["generate-trending-report"],
     agent: creativeAgent,
+  },
+  {
+    id: "brandManualAgent",
+    primitiveId: "brand-manual-agent",
+    displayName: "brand-manual-agent",
+    description:
+      "Brand manual specialist for turning a logo, palette, and brand brief into an editable multi-page Photo Studio document.",
+    domain: "creative",
+    capabilityKeywords: [
+      "brand manual",
+      "brand guide",
+      "brand book",
+      "manual de marca",
+      "lineamientos de marca",
+      "logo guidelines",
+    ],
+    supportedToolIds: ["generate-brand-manual"],
+    agent: brandManualAgent,
   },
 ]
 

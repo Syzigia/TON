@@ -1,5 +1,6 @@
 import {
   inferDelegationIntentsFromPrompt,
+  shouldRequireBrandManual,
   shouldRequireAudioVideoProcessing,
   shouldRequireBackgroundRemoval,
   shouldRequirePhotoEnhancement,
@@ -87,7 +88,20 @@ export function validateDelegationOrder(params: {
   const promptKinds = new Set(promptPaths.map(classifyPathKind))
 
   if (
+    primitiveId !== "brand-manual-agent" &&
+    primitiveId !== "brandManualAgent" &&
+    shouldRequireBrandManual(normalizedPrompt)
+  ) {
+    return {
+      proceed: false,
+      rejectionReason:
+        "Brand manual generation belongs to brand-manual-agent. Delegate brand books, brand guides, and manual de marca requests to brand-manual-agent.",
+    }
+  }
+
+  if (
     primitiveId !== "production-agent" &&
+    primitiveId !== "productionAgent" &&
     shouldRequireBackgroundRemoval(normalizedPrompt)
   ) {
     return {
@@ -99,6 +113,7 @@ export function validateDelegationOrder(params: {
 
   if (
     primitiveId !== "audio-video-agent" &&
+    primitiveId !== "audioVideoAgent" &&
     shouldRequireAudioVideoProcessing(normalizedPrompt)
   ) {
     return {
@@ -110,6 +125,9 @@ export function validateDelegationOrder(params: {
 
   if (
     primitiveId !== "photos-agent" &&
+    primitiveId !== "photosAgent" &&
+    primitiveId !== "brand-manual-agent" &&
+    primitiveId !== "brandManualAgent" &&
     shouldRequirePhotoEnhancement(normalizedPrompt)
   ) {
     return {
@@ -120,7 +138,7 @@ export function validateDelegationOrder(params: {
   }
 
   if (
-    primitiveId === "photos-agent" &&
+    (primitiveId === "photos-agent" || primitiveId === "photosAgent") &&
     Array.from(promptKinds).some(
       (kind) => kind === "audio" || kind === "video" || kind === "pdf"
     )

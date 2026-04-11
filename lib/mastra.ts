@@ -6,6 +6,7 @@ export const validMastraAgentIds = [
   "coordinatorAgent",
   "photosAgent",
   "pdfAgent",
+  "brandManualAgent",
   "audioVideoAgent",
   "projectExamplesAgent",
   "visualInspirationAgent",
@@ -32,6 +33,7 @@ export async function createProjectContext(userId: string, projectId: string) {
   }
 
   const requestContext = createRequestContext({
+    projectId,
     s3Prefix: project.s3Prefix,
     userId: userId,
   })

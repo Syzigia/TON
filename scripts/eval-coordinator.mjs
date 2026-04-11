@@ -16,6 +16,18 @@ const dataset = [
   ["resize poster.jpg to 150%", ["production-agent"]],
   ["add a proof watermark to ad.png", ["production-agent"]],
   ["investiga tendencias de branding para fintech", ["creative-agent"]],
+  [
+    "crea un manual de marca con logo.svg y colores #0F172A #22C55E",
+    ["brand-manual-agent"],
+  ],
+  [
+    "create a brand manual for Atlas using atlas-logo.svg with primary colors #111827 and #F59E0B",
+    ["brand-manual-agent"],
+  ],
+  [
+    "make a brand guide for a hospitality logo instead of researching trends",
+    ["brand-manual-agent"],
+  ],
   ["research current trends in hospitality design", ["creative-agent"]],
   ["detect blurry photos in campaign-set", ["photos-agent"]],
   ["apply a cinematic LUT to scene01.jpg", ["photos-agent"]],
@@ -53,6 +65,10 @@ function predictAgents(prompt) {
     )
   const needsCreative =
     /\bresearch\b|investiga|tendencias|topic|report|trends/i.test(normalized)
+  const needsBrandManual =
+    /\bbrand\s+manual\b|\bbrand\s+guide\b|\bbrand\s+book\b|\bbrand\s+guidelines?\b|\bmanual\s+de\s+marca\b|\blineamientos?\s+de\s+marca\b|\bgu[ií]a\s+de\s+marca\b|\bmanual\s+corporativo\b/i.test(
+      normalized
+    )
   const needsProduction =
     /\bresize\b|vectorize|convert|watermark|webp|enhanc/i.test(normalized)
 
@@ -66,6 +82,10 @@ function predictAgents(prompt) {
     hasAudioOrVideoPath &&
     !hasImagePath &&
     /extract\s+highlights?/i.test(normalized)
+
+  if (needsBrandManual) {
+    return ["brand-manual-agent"]
+  }
 
   if (needsBackground) predicted.push("production-agent")
   if (needsPhoto && !shouldSkipPhotoForMediaHighlights) {

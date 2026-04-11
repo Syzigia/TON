@@ -397,6 +397,18 @@ const catalogEntries: ToolSemantics[] = [
     runtimeProfile: "workflow",
   }),
   createSemantics({
+    toolId: "generate-brand-manual",
+    domain: "creative",
+    operationType: "transform",
+    mutatesWorkspace: true,
+    producesArtifacts: true,
+    defaultMode: "transform",
+    supportsSuppressIntermediateEvents: false,
+    riskLevel: "high",
+    approvalByDefault: false,
+    runtimeProfile: "workflow",
+  }),
+  createSemantics({
     toolId: "background-remove-enhance",
     domain: "production",
     operationType: "transform",

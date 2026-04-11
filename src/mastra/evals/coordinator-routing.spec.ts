@@ -1,5 +1,8 @@
 import { coordinatorRoutingDataset } from "./coordinator-routing.dataset"
-import { inferDelegationIntentsFromPrompt } from "../agents/coordinator/intent-detection"
+import {
+  inferDelegationIntentsFromPrompt,
+  shouldRequireBrandManual,
+} from "../agents/coordinator/intent-detection"
 import {
   extractWorkspacePathMatches,
   classifyPathKind,
@@ -21,6 +24,10 @@ function predictAgents(prompt: string): string[] {
   const normalized = normalizeText(normalizePromptForMatching(prompt))
   const intents = inferDelegationIntentsFromPrompt(normalized)
   const predicted = new Set<string>()
+
+  if (shouldRequireBrandManual(normalized)) {
+    return ["brand-manual-agent"]
+  }
 
   if (intents.includes("backgroundRemoval")) {
     predicted.add("production-agent")

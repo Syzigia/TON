@@ -52,14 +52,17 @@ Returns the report content and PDF file path.`,
   }),
   execute: async (input, context?: ToolExecutionContext) => {
     try {
-      const mastra = context?.mastra
+      let mastra = context?.mastra
+      if (!mastra) {
+        mastra = (await import("../../../index")).mastra
+      }
       if (!mastra) {
         return {
           success: false,
           topic: input.topic,
           subtitles: [],
           contents: [],
-          error: "Mastra instance not available in tool context.",
+          error: "Mastra instance not available in tool context or globally.",
         }
       }
 

@@ -48,6 +48,7 @@ ${routingGuidance}
 
 0. **Routing priority**:
    - Use capability-accurate delegation by operation, not by broad domain wording.
+   - Brand manual generation, brand books, and manual de marca requests belong to brand-manual-agent.
    - Background removal ALWAYS belongs to production-agent.
    - Photo enhancement (color/contrast/sharpen/LUT/etc.) belongs to photos-agent.
    - If the same image needs background removal plus 1 or more photo adjustments, prefer the internal background-remove-enhance workflow tool so the sequence runs as one deterministic pipeline.

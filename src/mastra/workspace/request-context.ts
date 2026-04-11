@@ -8,6 +8,7 @@ import {
 import { localFilesystem, workspace as localWorkspace } from "./index"
 
 export interface ProjectContext {
+  projectId: string
   s3Prefix: string
   userId: string
   executionLineId?: string
@@ -37,6 +38,7 @@ export function createRequestContext(
   projectContext: ProjectContext
 ): RequestContext<ProjectContext> {
   const requestContext = new RequestContext<ProjectContext>()
+  requestContext.set("projectId", projectContext.projectId)
   requestContext.set("s3Prefix", projectContext.s3Prefix)
   requestContext.set("userId", projectContext.userId)
   return requestContext
@@ -80,11 +82,16 @@ export function getWorkspace(context?: MaybeRequestContext) {
 export function getProjectContext(
   context?: MaybeRequestContext
 ): ProjectContext | null {
+  const projectId = context?.requestContext?.get("projectId")
   const s3Prefix = context?.requestContext?.get("s3Prefix")
   const userId = context?.requestContext?.get("userId")
 
-  if (typeof s3Prefix === "string" && typeof userId === "string") {
-    return { s3Prefix, userId }
+  if (
+    typeof projectId === "string" &&
+    typeof s3Prefix === "string" &&
+    typeof userId === "string"
+  ) {
+    return { projectId, s3Prefix, userId }
   }
 
   return null
