@@ -5,6 +5,13 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  reactCompiler: true,
+  experimental: {
+    optimizePackageImports: [
+      "lucide-react",
+      "@fortawesome/free-solid-svg-icons",
+    ],
+  },
   turbopack: {
     root: __dirname,
   },

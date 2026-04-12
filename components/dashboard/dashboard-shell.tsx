@@ -78,7 +78,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 alt="TON"
                 width={150}
                 height={40}
-                className="h-[40px] w-auto opacity-95"
+                className="opacity-95"
                 priority
               />
               <span className="text-[10px] font-semibold tracking-[0.32em] text-[#93a0a6]">

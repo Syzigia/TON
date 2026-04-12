@@ -27,6 +27,7 @@ export function useProjectRealtime({
   refreshProjectFilesIncrementally,
 }: UseProjectRealtimeParams) {
   const refreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const latestEventIdRef = useRef<number>(0)
   const pendingRefreshRef = useRef<{
     eventPaths: Set<string>
     eventFolders: Set<string>
@@ -40,8 +41,38 @@ export function useProjectRealtime({
   useEffect(() => {
     if (!projectId) return
 
-    const source = new EventSource(`/api/projects/${projectId}/events`)
+    const eventsUrl = new URL(
+      `/api/projects/${projectId}/events`,
+      window.location.origin
+    )
+    if (latestEventIdRef.current > 0) {
+      eventsUrl.searchParams.set("cursor", String(latestEventIdRef.current))
+    }
+
+    const source = new EventSource(eventsUrl.toString())
     const pendingRefresh = pendingRefreshRef.current
+
+    const rememberCursor = (value: unknown) => {
+      const eventId =
+        typeof value === "number"
+          ? value
+          : typeof value === "string"
+            ? Number(value)
+            : 0
+
+      if (Number.isFinite(eventId) && eventId > latestEventIdRef.current) {
+        latestEventIdRef.current = eventId
+      }
+    }
+
+    const onReady = (event: MessageEvent) => {
+      try {
+        const parsed = JSON.parse(event.data) as { cursor?: unknown }
+        rememberCursor(parsed.cursor)
+      } catch {
+        // Ignore malformed ready frames; the next workspace event updates it.
+      }
+    }
 
     const onWorkspaceEvent = (event: MessageEvent) => {
       let parsed: WorkspaceRealtimeEvent | null = null
@@ -52,6 +83,7 @@ export function useProjectRealtime({
       }
 
       if (!parsed) return
+      rememberCursor(parsed.id)
 
       const payload = parsed.payload ?? {}
       const eventPaths = Array.isArray(payload.paths)
@@ -117,12 +149,14 @@ export function useProjectRealtime({
       }, 250)
     }
 
+    source.addEventListener("ready", onReady)
     source.addEventListener("workspace_event", onWorkspaceEvent)
     source.onerror = () => {
       // EventSource retries automatically.
     }
 
     return () => {
+      source.removeEventListener("ready", onReady)
       source.removeEventListener("workspace_event", onWorkspaceEvent)
       source.close()
       if (refreshDebounceRef.current) {

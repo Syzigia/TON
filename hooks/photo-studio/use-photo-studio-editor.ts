@@ -992,30 +992,32 @@ export function usePhotoStudioEditor({
       setAssetLoadError(null)
 
       try {
-        const imageLayers = currentPage.layers.order.flatMap((layerId) => {
-          const layer = currentPage.layers.entities[layerId]
-          if (layer?.type !== "image") return []
-          return [
-            {
-              layerId,
-              name: layer.name,
-              workspacePath: layer.workspacePath,
-              sourceKind: layer.sourceKind ?? "workspace",
-              sourceUrl: layer.sourceUrl ?? null,
-              tintColor: layer.tintColor ?? null,
-              transform: layer.transform,
-            },
-          ]
-        })
-        console.info("[photo-studio] hydrate:page", {
-          documentId: document.id,
-          documentName: document.name,
-          pageId: currentPage.id,
-          pageName: currentPage.name,
-          projectId,
-          imageLayerCount: imageLayers.length,
-          imageLayers,
-        })
+        if (process.env.NODE_ENV === "development") {
+          const imageLayers = currentPage.layers.order.flatMap((layerId) => {
+            const layer = currentPage.layers.entities[layerId]
+            if (layer?.type !== "image") return []
+            return [
+              {
+                layerId,
+                name: layer.name,
+                workspacePath: layer.workspacePath,
+                sourceKind: layer.sourceKind ?? "workspace",
+                sourceUrl: layer.sourceUrl ?? null,
+                tintColor: layer.tintColor ?? null,
+                transform: layer.transform,
+              },
+            ]
+          })
+          console.info("[photo-studio] hydrate:page", {
+            documentId: document.id,
+            documentName: document.name,
+            pageId: currentPage.id,
+            pageName: currentPage.name,
+            projectId,
+            imageLayerCount: imageLayers.length,
+            imageLayers,
+          })
+        }
 
         const result = await loadPhotoStudioPageIntoCanvas({
           fabricModule,

@@ -1,4 +1,4 @@
-import type { Canvas as FabricCanvas, FabricObject } from "fabric"
+import type { Canvas as FabricCanvas, FabricObject, TFiller } from "fabric"
 
 import { buildProjectImageUrl } from "@/lib/project-image-url"
 import {
@@ -312,7 +312,7 @@ function createImageMaskClipPath(params: {
 export function parseCssGradientToFabric(
   fabricModule: PhotoStudioFabricModule,
   cssString: string
-): any {
+): string | TFiller {
   if (typeof cssString !== "string" || !cssString.includes("gradient(")) {
     return cssString
   }
@@ -953,13 +953,15 @@ export async function resolvePhotoStudioImageSource(params: {
           params.version
         )
 
-  console.info("[photo-studio] image:resolve-source", {
-    projectId: params.projectId,
-    workspacePath: params.workspacePath,
-    sourceUrl,
-    tintColor: params.tintColor ?? null,
-    isSvg: isPhotoStudioSvgAsset(params.workspacePath),
-  })
+  if (process.env.NODE_ENV === "development") {
+    console.info("[photo-studio] image:resolve-source", {
+      projectId: params.projectId,
+      workspacePath: params.workspacePath,
+      sourceUrl,
+      tintColor: params.tintColor ?? null,
+      isSvg: isPhotoStudioSvgAsset(params.workspacePath),
+    })
+  }
 
   if (!params.tintColor || !isPhotoStudioSvgAsset(params.workspacePath)) {
     return sourceUrl
@@ -1625,59 +1627,67 @@ export async function loadPhotoStudioPageIntoCanvas(params: {
   projectId: string
 }) {
   const canvas = params.canvas
-
-  canvas.clear()
-
-  const workspace = createWorkspaceRect(params.fabricModule, params.page)
-  canvas.add(workspace)
-  canvas.sendObjectToBack(workspace)
-
-  const nestedChildIds = new Set<string>()
-  for (const layer of Object.values(params.page.layers.entities)) {
-    if (layer.type === "group") {
-      layer.childIds.forEach((childId) => nestedChildIds.add(childId))
-    }
-  }
-
-  const topLevelOrder = params.page.layers.order.filter((layerId) => {
-    return !nestedChildIds.has(layerId)
-  })
+  const previousRenderOnAddRemove = canvas.renderOnAddRemove
 
   const failedAssetPaths: string[] = []
 
-  for (const layerId of topLevelOrder) {
-    const layer = params.page.layers.entities[layerId]
-    let object: PhotoStudioRuntimeObject | null = null
+  canvas.renderOnAddRemove = false
 
-    try {
-      object = await createObjectFromLayer({
-        fabricModule: params.fabricModule,
-        layerId,
-        entities: params.page.layers.entities,
-        projectId: params.projectId,
-        version: params.page.updatedAt,
-      })
-    } catch (error) {
-      console.error("Failed to load photo studio layer", {
-        layerId,
-        layerType: layer?.type,
-        workspacePath: layer?.type === "image" ? layer.workspacePath : null,
-        sourceUrl: layer?.type === "image" ? (layer.sourceUrl ?? null) : null,
-        error,
-      })
-      if (layer?.type === "image") {
-        failedAssetPaths.push(layer.sourceUrl ?? layer.workspacePath)
+  try {
+    canvas.clear()
+
+    const workspace = createWorkspaceRect(params.fabricModule, params.page)
+    canvas.add(workspace)
+    canvas.sendObjectToBack(workspace)
+
+    const nestedChildIds = new Set<string>()
+    for (const layer of Object.values(params.page.layers.entities)) {
+      if (layer.type === "group") {
+        layer.childIds.forEach((childId) => nestedChildIds.add(childId))
       }
     }
 
-    if (!object) {
-      continue
+    const topLevelOrder = params.page.layers.order.filter((layerId) => {
+      return !nestedChildIds.has(layerId)
+    })
+
+    for (const layerId of topLevelOrder) {
+      const layer = params.page.layers.entities[layerId]
+      let object: PhotoStudioRuntimeObject | null = null
+
+      try {
+        object = await createObjectFromLayer({
+          fabricModule: params.fabricModule,
+          layerId,
+          entities: params.page.layers.entities,
+          projectId: params.projectId,
+          version: params.page.updatedAt,
+        })
+      } catch (error) {
+        console.error("Failed to load photo studio layer", {
+          layerId,
+          layerType: layer?.type,
+          workspacePath: layer?.type === "image" ? layer.workspacePath : null,
+          sourceUrl: layer?.type === "image" ? (layer.sourceUrl ?? null) : null,
+          error,
+        })
+        if (layer?.type === "image") {
+          failedAssetPaths.push(layer.sourceUrl ?? layer.workspacePath)
+        }
+      }
+
+      if (!object) {
+        continue
+      }
+
+      canvas.add(object)
     }
 
-    canvas.add(object)
+    canvas.clipPath = buildWorkspaceClipRect(params.fabricModule, workspace)
+  } finally {
+    canvas.renderOnAddRemove = previousRenderOnAddRemove
   }
 
-  canvas.clipPath = buildWorkspaceClipRect(params.fabricModule, workspace)
   canvas.renderAll()
 
   return {

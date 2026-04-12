@@ -9,9 +9,11 @@ import {
   getPhotoStudioImportedIconPath,
   PHOTO_STUDIO_ICONS_DIR,
 } from "@/src/server/projects/photo-studio"
+import { LruCache } from "./lru-cache"
 
 const ICONIFY_API_BASE = "https://api.iconify.design"
 const MAX_ICON_SEARCH_LIMIT = 64
+const ICON_SEARCH_CACHE_TTL_MS = 10 * 60_000
 const DEFAULT_ICONIFY_ICON_IDS = [
   "tabler:arrow-up",
   "tabler:arrow-right",
@@ -61,6 +63,36 @@ type IconifySearchResponse = {
 }
 
 type IconifyCollectionsResponse = Record<string, IconifyCollectionInfo>
+type IconSearchCacheEntry = {
+  expiresAt: number
+  results: PhotoStudioIconSearchResult[]
+}
+
+const iconSearchCache = new LruCache<string, IconSearchCacheEntry>({
+  maxEntries: 250,
+})
+
+function getCachedIconSearch(cacheKey: string) {
+  const cached = iconSearchCache.get(cacheKey)
+  if (!cached) return null
+
+  if (cached.expiresAt <= Date.now()) {
+    iconSearchCache.delete(cacheKey)
+    return null
+  }
+
+  return cached.results
+}
+
+function setCachedIconSearch(
+  cacheKey: string,
+  results: PhotoStudioIconSearchResult[]
+) {
+  iconSearchCache.set(cacheKey, {
+    expiresAt: Date.now() + ICON_SEARCH_CACHE_TTL_MS,
+    results,
+  })
+}
 
 function sanitizeIconToken(value: string) {
   return /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/i.test(value)
@@ -100,7 +132,8 @@ function mapIconifyResults(params: {
         prefix: parsed.prefix,
         name: parsed.name,
         collection: collection?.name ?? parsed.prefix,
-        license: collection?.license?.title ?? collection?.license?.spdx ?? null,
+        license:
+          collection?.license?.title ?? collection?.license?.spdx ?? null,
         previewUrl: buildIconifyIconUrl(parsed.prefix, parsed.name),
       } satisfies PhotoStudioIconSearchResult
     })
@@ -132,13 +165,21 @@ export async function getDefaultPhotoStudioIcons(params?: {
     DEFAULT_ICONIFY_ICON_IDS.length,
     Math.max(1, Math.round(params?.limit ?? 24))
   )
-  const iconIds = DEFAULT_ICONIFY_ICON_IDS.slice(0, limit)
-  const collections = await fetchIconifyCollections([...DEFAULT_ICONIFY_PREFIXES])
+  const cacheKey = `default:${limit}`
+  const cached = getCachedIconSearch(cacheKey)
+  if (cached) return cached
 
-  return mapIconifyResults({
+  const iconIds = DEFAULT_ICONIFY_ICON_IDS.slice(0, limit)
+  const collections = await fetchIconifyCollections([
+    ...DEFAULT_ICONIFY_PREFIXES,
+  ])
+
+  const results = mapIconifyResults({
     iconIds: [...iconIds],
     collections,
   })
+  setCachedIconSearch(cacheKey, results)
+  return results
 }
 
 export async function searchPhotoStudioIcons(params: {
@@ -154,6 +195,9 @@ export async function searchPhotoStudioIcons(params: {
     MAX_ICON_SEARCH_LIMIT,
     Math.max(1, Math.round(params.limit ?? MAX_ICON_SEARCH_LIMIT))
   )
+  const cacheKey = `search:${query.toLowerCase()}:${limit}`
+  const cached = getCachedIconSearch(cacheKey)
+  if (cached) return cached
 
   const searchParams = new URLSearchParams({
     query,
@@ -175,10 +219,12 @@ export async function searchPhotoStudioIcons(params: {
   const icons = Array.isArray(payload.icons) ? payload.icons : []
   const collections = payload.collections ?? {}
 
-  return mapIconifyResults({
+  const results = mapIconifyResults({
     iconIds: icons,
     collections,
   })
+  setCachedIconSearch(cacheKey, results)
+  return results
 }
 
 export async function importIconifyIconToProject(
@@ -198,16 +244,21 @@ export async function importIconifyIconToProject(
     return {
       path,
       name,
-      modifiedAt: stat?.modifiedAt ? new Date(stat.modifiedAt).toISOString() : null,
+      modifiedAt: stat?.modifiedAt
+        ? new Date(stat.modifiedAt).toISOString()
+        : null,
     }
   }
 
-  const response = await fetch(buildIconifyIconUrl(parsed.prefix, parsed.name), {
-    headers: {
-      Accept: "image/svg+xml,text/plain;q=0.9,*/*;q=0.8",
-    },
-    cache: "no-store",
-  })
+  const response = await fetch(
+    buildIconifyIconUrl(parsed.prefix, parsed.name),
+    {
+      headers: {
+        Accept: "image/svg+xml,text/plain;q=0.9,*/*;q=0.8",
+      },
+      cache: "no-store",
+    }
+  )
 
   if (!response.ok) {
     throw new Error(`Icon download failed with HTTP ${response.status}`)
@@ -219,9 +270,9 @@ export async function importIconifyIconToProject(
   }
 
   await ensurePhotoStudioDirectories(filesystem)
-  await filesystem.mkdir?.(
-    `${PHOTO_STUDIO_ICONS_DIR}/iconify/${parsed.prefix}`
-  ).catch(() => undefined)
+  await filesystem
+    .mkdir?.(`${PHOTO_STUDIO_ICONS_DIR}/iconify/${parsed.prefix}`)
+    .catch(() => undefined)
   await filesystem.writeFile(path, Buffer.from(svg, "utf8"))
 
   return {

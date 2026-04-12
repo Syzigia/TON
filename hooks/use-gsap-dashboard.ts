@@ -142,9 +142,12 @@ export function setupColumnParallax(
 
   const center = Math.floor(valid.length / 2)
   const setters = valid.map((col) => gsap.quickSetter(col, "y", "px"))
+  let frameId: number | null = null
+  let latestScrollTop = scroller.scrollTop
 
-  const onScroll = () => {
-    const scrollY = scroller.scrollTop
+  const update = () => {
+    frameId = null
+    const scrollY = latestScrollTop
     for (let i = 0; i < valid.length; i++) {
       if (i === center) {
         setters[i](0)
@@ -156,6 +159,18 @@ export function setupColumnParallax(
     }
   }
 
+  const onScroll = () => {
+    latestScrollTop = scroller.scrollTop
+    if (frameId !== null) return
+    frameId = window.requestAnimationFrame(update)
+  }
+
+  onScroll()
   scroller.addEventListener("scroll", onScroll, { passive: true })
-  return () => scroller.removeEventListener("scroll", onScroll)
+  return () => {
+    scroller.removeEventListener("scroll", onScroll)
+    if (frameId !== null) {
+      window.cancelAnimationFrame(frameId)
+    }
+  }
 }

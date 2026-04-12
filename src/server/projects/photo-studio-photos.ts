@@ -1,9 +1,11 @@
 import type { PhotoStudioPhotoSearchResult } from "@/types/photo-studio"
+import { LruCache } from "./lru-cache"
 
 const UNSPLASH_API_BASE = "https://api.unsplash.com"
 const MAX_UNSPLASH_RESULTS = 24
 const UNSPLASH_UTM_SOURCE = "test_mastra"
 const UNSPLASH_UTM_MEDIUM = "referral"
+const UNSPLASH_SEARCH_CACHE_TTL_MS = 2 * 60_000
 
 type UnsplashPhoto = {
   id: string
@@ -32,6 +34,36 @@ type UnsplashPhoto = {
 type UnsplashSearchResponse = {
   results?: UnsplashPhoto[]
 }
+type UnsplashSearchCacheEntry = {
+  expiresAt: number
+  results: PhotoStudioPhotoSearchResult[]
+}
+
+const unsplashSearchCache = new LruCache<string, UnsplashSearchCacheEntry>({
+  maxEntries: 200,
+})
+
+function getCachedUnsplashSearch(cacheKey: string) {
+  const cached = unsplashSearchCache.get(cacheKey)
+  if (!cached) return null
+
+  if (cached.expiresAt <= Date.now()) {
+    unsplashSearchCache.delete(cacheKey)
+    return null
+  }
+
+  return cached.results
+}
+
+function setCachedUnsplashSearch(
+  cacheKey: string,
+  results: PhotoStudioPhotoSearchResult[]
+) {
+  unsplashSearchCache.set(cacheKey, {
+    expiresAt: Date.now() + UNSPLASH_SEARCH_CACHE_TTL_MS,
+    results,
+  })
+}
 
 function getUnsplashAccessKey() {
   const key = process.env.UNSPLASH_API_KEY?.trim()
@@ -49,7 +81,9 @@ function withUtm(url: string) {
   return next.toString()
 }
 
-function mapUnsplashPhoto(photo: UnsplashPhoto): PhotoStudioPhotoSearchResult | null {
+function mapUnsplashPhoto(
+  photo: UnsplashPhoto
+): PhotoStudioPhotoSearchResult | null {
   const insertUrl = photo.urls?.regular
   const previewUrl = photo.urls?.small ?? photo.urls?.thumb ?? insertUrl
   const photographer = photo.user?.name?.trim()
@@ -130,6 +164,10 @@ export async function searchPhotoStudioUnsplashPhotos(params: {
     return getDefaultPhotoStudioUnsplashPhotos({ limit })
   }
 
+  const cacheKey = `search:${query.toLowerCase()}:${limit}`
+  const cached = getCachedUnsplashSearch(cacheKey)
+  if (cached) return cached
+
   const searchParams = new URLSearchParams({
     query,
     per_page: String(limit),
@@ -141,9 +179,11 @@ export async function searchPhotoStudioUnsplashPhotos(params: {
   const payload = (await response.json()) as UnsplashSearchResponse
   const results = Array.isArray(payload.results) ? payload.results : []
 
-  return results
+  const mappedResults = results
     .map(mapUnsplashPhoto)
     .filter((photo): photo is PhotoStudioPhotoSearchResult => photo !== null)
+  setCachedUnsplashSearch(cacheKey, mappedResults)
+  return mappedResults
 }
 
 export async function getDefaultPhotoStudioUnsplashPhotos(params?: {
@@ -153,6 +193,9 @@ export async function getDefaultPhotoStudioUnsplashPhotos(params?: {
     MAX_UNSPLASH_RESULTS,
     Math.max(1, Math.round(params?.limit ?? 12))
   )
+  const cacheKey = `default:${limit}`
+  const cached = getCachedUnsplashSearch(cacheKey)
+  if (cached) return cached
 
   const searchParams = new URLSearchParams({
     per_page: String(limit),
@@ -162,12 +205,16 @@ export async function getDefaultPhotoStudioUnsplashPhotos(params?: {
   const response = await unsplashFetch("/photos", searchParams)
   const payload = (await response.json()) as UnsplashPhoto[]
 
-  return (Array.isArray(payload) ? payload : [])
+  const results = (Array.isArray(payload) ? payload : [])
     .map(mapUnsplashPhoto)
     .filter((photo): photo is PhotoStudioPhotoSearchResult => photo !== null)
+  setCachedUnsplashSearch(cacheKey, results)
+  return results
 }
 
-export async function trackPhotoStudioUnsplashDownload(downloadLocation: string) {
+export async function trackPhotoStudioUnsplashDownload(
+  downloadLocation: string
+) {
   const location = downloadLocation.trim()
   if (!location.startsWith(`${UNSPLASH_API_BASE}/photos/`)) {
     throw new Error("Invalid Unsplash download location")

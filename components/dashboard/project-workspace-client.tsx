@@ -126,6 +126,7 @@ export default function ProjectWorkspaceClient({
   const {
     filesByPath,
     filesLoading,
+    ensureFileUrls,
     fullscreenVideoFile,
     handleAudioPlayStateChange,
     handleVideoPlayStateChange,
@@ -298,6 +299,75 @@ export default function ProjectWorkspaceClient({
       ),
     [columnCount, imageMetadata, visibleWorkspaceItems]
   )
+
+  const selectedFilePathSet = useMemo(
+    () => new Set(selectedFilePaths),
+    [selectedFilePaths]
+  )
+  const selectedFolderKeySet = useMemo(
+    () => new Set(selectedFolderKeys),
+    [selectedFolderKeys]
+  )
+
+  const prewarmPreviewPaths = useMemo(() => {
+    const paths: string[] = []
+
+    for (const item of visibleWorkspaceItems) {
+      if (item.type !== "file") continue
+
+      const file = item.file
+      const canPreviewInline =
+        file.kind === "video" ||
+        file.kind === "audio" ||
+        file.kind === "pdf" ||
+        file.kind === "text"
+
+      if (!canPreviewInline || (file.inlineUrl && file.downloadUrl)) {
+        continue
+      }
+
+      paths.push(file.path)
+      if (paths.length >= 18) break
+    }
+
+    return paths
+  }, [visibleWorkspaceItems])
+
+  useEffect(() => {
+    if (!prewarmPreviewPaths.length) return
+
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (
+        callback: () => void,
+        options?: { timeout: number }
+      ) => number
+      cancelIdleCallback?: (handle: number) => void
+    }
+
+    let cancelled = false
+    const prewarm = () => {
+      if (!cancelled) {
+        void ensureFileUrls(prewarmPreviewPaths)
+      }
+    }
+
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      const idleHandle = idleWindow.requestIdleCallback(prewarm, {
+        timeout: 900,
+      })
+
+      return () => {
+        cancelled = true
+        idleWindow.cancelIdleCallback?.(idleHandle)
+      }
+    }
+
+    const timeoutId = window.setTimeout(prewarm, 160)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timeoutId)
+    }
+  }, [ensureFileUrls, prewarmPreviewPaths])
 
   useEffect(() => {
     const update = () => {
@@ -656,8 +726,8 @@ export default function ProjectWorkspaceClient({
             activeWorkspacePath={activeWorkspacePath}
             visibleWorkspaceItems={visibleWorkspaceItems}
             columns={columns}
-            selectedFilePaths={selectedFilePaths}
-            selectedFolderKeys={selectedFolderKeys}
+            selectedFilePathSet={selectedFilePathSet}
+            selectedFolderKeySet={selectedFolderKeySet}
             mediaDurations={mediaDurations}
             imageMetadata={imageMetadata}
             playingCardVideoPath={playingCardVideoPath}

@@ -1,7 +1,7 @@
 import { getProject } from "@/src/mastra/db"
 import { createProjectWorkspace } from "@/src/mastra/workspace/s3"
 import {
-  listProjectFilesSnapshot,
+  listCachedProjectFilesSnapshot,
   sortProjectFiles,
 } from "@/src/server/projects/files"
 import {
@@ -54,7 +54,12 @@ export async function loadStudioPageData({
 
   const [files, documents, presets, requestedDocument] = await Promise.all([
     includeImageAssets
-      ? sortProjectFiles(await listProjectFilesSnapshot(filesystem))
+      ? sortProjectFiles(
+          await listCachedProjectFilesSnapshot({
+            id: project.id,
+            s3Prefix: project.s3Prefix,
+          })
+        )
       : Promise.resolve([]),
     shouldLoadDocumentSummaries
       ? listPhotoStudioDocumentSummaries(filesystem)

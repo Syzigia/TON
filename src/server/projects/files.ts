@@ -10,7 +10,12 @@ import type {
   ProjectFileLookupRecord,
   ProjectFileRecord,
 } from "@/types/workspace"
-import { createS3Client, getS3Config } from "@/src/mastra/workspace/s3"
+import { getLatestWorkspaceEventId } from "@/src/mastra/db"
+import {
+  createProjectWorkspace,
+  createS3Client,
+  getS3Config,
+} from "@/src/mastra/workspace/s3"
 import { LruCache } from "./lru-cache"
 import { scanWorkspaceFiles } from "./workspace-scan"
 
@@ -21,9 +26,22 @@ type ImageMetaCacheEntry = {
   expiresAt: number
 }
 
+type ProjectFilesSnapshotCacheEntry = {
+  eventId: number
+  files: ProjectFileRecord[]
+  expiresAt: number
+}
+
 const LOOKUP_CONCURRENCY = 8
+const PROJECT_FILES_SNAPSHOT_CACHE_TTL_MS = 30_000
 const imageMetaCache = new LruCache<string, ImageMetaCacheEntry>({
   maxEntries: 500,
+})
+const projectFilesSnapshotCache = new LruCache<
+  string,
+  ProjectFilesSnapshotCacheEntry
+>({
+  maxEntries: 200,
 })
 
 const IMAGE_EXTENSIONS = new Set([
@@ -248,6 +266,32 @@ export async function listProjectFilesSnapshot(
       modifiedAt: toIsoString(file.stat?.modifiedAt),
     }
   })
+}
+
+export async function listCachedProjectFilesSnapshot(project: {
+  id: string
+  s3Prefix: string
+}): Promise<ProjectFileRecord[]> {
+  const latestEventId = await getLatestWorkspaceEventId(project.id)
+  const cached = projectFilesSnapshotCache.get(project.id)
+
+  if (
+    cached &&
+    cached.eventId === latestEventId &&
+    cached.expiresAt > Date.now()
+  ) {
+    return cached.files
+  }
+
+  const { filesystem } = createProjectWorkspace(project.s3Prefix)
+  const files = await listProjectFilesSnapshot(filesystem)
+  projectFilesSnapshotCache.set(project.id, {
+    eventId: latestEventId,
+    files,
+    expiresAt: Date.now() + PROJECT_FILES_SNAPSHOT_CACHE_TTL_MS,
+  })
+
+  return files
 }
 
 export function sortProjectFiles(

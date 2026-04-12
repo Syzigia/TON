@@ -35,13 +35,17 @@ type CreateMastraStreamResponseParams = {
   agentId: string
   chatId: string
   runId: string
-  originalMessages?: Parameters<typeof createUIMessageStream>[0]["originalMessages"]
+  originalMessages?: Parameters<
+    typeof createUIMessageStream
+  >[0]["originalMessages"]
   onStreamError: (error: unknown) => string
   onSuspended?: (payload: unknown) => Promise<void>
   onCompleted?: () => Promise<void>
   onBridgeError?: (params: {
     error: unknown
-    writer: Parameters<Parameters<typeof createUIMessageStream>[0]["execute"]>[0]["writer"]
+    writer: Parameters<
+      Parameters<typeof createUIMessageStream>[0]["execute"]
+    >[0]["writer"]
   }) => Promise<void>
   onFinally?: (params: { streamBridgeFailed: boolean }) => Promise<void>
 }
@@ -63,7 +67,10 @@ export function createMastraStreamResponse({
     chatId,
     runId,
   })
-  const sdkStream = toAISdkStream(safeStream, { from: "agent" })
+  const sdkStream = toAISdkStream(safeStream, {
+    from: "agent",
+    version: "v6",
+  })
   const reader = sdkStream.getReader()
 
   const uiMessageStream = createUIMessageStream({
@@ -97,6 +104,9 @@ export function createMastraStreamResponse({
   })
 
   return createUIMessageStreamResponse({
+    headers: {
+      "Cache-Control": "no-cache, no-transform",
+    },
     stream: uiMessageStream,
   })
 }

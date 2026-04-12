@@ -142,6 +142,38 @@
   .btn-teal-glow:active {
     box-shadow: 0 0 10px rgba(1, 170, 153, 0.35);
   }
+
+  .fluid-skeleton {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .fluid-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.08),
+      transparent
+    );
+    animation: fluid-skeleton-sweep 1.25s ease-in-out infinite;
+  }
+
+  @keyframes fluid-skeleton-sweep {
+    100% {
+      transform: translateX(100%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fluid-skeleton::after {
+      animation: none;
+      opacity: 0;
+    }
+  }
 }
 
 @layer components {

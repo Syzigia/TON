@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import type { ProjectFileWithUrls } from "@/types/workspace"
 import {
@@ -45,6 +45,17 @@ export function useProjectUploads({
   const [totalUploadBytes, setTotalUploadBytes] = useState(0)
   const [completedUploads, setCompletedUploads] = useState(0)
   const [totalUploads, setTotalUploads] = useState(0)
+  const progressFrameRef = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (progressFrameRef.current !== null) {
+        window.cancelAnimationFrame(progressFrameRef.current)
+        progressFrameRef.current = null
+      }
+    },
+    []
+  )
 
   const handleUpload = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -106,12 +117,20 @@ export function useProjectUploads({
         const loadedPerFile = new Array(selectedFiles.length).fill(0)
         const uploadedRecords: ProjectFileWithUrls[] = []
 
-        const updateGlobalProgress = () => {
+        const commitGlobalProgress = () => {
           const totalLoaded = loadedPerFile.reduce((sum, value) => sum + value, 0)
           setUploadedBytes(totalLoaded)
           const progress =
             totalBytes > 0 ? Math.round((totalLoaded / totalBytes) * 100) : 0
           setUploadProgress(Math.min(100, progress))
+        }
+
+        const updateGlobalProgress = () => {
+          if (progressFrameRef.current !== null) return
+          progressFrameRef.current = window.requestAnimationFrame(() => {
+            progressFrameRef.current = null
+            commitGlobalProgress()
+          })
         }
 
         await Promise.all(
@@ -167,7 +186,7 @@ export function useProjectUploads({
             uploadedCount += 1
             setCompletedUploads((value) => value + 1)
             loadedPerFile[index] = file.size
-            updateGlobalProgress()
+            commitGlobalProgress()
 
             uploadedRecords.push({
               path: upload.path,
@@ -230,6 +249,10 @@ export function useProjectUploads({
         const message = error instanceof Error ? error.message : String(error)
         alert(`Upload failed.\n${message}`)
       } finally {
+        if (progressFrameRef.current !== null) {
+          window.cancelAnimationFrame(progressFrameRef.current)
+          progressFrameRef.current = null
+        }
         setUploading(false)
         if (fileInputRef.current) {
           fileInputRef.current.value = ""

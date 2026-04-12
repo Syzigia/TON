@@ -4,7 +4,7 @@ import { getUserId } from "@/lib/auth"
 import { createWorkspaceEvent, getProject } from "@/src/mastra/db"
 import { createProjectWorkspace } from "@/src/mastra/workspace/s3"
 import {
-  listProjectFilesSnapshot,
+  listCachedProjectFilesSnapshot,
   lookupProjectFiles,
   sanitizeProjectRelativePath,
   sortProjectFiles,
@@ -28,8 +28,12 @@ export async function GET(_req: Request, { params }: Params) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 
-  const { filesystem } = createProjectWorkspace(project.s3Prefix)
-  const files = sortProjectFiles(await listProjectFilesSnapshot(filesystem))
+  const files = sortProjectFiles(
+    await listCachedProjectFilesSnapshot({
+      id: project.id,
+      s3Prefix: project.s3Prefix,
+    })
+  )
 
   return NextResponse.json(
     {

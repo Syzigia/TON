@@ -6,7 +6,10 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { stripEphemeralContext } from "@/lib/chat-ephemeral-context"
-import { filterVisibleAssistantParts, stripInternalCoordinatorFeedback } from "@/lib/internal-chat-feedback"
+import {
+  filterVisibleAssistantParts,
+  stripInternalCoordinatorFeedback,
+} from "@/lib/internal-chat-feedback"
 import { makeTitleFromMessage } from "@/hooks/project-workspace-utils"
 import type {
   ApprovalsResponse,
@@ -72,6 +75,7 @@ export function useProjectChat({
     body: Record<string, unknown>
   } | null>(null)
   const prevMessagesLenRef = useRef(0)
+  const scrollFrameRef = useRef<number | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const chatTransport = useMemo(
@@ -126,23 +130,23 @@ export function useProjectChat({
     [chatIdFromUrl, projectId, router]
   )
 
-  const cacheMessages = useCallback((chatId: string, nextMessages: UIMessage[]) => {
-    messageCacheRef.current = {
-      ...messageCacheRef.current,
-      [chatId]: nextMessages,
-    }
-  }, [])
+  const cacheMessages = useCallback(
+    (chatId: string, nextMessages: UIMessage[]) => {
+      messageCacheRef.current[chatId] = nextMessages
+    },
+    []
+  )
 
   const clearCachedMessages = useCallback((chatId: string) => {
-    const next = { ...messageCacheRef.current }
-    delete next[chatId]
-    messageCacheRef.current = next
+    delete messageCacheRef.current[chatId]
   }, [])
 
   const loadChatMessages = useCallback(
     async (chatId: string): Promise<LoadedChatMessages> => {
       try {
-        const res = await fetch(`/api/projects/${projectId}/chats/${chatId}/messages`)
+        const res = await fetch(
+          `/api/projects/${projectId}/chats/${chatId}/messages`
+        )
         if (!res.ok) return { ok: false, messages: [] }
 
         const data = (await res.json()) as ChatMessagesResponse
@@ -360,8 +364,24 @@ export function useProjectChat({
   }, [activeChat?.id, cacheMessages, messages])
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
-  }, [messages])
+    if (scrollFrameRef.current !== null) {
+      cancelAnimationFrame(scrollFrameRef.current)
+    }
+
+    scrollFrameRef.current = requestAnimationFrame(() => {
+      scrollFrameRef.current = null
+      messagesEndRef.current?.scrollIntoView({
+        behavior: status === "streaming" ? "auto" : "smooth",
+      })
+    })
+
+    return () => {
+      if (scrollFrameRef.current !== null) {
+        cancelAnimationFrame(scrollFrameRef.current)
+        scrollFrameRef.current = null
+      }
+    }
+  }, [messages, status])
 
   useEffect(() => {
     if (messages.length > prevMessagesLenRef.current && !chatExpanded) {
@@ -448,12 +468,15 @@ export function useProjectChat({
     ]
   )
 
-  const selectChat = useCallback((chat: ChatRecord) => {
-    setActiveChat(chat)
-    replaceChatUrl(chat.id)
-    setInput("")
-    setChatExpanded(true)
-  }, [replaceChatUrl])
+  const selectChat = useCallback(
+    (chat: ChatRecord) => {
+      setActiveChat(chat)
+      replaceChatUrl(chat.id)
+      setInput("")
+      setChatExpanded(true)
+    },
+    [replaceChatUrl]
+  )
 
   const handleSend = useCallback(async () => {
     if (!input.trim() || isLoading) return

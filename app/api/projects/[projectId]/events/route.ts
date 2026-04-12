@@ -9,6 +9,10 @@ type Params = { params: Promise<{ projectId: string }> }
 
 export const dynamic = "force-dynamic"
 
+const POLL_INTERVAL_MS = 800
+const HEARTBEAT_INTERVAL_MS = 20000
+const RETRY_INTERVAL_MS = 2000
+
 type WorkspaceEventPayload = {
   paths?: string[]
   folders?: string[]
@@ -24,6 +28,11 @@ function safeParsePayload(raw: string | null): WorkspaceEventPayload {
   } catch {
     return {}
   }
+}
+
+function parseCursor(value: string | null) {
+  const cursor = Number(value ?? "0")
+  return Number.isFinite(cursor) && cursor >= 0 ? cursor : 0
 }
 
 export async function GET(req: Request, { params }: Params) {
@@ -42,8 +51,10 @@ export async function GET(req: Request, { params }: Params) {
   }
 
   const url = new URL(req.url)
-  const rawCursor = Number(url.searchParams.get("cursor") ?? "0")
-  let cursor = Number.isFinite(rawCursor) && rawCursor >= 0 ? rawCursor : 0
+  let cursor = Math.max(
+    parseCursor(url.searchParams.get("cursor")),
+    parseCursor(req.headers.get("last-event-id"))
+  )
 
   if (cursor === 0) {
     cursor = await getLatestWorkspaceEventId(projectId)
@@ -57,9 +68,17 @@ export async function GET(req: Request, { params }: Params) {
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      const send = (event: string, data: unknown) => {
-        controller.enqueue(
-          encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+      const write = (chunk: string) => {
+        try {
+          controller.enqueue(encoder.encode(chunk))
+        } catch {
+          close()
+        }
+      }
+
+      const send = (event: string, data: unknown, id?: number) => {
+        write(
+          `${id === undefined ? "" : `id: ${id}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
         )
       }
 
@@ -77,7 +96,13 @@ export async function GET(req: Request, { params }: Params) {
           pingTimer = null
         }
 
-        controller.close()
+        req.signal.removeEventListener("abort", close)
+
+        try {
+          controller.close()
+        } catch {
+          // The browser may have already closed the stream.
+        }
       }
 
       const poll = async () => {
@@ -88,30 +113,35 @@ export async function GET(req: Request, { params }: Params) {
 
           for (const event of events) {
             cursor = event.id
-            send("workspace_event", {
-              id: event.id,
-              eventType: event.eventType,
-              payload: safeParsePayload(event.payload),
-              createdAt: event.createdAt,
-            })
+            send(
+              "workspace_event",
+              {
+                id: event.id,
+                eventType: event.eventType,
+                payload: safeParsePayload(event.payload),
+                createdAt: event.createdAt,
+              },
+              event.id
+            )
           }
         } catch {
           // Ignore transient polling errors; next poll retries.
         }
 
         if (closed) return
-        pollTimer = setTimeout(poll, 800)
+        pollTimer = setTimeout(poll, POLL_INTERVAL_MS)
       }
 
-      send("ready", { cursor })
+      write(`retry: ${RETRY_INTERVAL_MS}\n\n`)
+      send("ready", { cursor }, cursor)
       void poll()
 
       pingTimer = setInterval(() => {
         if (closed) return
-        send("ping", { at: Date.now() })
-      }, 20000)
+        write(`: ping ${Date.now()}\n\n`)
+      }, HEARTBEAT_INTERVAL_MS)
 
-      req.signal.addEventListener("abort", close)
+      req.signal.addEventListener("abort", close, { once: true })
     },
     cancel() {
       closed = true

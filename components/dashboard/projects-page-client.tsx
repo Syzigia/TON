@@ -163,6 +163,7 @@ export default function ProjectsPageClient({
   const dividerRef = useRef<HTMLDivElement>(null)
   const animatedRef = useRef(false)
   const prefetchedProjectIdsRef = useRef<Set<string>>(new Set())
+  const didAttachRefreshListenersRef = useRef(false)
 
   function addToSet(
     setter: React.Dispatch<React.SetStateAction<Set<string>>>,
@@ -366,6 +367,11 @@ export default function ProjectsPageClient({
 
   useEffect(() => {
     let cancelled = false
+    if (hasInitialProjects) {
+      return () => {
+        cancelled = true
+      }
+    }
 
     void refreshProjects({ withLoading: !hasInitialProjects }).catch(() => {
       if (!cancelled && !hasInitialProjects) {
@@ -380,13 +386,22 @@ export default function ProjectsPageClient({
 
   useEffect(() => {
     const handleRefresh = () => {
+      if (!didAttachRefreshListenersRef.current) {
+        return
+      }
+
       void refreshProjects()
     }
+
+    const readyTimer = window.setTimeout(() => {
+      didAttachRefreshListenersRef.current = true
+    }, 0)
 
     window.addEventListener("focus", handleRefresh)
     window.addEventListener("pageshow", handleRefresh)
 
     return () => {
+      window.clearTimeout(readyTimer)
       window.removeEventListener("focus", handleRefresh)
       window.removeEventListener("pageshow", handleRefresh)
     }
@@ -585,7 +600,7 @@ export default function ProjectsPageClient({
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={`skel-${idx}`}
-              className="flex h-[88px] animate-pulse items-center rounded-2xl border border-white/6 bg-[#181d21]/60"
+              className="fluid-skeleton flex h-[88px] items-center rounded-2xl border border-white/6 bg-[#181d21]/60"
             >
               <div className="ml-5 h-10 w-10 rounded-lg bg-white/5" />
               <div className="ml-4 space-y-2">
@@ -637,7 +652,7 @@ export default function ProjectsPageClient({
               >
                 <Link
                   href={`/dashboard/${project.id}`}
-                  prefetch
+                  prefetch={false}
                   aria-label={`Open ${project.name}`}
                   className="absolute inset-0 z-[2]"
                   onMouseEnter={() => primeProjectRoute(project.id)}

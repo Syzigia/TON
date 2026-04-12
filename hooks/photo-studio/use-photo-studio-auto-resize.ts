@@ -14,11 +14,24 @@ export function usePhotoStudioAutoResize({
       return
     }
 
+    let animationFrame: number | null = null
     const observer = new ResizeObserver(() => {
-      onResize()
+      if (animationFrame !== null) {
+        return
+      }
+
+      animationFrame = requestAnimationFrame(() => {
+        animationFrame = null
+        onResize()
+      })
     })
 
     observer.observe(container)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      if (animationFrame !== null) {
+        cancelAnimationFrame(animationFrame)
+      }
+    }
   }, [container, onResize])
 }

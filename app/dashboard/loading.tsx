@@ -1,6 +1,6 @@
 function ProjectTileSkeleton() {
   return (
-    <div className="flex h-[88px] animate-pulse items-center rounded-2xl border border-white/6 bg-[#181d21]/60">
+    <div className="fluid-skeleton flex h-[88px] items-center rounded-2xl border border-white/6 bg-[#181d21]/60">
       <div className="ml-5 h-10 w-10 rounded-lg bg-white/5" />
       <div className="ml-4 space-y-2">
         <div className="h-4 w-48 rounded bg-white/6" />

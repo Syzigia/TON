@@ -3,9 +3,8 @@ import { notFound } from "next/navigation"
 
 import ProjectWorkspaceClient from "@/components/dashboard/project-workspace-client"
 import { getChatsByProject, getProject } from "@/src/mastra/db"
-import { createProjectWorkspace } from "@/src/mastra/workspace/s3"
 import {
-  listProjectFilesSnapshot,
+  listCachedProjectFilesSnapshot,
   sortProjectFiles,
 } from "@/src/server/projects/files"
 
@@ -32,10 +31,10 @@ export default async function ProjectPage({
 
   const [chats, files] = await Promise.all([
     getChatsByProject(projectId),
-    (async () => {
-      const { filesystem } = createProjectWorkspace(project.s3Prefix)
-      return sortProjectFiles(await listProjectFilesSnapshot(filesystem))
-    })(),
+    listCachedProjectFilesSnapshot({
+      id: project.id,
+      s3Prefix: project.s3Prefix,
+    }).then(sortProjectFiles),
   ])
 
   return (
