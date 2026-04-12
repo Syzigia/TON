@@ -17,6 +17,14 @@ const dataset = [
   ["add a proof watermark to ad.png", ["production-agent"]],
   ["investiga tendencias de branding para fintech", ["creative-agent"]],
   [
+    "crea 3 copies para redes sociales para una publicacion de lanzamiento informal en Instagram",
+    ["creative-agent"],
+  ],
+  [
+    "humaniza este texto para un post de LinkedIn sobre consultoria empresarial",
+    ["creative-agent"],
+  ],
+  [
     "crea un manual de marca con logo.svg y colores #0F172A #22C55E",
     ["brand-manual-agent"],
   ],
@@ -75,6 +83,10 @@ function predictAgents(prompt) {
     /\bresearch\b|investiga|tendencias|topic|report|trends|moodboard|referencias\s+visuales|inspiraci[oó]n\s+visual/i.test(
       normalized
     )
+  const needsSocialCopy =
+    /social\s+(?:media\s+)?copy|social\s+caption|\b(?:instagram|linkedin|tiktok|reels|facebook|threads|x)\s+(?:caption|post|copy)\b|\bcaption(?:s)?\b|\bcopywriting\b|\bcop(?:y|ies)\s+(?:para|de)\s+redes|redes\s+sociales|\bpost\s+(?:text|copy|caption)\b|texto\s+(?:para|de)\s+(?:post|publicacion(?:es)?|redes)|publicaci(?:on|ones).*\bredes|humaniz(?:a|ar|ado).*(?:texto|copy|caption|post|copies)|copies?\s+(?:para|de)\s+(?:instagram|linkedin|tiktok|reels|facebook|threads|x)|gancho\s+(?:para|de)\s+(?:post|redes|instagram|tiktok|reels|linkedin)/i.test(
+      normalized
+    )
   const needsBrandManual =
     /\bbrand\s+manual\b|\bbrand\s+guide\b|\bbrand\s+book\b|\bbrand\s+guidelines?\b|\bmanual\s+de\s+marca\b|\blineamientos?\s+de\s+marca\b|\bgu[ií]a\s+de\s+marca\b|\bmanual\s+corporativo\b/i.test(
       normalized
@@ -93,7 +105,7 @@ function predictAgents(prompt) {
     !hasImagePath &&
     /extract\s+highlights?/i.test(normalized)
   const shouldSkipPhotoForCreativeResearch =
-    !hasImagePath && !hasAudioOrVideoPath && needsCreative
+    !hasImagePath && !hasAudioOrVideoPath && (needsCreative || needsSocialCopy)
 
   if (needsBrandManual) {
     return ["brand-manual-agent"]
@@ -109,7 +121,9 @@ function predictAgents(prompt) {
   }
   if (needsAudioVideo) predicted.push("audio-video-agent")
   if (predicted.length === 0 && needsPdf) predicted.push("pdf-agent")
-  if (predicted.length === 0 && needsCreative) predicted.push("creative-agent")
+  if (predicted.length === 0 && (needsCreative || needsSocialCopy)) {
+    predicted.push("creative-agent")
+  }
   if (predicted.length === 0 && needsProduction) {
     predicted.push("production-agent")
   }

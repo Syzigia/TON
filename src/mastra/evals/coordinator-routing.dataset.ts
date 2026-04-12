@@ -76,6 +76,18 @@ export const coordinatorRoutingDataset: CoordinatorRoutingCase[] = [
     expectedAgents: ["creative-agent"],
   },
   {
+    id: "social-copy-spanish",
+    prompt:
+      "crea 3 copies para redes sociales para una publicacion de lanzamiento informal en Instagram",
+    expectedAgents: ["creative-agent"],
+  },
+  {
+    id: "social-copy-humanize",
+    prompt:
+      "humaniza este texto para un post de LinkedIn sobre consultoria empresarial",
+    expectedAgents: ["creative-agent"],
+  },
+  {
     id: "brand-manual-spanish",
     prompt: "crea un manual de marca con logo.svg y colores #0F172A #22C55E",
     expectedAgents: ["brand-manual-agent"],

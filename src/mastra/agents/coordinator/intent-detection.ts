@@ -89,6 +89,22 @@ const CREATIVE_RESEARCH_PATTERNS = [
   /inspiraci[Ãó]n\s+visual/i,
 ]
 
+const SOCIAL_COPY_PATTERNS = [
+  /\bsocial\s+(?:media\s+)?copy\b/i,
+  /\bsocial\s+caption/i,
+  /\b(?:instagram|linkedin|tiktok|reels|facebook|threads|x)\s+(?:caption|post|copy)\b/i,
+  /\bcaption(?:s)?\b/i,
+  /\bcopywriting\b/i,
+  /\bcop(?:y|ies)\s+(?:para|de)\s+redes/i,
+  /redes\s+sociales/i,
+  /\bpost\s+(?:text|copy|caption)\b/i,
+  /texto\s+(?:para|de)\s+(?:post|publicacion(?:es)?|redes)/i,
+  /publicaci(?:on|ones).*\bredes/i,
+  /humaniz(?:a|ar|ado).*(?:texto|copy|caption|post|copies)/i,
+  /copies?\s+(?:para|de)\s+(?:instagram|linkedin|tiktok|reels|facebook|threads|x)/i,
+  /gancho\s+(?:para|de)\s+(?:post|redes|instagram|tiktok|reels|linkedin)/i,
+]
+
 const COLOR_PALETTE_PATTERNS = [
   /\bpalette\b/i,
   /\bpaleta\b/i,
@@ -136,6 +152,10 @@ export function shouldRequirePhotoEnhancement(text: string): boolean {
     return false
   }
 
+  if (includesAnyPattern(text, SOCIAL_COPY_PATTERNS)) {
+    return false
+  }
+
   const pathKinds = extractWorkspacePathMatches(text).map((path) =>
     classifyPathKind(path)
   )
@@ -173,6 +193,7 @@ export function shouldRequireAudioVideoProcessing(text: string): boolean {
 export function shouldRequireCreativeAnalysis(text: string): boolean {
   return (
     includesAnyPattern(text, CREATIVE_RESEARCH_PATTERNS) ||
+    includesAnyPattern(text, SOCIAL_COPY_PATTERNS) ||
     includesAnyPattern(text, COLOR_PALETTE_PATTERNS) ||
     includesAnyPattern(text, TYPOGRAPHY_ANALYSIS_PATTERNS)
   )
