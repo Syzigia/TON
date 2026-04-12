@@ -51,12 +51,25 @@ function sameFingerprint(
   left: DelegationFingerprint,
   right: DelegationFingerprint
 ): boolean {
+  const leftPaths = new Set(left.paths)
+  const rightPaths = new Set(right.paths)
+  const exactPathMatch =
+    left.paths.length === right.paths.length &&
+    left.paths.every((path, index) => path === right.paths[index])
+  const completedDelegationCoversRequestedPaths = right.paths.every((path) =>
+    leftPaths.has(path)
+  )
+  const requestedDelegationCoversCompletedPaths = left.paths.every((path) =>
+    rightPaths.has(path)
+  )
+
   return (
     left.primitiveId === right.primitiveId &&
     left.intents.length === right.intents.length &&
     left.intents.every((intent, index) => intent === right.intents[index]) &&
-    left.paths.length === right.paths.length &&
-    left.paths.every((path, index) => path === right.paths[index])
+    (exactPathMatch ||
+      completedDelegationCoversRequestedPaths ||
+      requestedDelegationCoversCompletedPaths)
   )
 }
 
@@ -128,6 +141,11 @@ export function validateDelegationOrder(params: {
     primitiveId !== "photosAgent" &&
     primitiveId !== "brand-manual-agent" &&
     primitiveId !== "brandManualAgent" &&
+    !(
+      (primitiveId === "production-agent" ||
+        primitiveId === "productionAgent") &&
+      shouldRequireBackgroundRemoval(normalizedPrompt)
+    ) &&
     shouldRequirePhotoEnhancement(normalizedPrompt)
   ) {
     return {

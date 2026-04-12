@@ -25,6 +25,7 @@ import {
   validateDelegationOrder,
 } from "./orchestration"
 import { buildCoordinatorInstructions } from "./instructions"
+import { inferDelegationIntentsFromPrompt } from "./intent-detection"
 import { backgroundRemoveEnhanceTool } from "./tools/background-remove-enhance"
 
 const coordinatorGuardrailModel =
@@ -150,6 +151,12 @@ export const coordinatorAgent = new Agent({
         }
 
         const producedPaths = extractWorkspacePathsFromDelegationResult(result)
+        const delegationIntents = inferDelegationIntentsFromPrompt(prompt)
+        const isNoArtifactCreativeAnalysis =
+          primitiveId === "creative-agent" &&
+          delegationIntents.includes("creativeAnalysis") &&
+          producedPaths.length === 0
+
         if (typeof runId === "string" && runId) {
           const hasNewOutputs =
             producedPaths.length > 0
@@ -161,7 +168,7 @@ export const coordinatorAgent = new Agent({
             primitiveId,
             prompt,
             outputPaths: producedPaths,
-            hasNewOutputs,
+            hasNewOutputs: hasNewOutputs || isNoArtifactCreativeAnalysis,
           })
         }
 
@@ -179,6 +186,14 @@ export const coordinatorAgent = new Agent({
 
           return {
             feedback: `Delegation to ${primitiveId} produced output paths: ${producedPaths.join(", ")}. For sequential multi-step requests, use these generated paths as inputs to the next step instead of returning to original files unless the user explicitly asked for variants.${finalHint}`,
+          }
+        }
+
+        if (isNoArtifactCreativeAnalysis) {
+          return {
+            feedback:
+              `Delegation to ${primitiveId} completed the requested creative analysis without producing new workspace files. ` +
+              "Use the delegate's analysis result to answer the user now. Do not repeat the same creative-agent delegation unless the user asks for another file or a different analysis.",
           }
         }
       },

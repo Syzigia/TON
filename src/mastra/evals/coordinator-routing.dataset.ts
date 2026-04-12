@@ -88,12 +88,24 @@ export const coordinatorRoutingDataset: CoordinatorRoutingCase[] = [
   },
   {
     id: "brand-guide-vs-research",
-    prompt: "make a brand guide for a hospitality logo instead of researching trends",
+    prompt:
+      "make a brand guide for a hospitality logo instead of researching trends",
     expectedAgents: ["brand-manual-agent"],
   },
   {
     id: "research-report-english",
     prompt: "research current trends in hospitality design",
+    expectedAgents: ["creative-agent"],
+  },
+  {
+    id: "visual-moodboard-spanish",
+    prompt: "crea un moodboard visual con referencias para una app fintech B2B",
+    expectedAgents: ["creative-agent"],
+  },
+  {
+    id: "visual-moodboard-palette-spanish",
+    prompt:
+      "crea un moodboard visual con referencias, tendencias y paleta de color para una app fintech B2B",
     expectedAgents: ["creative-agent"],
   },
   {

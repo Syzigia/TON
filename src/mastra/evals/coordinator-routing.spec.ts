@@ -57,7 +57,9 @@ function predictAgents(prompt: string): string[] {
 
   if (
     predicted.size === 0 &&
-    /\bresearch\b|investiga|tendencias|topic|report|trends/i.test(normalized)
+    /\bresearch\b|investiga|tendencias|topic|report|trends|moodboard|referencias\s+visuales|inspiraci[oÃ³]n\s+visual/i.test(
+      normalized
+    )
   ) {
     predicted.add("creative-agent")
   }
@@ -169,11 +171,76 @@ function assertComposedImageWorkflowRegistration() {
   return failures
 }
 
+function assertCreativeMoodboardDelegationAllowed() {
+  const failures: string[] = []
+  const runId = "eval-creative-moodboard"
+  const prompt =
+    "crea un moodboard visual con referencias, tendencias y paleta de color para una app fintech B2B"
+
+  touchRun(runId)
+
+  const creative = validateDelegationOrder({
+    runId,
+    primitiveId: "creative-agent",
+    prompt,
+  })
+  if (!creative.proceed) {
+    failures.push(
+      `[creative] moodboard delegation should be allowed, rejected with: ${creative.rejectionReason ?? "unknown"}`
+    )
+  }
+
+  return failures
+}
+
+function assertCreativeAnalysisNoRepeat() {
+  const failures: string[] = []
+  const runId = "eval-creative-typography-analysis"
+  const prompt =
+    "identifica la tipografia de moodboard-restaurante-lujo.pdf y sugiere fuentes similares"
+
+  touchRun(runId)
+
+  const first = validateDelegationOrder({
+    runId,
+    primitiveId: "creative-agent",
+    prompt,
+  })
+  if (!first.proceed) {
+    failures.push(
+      `[creative] typography analysis should be allowed first, rejected with: ${first.rejectionReason ?? "unknown"}`
+    )
+  }
+
+  registerDelegationIntentProgress({
+    runId,
+    primitiveId: "creative-agent",
+    prompt,
+    outputPaths: [],
+    hasNewOutputs: true,
+  })
+
+  const repeated = validateDelegationOrder({
+    runId,
+    primitiveId: "creative-agent",
+    prompt,
+  })
+  if (repeated.proceed) {
+    failures.push(
+      "[creative] repeated typography analysis delegation should be blocked"
+    )
+  }
+
+  return failures
+}
+
 export async function runCoordinatorRoutingSpec() {
   const failures = [
     ...assertRoutingDataset(),
     ...assertSequentialNoRepeat(),
     ...assertComposedImageWorkflowRegistration(),
+    ...assertCreativeMoodboardDelegationAllowed(),
+    ...assertCreativeAnalysisNoRepeat(),
   ]
 
   if (failures.length > 0) {
@@ -186,7 +253,7 @@ export async function runCoordinatorRoutingSpec() {
   }
 
   console.log(
-    `Coordinator routing eval passed (${coordinatorRoutingDataset.length} routing cases + 2 coordinator regressions).`
+    `Coordinator routing eval passed (${coordinatorRoutingDataset.length} routing cases + 4 coordinator regressions).`
   )
 }
 

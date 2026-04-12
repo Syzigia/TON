@@ -1,13 +1,9 @@
 import { classifyAsFinalOutput, normalizePath } from "./path-analysis"
+import type { DelegationIntent } from "./intent-detection"
 
 export type DelegationFingerprint = {
   primitiveId: string
-  intents: Array<
-    | "brandManual"
-    | "backgroundRemoval"
-    | "photoEnhancement"
-    | "audioVideoProcessing"
-  >
+  intents: DelegationIntent[]
   paths: string[]
 }
 

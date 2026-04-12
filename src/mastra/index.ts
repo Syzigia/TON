@@ -30,6 +30,7 @@ import { backgroundRemoveEnhanceWorkflow } from "./workflows/background-remove-e
 import { writerAgent } from "./workflows/trending-research-report/agent"
 import { brandManualPlannerAgent } from "./workflows/brand-manual/agent"
 import { brandManualWorkflow } from "./workflows/brand-manual/workflow"
+import { visualMoodboardWorkflow } from "./workflows/visual-moodboard/workflow"
 import {
   CloudExporter,
   DefaultExporter,
@@ -91,6 +92,7 @@ export const mastra = new Mastra({
     trendingResearchReportWorkflow,
     backgroundRemoveEnhanceWorkflow,
     brandManualWorkflow,
+    visualMoodboardWorkflow,
   },
   gateways: {
     azureOpenAI: new MultiResourceAzureGateway({

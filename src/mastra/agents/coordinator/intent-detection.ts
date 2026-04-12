@@ -9,6 +9,7 @@ export type DelegationIntent =
   | "backgroundRemoval"
   | "photoEnhancement"
   | "audioVideoProcessing"
+  | "creativeAnalysis"
 
 const BRAND_MANUAL_PATTERNS = [
   /\bbrand\s+manual\b/i,
@@ -77,6 +78,43 @@ const AUDIO_VIDEO_OPERATION_PATTERNS = [
   /normalizar?\s+audio/i,
 ]
 
+const CREATIVE_RESEARCH_PATTERNS = [
+  /\bmoodboard\b/i,
+  /\bresearch\b/i,
+  /\btrend(?:s|ing)?\b/i,
+  /\breport\b/i,
+  /investiga/i,
+  /tendencias?/i,
+  /referencias?\s+(?:visuales?|de\s+dise[Ãñ]o)/i,
+  /inspiraci[Ãó]n\s+visual/i,
+]
+
+const COLOR_PALETTE_PATTERNS = [
+  /\bpalette\b/i,
+  /\bpaleta\b/i,
+  /\bpantone\b/i,
+  /\bcmyk\b/i,
+  /\bhex\b/i,
+  /\brgb\b/i,
+  /convert(?:ir)?\s+(?:color|colors|colores)/i,
+  /extra(?:er|ct)\s+(?:color|colors|colores)/i,
+  /separaci[oÃ³]n\s+de\s+colores/i,
+  /print\s+separation/i,
+]
+
+const TYPOGRAPHY_ANALYSIS_PATTERNS = [
+  /\btypography\b/i,
+  /\bfont(?:s)?\b/i,
+  /\btype\s+pairing\b/i,
+  /\bgoogle\s+fonts\b/i,
+  /\badobe\s+fonts\b/i,
+  /\bfuente(?:s)?\b/i,
+  /tipograf/i,
+  /identifica(?:r)?\s+(?:la\s+)?(?:tipograf|fuente)/i,
+  /identify\s+(?:the\s+)?(?:typography|font)/i,
+  /combinaciones?\s+tipograficas?/i,
+]
+
 function includesAnyPattern(text: string, patterns: RegExp[]): boolean {
   return patterns.some((pattern) => pattern.test(text))
 }
@@ -94,6 +132,10 @@ export function shouldRequirePhotoEnhancement(text: string): boolean {
     return false
   }
 
+  if (includesAnyPattern(text, COLOR_PALETTE_PATTERNS)) {
+    return false
+  }
+
   const pathKinds = extractWorkspacePathMatches(text).map((path) =>
     classifyPathKind(path)
   )
@@ -101,6 +143,14 @@ export function shouldRequirePhotoEnhancement(text: string): boolean {
     (kind) => kind === "audio" || kind === "video"
   )
   const containsImageAsset = pathKinds.some((kind) => kind === "image")
+
+  if (
+    !containsImageAsset &&
+    !containsAudioOrVideoAsset &&
+    includesAnyPattern(text, CREATIVE_RESEARCH_PATTERNS)
+  ) {
+    return false
+  }
 
   if (!containsAudioOrVideoAsset || containsImageAsset) {
     return true
@@ -118,6 +168,14 @@ export function shouldRequireAudioVideoProcessing(text: string): boolean {
     const kind = classifyPathKind(path)
     return kind === "audio" || kind === "video"
   })
+}
+
+export function shouldRequireCreativeAnalysis(text: string): boolean {
+  return (
+    includesAnyPattern(text, CREATIVE_RESEARCH_PATTERNS) ||
+    includesAnyPattern(text, COLOR_PALETTE_PATTERNS) ||
+    includesAnyPattern(text, TYPOGRAPHY_ANALYSIS_PATTERNS)
+  )
 }
 
 function extractTextFragmentsFromUnknown(value: unknown, out: string[]) {
@@ -180,6 +238,10 @@ export function inferDelegationIntentsFromPrompt(
 
   if (shouldRequireAudioVideoProcessing(prompt)) {
     intents.push("audioVideoProcessing")
+  }
+
+  if (shouldRequireCreativeAnalysis(prompt)) {
+    intents.push("creativeAnalysis")
   }
 
   return intents

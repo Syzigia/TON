@@ -29,6 +29,14 @@ const dataset = [
     ["brand-manual-agent"],
   ],
   ["research current trends in hospitality design", ["creative-agent"]],
+  [
+    "crea un moodboard visual con referencias para una app fintech B2B",
+    ["creative-agent"],
+  ],
+  [
+    "crea un moodboard visual con referencias, tendencias y paleta de color para una app fintech B2B",
+    ["creative-agent"],
+  ],
   ["detect blurry photos in campaign-set", ["photos-agent"]],
   ["apply a cinematic LUT to scene01.jpg", ["photos-agent"]],
   ["convert catalog.pdf to images", ["pdf-agent"]],
@@ -64,7 +72,9 @@ function predictAgents(prompt) {
       normalized
     )
   const needsCreative =
-    /\bresearch\b|investiga|tendencias|topic|report|trends/i.test(normalized)
+    /\bresearch\b|investiga|tendencias|topic|report|trends|moodboard|referencias\s+visuales|inspiraci[oó]n\s+visual/i.test(
+      normalized
+    )
   const needsBrandManual =
     /\bbrand\s+manual\b|\bbrand\s+guide\b|\bbrand\s+book\b|\bbrand\s+guidelines?\b|\bmanual\s+de\s+marca\b|\blineamientos?\s+de\s+marca\b|\bgu[ií]a\s+de\s+marca\b|\bmanual\s+corporativo\b/i.test(
       normalized
@@ -82,13 +92,19 @@ function predictAgents(prompt) {
     hasAudioOrVideoPath &&
     !hasImagePath &&
     /extract\s+highlights?/i.test(normalized)
+  const shouldSkipPhotoForCreativeResearch =
+    !hasImagePath && !hasAudioOrVideoPath && needsCreative
 
   if (needsBrandManual) {
     return ["brand-manual-agent"]
   }
 
   if (needsBackground) predicted.push("production-agent")
-  if (needsPhoto && !shouldSkipPhotoForMediaHighlights) {
+  if (
+    needsPhoto &&
+    !shouldSkipPhotoForMediaHighlights &&
+    !shouldSkipPhotoForCreativeResearch
+  ) {
     predicted.push("photos-agent")
   }
   if (needsAudioVideo) predicted.push("audio-video-agent")
