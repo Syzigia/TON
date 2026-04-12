@@ -110,11 +110,7 @@ export function usePhotoStudioViewport({
       }
 
       const clamped = clamp(nextZoom, 0.2, 4)
-      const center = canvas.getCenter()
-      canvas.zoomToPoint(
-        new fabricModule.Point(center.left, center.top),
-        clamped
-      )
+      canvas.zoomToPoint(canvas.getCenterPoint(), clamped)
       canvas.requestRenderAll()
       setZoom(clamped)
     },

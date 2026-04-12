@@ -319,6 +319,8 @@ export type PhotoStudioCanvasAssetRef = {
   path?: string | null
   name: string
   modifiedAt: string | null
+  imageWidth?: number | null
+  imageHeight?: number | null
   sourceKind?: "workspace" | "unsplash"
   sourceUrl?: string | null
   attribution?: PhotoStudioImageAttribution | null

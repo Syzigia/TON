@@ -67,7 +67,10 @@ function drawLine(
 
 function getExcludedObjects(target: FabricObject) {
   const excluded = new Set<FabricObject>([target])
-  if (target.type === "activeSelection") {
+  if (
+    target.type === "activeSelection" ||
+    target.type === "activeselection"
+  ) {
     const selectionObjects =
       (
         target as FabricObject & { getObjects?: () => FabricObject[] }

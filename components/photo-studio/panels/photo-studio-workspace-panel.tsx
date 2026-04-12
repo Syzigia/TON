@@ -112,6 +112,8 @@ export function PhotoStudioWorkspacePanel({
                   path: file.path,
                   name: file.name,
                   modifiedAt: file.modifiedAt,
+                  imageWidth: file.imageWidth ?? null,
+                  imageHeight: file.imageHeight ?? null,
                 })
               }
               className="group relative overflow-hidden rounded-md transition hover:opacity-90 focus:ring-2 focus:ring-[var(--ps-accent)] focus:outline-none"

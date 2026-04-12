@@ -36,6 +36,7 @@ import {
   isTextObjectType,
   loadPhotoStudioImageObject,
   loadPhotoStudioPageIntoCanvas,
+  normalizeFabricFontStyle,
   parseCssGradientToFabric,
   resolvePhotoStudioImageSource,
   serializePhotoStudioPageFromCanvas,
@@ -56,6 +57,7 @@ import type {
   PhotoStudioAdjustmentStack,
   PhotoStudioCanvasAssetRef,
   PhotoStudioBlendMode,
+  PhotoStudioCanvas,
   PhotoStudioCanvasUnit,
   PhotoStudioDocument,
   PhotoStudioDocumentSummary,
@@ -140,8 +142,50 @@ type FrameDropPreviewSnapshot = {
   strokeDashArray: number[] | null | undefined
 }
 
+type AddImageAssetOptions = {
+  resizeCanvasToImage?: boolean
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
+}
+
+function getPositiveDimension(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : null
+}
+
+function getImageObjectDimensions(object: PhotoStudioRuntimeObject) {
+  const element = (object as ImageRuntimeObject).getElement?.()
+  const width =
+    getPositiveDimension(element?.naturalWidth) ??
+    getPositiveDimension(element?.width) ??
+    getPositiveDimension(object.width)
+  const height =
+    getPositiveDimension(element?.naturalHeight) ??
+    getPositiveDimension(element?.height) ??
+    getPositiveDimension(object.height)
+
+  return width && height ? { width, height } : null
+}
+
+function createSourceImageCanvas(
+  dimensions: { width: number; height: number } | null
+): Partial<PhotoStudioCanvas> | undefined {
+  if (!dimensions) {
+    return undefined
+  }
+
+  return {
+    width: dimensions.width,
+    height: dimensions.height,
+    displayUnit: "px",
+    displayWidth: dimensions.width,
+    displayHeight: dimensions.height,
+    dpi: null,
+    presetId: null,
+  }
 }
 
 function getExportExtension(format: "png" | "jpeg" | "pdf") {
@@ -1162,10 +1206,15 @@ export function usePhotoStudioEditor({
   }, [saveDocumentNow])
 
   const createBlankDocument = useCallback(
-    async (params?: { name?: string; sourcePath?: string | null }) => {
+    async (params?: {
+      name?: string
+      sourcePath?: string | null
+      canvas?: Partial<PhotoStudioCanvas>
+    }) => {
       const document = createBasePhotoStudioDocument({
         name: params?.name,
         sourcePath: params?.sourcePath ?? null,
+        canvas: params?.canvas,
       })
       await openDocument(document, { resetHistory: true })
       setSaveState("unsaved")
@@ -1235,7 +1284,10 @@ export function usePhotoStudioEditor({
   )
 
   const insertStandaloneImageAsset = useCallback(
-    async (asset: PhotoStudioCanvasAssetRef) => {
+    async (
+      asset: PhotoStudioCanvasAssetRef,
+      options?: AddImageAssetOptions
+    ) => {
       const canvas = canvasRef.current
       const fabricModule = fabricRef.current
       const workspace = findWorkspaceRect(canvas)
@@ -1251,25 +1303,67 @@ export function usePhotoStudioEditor({
         version: asset.modifiedAt,
       })
 
-      const longestEdge = Math.max(object.width ?? 1, object.height ?? 1)
+      const sourceDimensions =
+        getImageObjectDimensions(object) ??
+        (asset.imageWidth && asset.imageHeight
+          ? {
+              width: asset.imageWidth,
+              height: asset.imageHeight,
+            }
+          : null)
+
+      if (workspace && options?.resizeCanvasToImage && sourceDimensions) {
+        workspace.set({
+          width: sourceDimensions.width,
+          height: sourceDimensions.height,
+        })
+        workspace.setCoords()
+
+        const currentDocument = activeDocumentRef.current
+        const currentPage = currentDocument
+          ? getActivePage(currentDocument)
+          : null
+        if (currentDocument && currentPage) {
+          const patchedPage: PhotoStudioPage = {
+            ...currentPage,
+            canvas: {
+              ...currentPage.canvas,
+              ...createSourceImageCanvas(sourceDimensions),
+            },
+            updatedAt: new Date().toISOString(),
+          }
+          const replaced = replaceActivePage(currentDocument, patchedPage)
+          activeDocumentRef.current = replaced
+          setActiveDocument(replaced)
+        }
+      }
+
+      const workspaceWidth = workspace?.width ?? 1200
+      const workspaceHeight = workspace?.height ?? 900
+      const objectWidth = object.width ?? sourceDimensions?.width ?? 1
+      const objectHeight = object.height ?? sourceDimensions?.height ?? 1
+      const longestEdge = Math.max(objectWidth, objectHeight)
       const isSvgAsset = (asset.path ?? "").toLowerCase().endsWith(".svg")
-      const targetWidth = Math.max(240, (workspace?.width ?? 1200) * 0.58)
-      const targetIconSize = Math.min(
-        220,
-        Math.max(120, (workspace?.width ?? 1200) * 0.18)
-      )
-      const ratio = isSvgAsset
-        ? Math.min(12, targetIconSize / longestEdge)
-        : Math.min(1, targetWidth / longestEdge)
+      const targetWidth = Math.max(240, workspaceWidth * 0.58)
+      const targetIconSize = Math.min(220, Math.max(120, workspaceWidth * 0.18))
+      const ratio =
+        options?.resizeCanvasToImage && sourceDimensions
+          ? Math.min(
+              workspaceWidth / Math.max(1, objectWidth),
+              workspaceHeight / Math.max(1, objectHeight)
+            )
+          : isSvgAsset
+            ? Math.min(12, targetIconSize / longestEdge)
+            : Math.min(1, targetWidth / longestEdge)
 
       object.scale(ratio)
       object.set({
         left:
           (workspace?.left ?? 0) +
-          ((workspace?.width ?? 0) - (object.getScaledWidth?.() ?? 0)) / 2,
+          (workspaceWidth - (object.getScaledWidth?.() ?? 0)) / 2,
         top:
           (workspace?.top ?? 0) +
-          ((workspace?.height ?? 0) - (object.getScaledHeight?.() ?? 0)) / 2,
+          (workspaceHeight - (object.getScaledHeight?.() ?? 0)) / 2,
         globalCompositeOperation: "source-over",
       })
       object.photoStudioLayerId = crypto.randomUUID()
@@ -1290,7 +1384,10 @@ export function usePhotoStudioEditor({
   )
 
   const addImageAsset = useCallback(
-    async (asset: PhotoStudioCanvasAssetRef) => {
+    async (
+      asset: PhotoStudioCanvasAssetRef,
+      options?: AddImageAssetOptions
+    ) => {
       const canvas = canvasRef.current
       const currentDocument = activeDocumentRef.current
       if (!canvas) {
@@ -1318,10 +1415,13 @@ export function usePhotoStudioEditor({
         if (currentDocument) {
           history.push(currentDocument)
         }
-        await insertStandaloneImageAsset(asset)
+        await insertStandaloneImageAsset(asset, options)
         if (hydratingRef.current) return
         canvas.requestRenderAll()
         syncDocumentFromCanvas(false)
+        if (options?.resizeCanvasToImage) {
+          fitToScreen()
+        }
       } catch (error) {
         console.error(error)
         setAssetLoadError(`Could not load "${asset.name}" into the canvas.`)
@@ -1331,6 +1431,7 @@ export function usePhotoStudioEditor({
     },
     [
       fillFrameObjectWithAsset,
+      fitToScreen,
       history,
       insertStandaloneImageAsset,
       syncDocumentFromCanvas,
@@ -1343,6 +1444,8 @@ export function usePhotoStudioEditor({
         path: file.path,
         name: file.name,
         modifiedAt: file.modifiedAt,
+        imageWidth: file.imageWidth ?? null,
+        imageHeight: file.imageHeight ?? null,
       })
     },
     [addImageAsset]
@@ -1449,20 +1552,32 @@ export function usePhotoStudioEditor({
     async (sourcePath: string) => {
       const file = initialFiles.find((item) => item.path === sourcePath)
       const fallbackName = sourcePath.split("/").pop() || "Image"
+      const sourceDimensions =
+        file?.imageWidth && file.imageHeight
+          ? { width: file.imageWidth, height: file.imageHeight }
+          : null
       const document = await createBlankDocument({
         name: (file?.name ?? fallbackName).replace(/\.[^.]+$/, ""),
         sourcePath,
+        canvas: createSourceImageCanvas(sourceDimensions),
       })
 
       activeDocumentRef.current = document
       setActiveDocument(document)
       setSaveState("unsaved")
 
-      await addImageAsset({
-        path: file?.path ?? sourcePath,
-        name: file?.name ?? fallbackName,
-        modifiedAt: file?.modifiedAt ?? null,
-      })
+      await addImageAsset(
+        {
+          path: file?.path ?? sourcePath,
+          name: file?.name ?? fallbackName,
+          modifiedAt: file?.modifiedAt ?? null,
+          imageWidth: file?.imageWidth ?? null,
+          imageHeight: file?.imageHeight ?? null,
+        },
+        {
+          resizeCanvasToImage: true,
+        }
+      )
     },
     [addImageAsset, createBlankDocument, initialFiles]
   )
@@ -1499,7 +1614,7 @@ export function usePhotoStudioEditor({
         fontFamily: preset?.fontFamily ?? "Georgia",
         fontSize: preset?.fontSize ?? 62,
         fontWeight: preset?.fontWeight ?? "600",
-        fontStyle: preset?.fontStyle ?? "normal",
+        fontStyle: normalizeFabricFontStyle(preset?.fontStyle),
         textAlign: "left",
         lineHeight: 1.16,
         charSpacing: 0,
@@ -1632,7 +1747,11 @@ export function usePhotoStudioEditor({
     const object = canvas.getActiveObject() as
       | PhotoStudioRuntimeObject
       | undefined
-    if (!object || object.type === "activeSelection") {
+    if (
+      !object ||
+      object.type === "activeSelection" ||
+      object.type === "activeselection"
+    ) {
       return
     }
 

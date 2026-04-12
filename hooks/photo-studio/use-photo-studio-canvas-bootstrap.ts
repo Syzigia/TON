@@ -69,6 +69,14 @@ export function usePhotoStudioCanvasBootstrap({
           )
         }
 
+        const fabricObjectDefaults = fabricImport.BaseFabricObject
+          .ownDefaults as typeof fabricImport.BaseFabricObject.ownDefaults & {
+          originX?: "left" | "center" | "right"
+          originY?: "top" | "center" | "bottom"
+        }
+        fabricObjectDefaults.originX = "left"
+        fabricObjectDefaults.originY = "top"
+
         const fabricObjectPrototype = fabricImport.Object
           .prototype as typeof fabricImport.Object.prototype & {
           cornerColor?: string

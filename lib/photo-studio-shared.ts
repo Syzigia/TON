@@ -815,6 +815,100 @@ function migrateLegacyPage(
   } satisfies PhotoStudioPage
 }
 
+function normalizeSingleSourceImagePage(
+  page: PhotoStudioPage,
+  sourcePath: string | null | undefined
+): PhotoStudioPage {
+  if (!sourcePath || page.layers.order.length !== 1) {
+    return page
+  }
+
+  const layerId = page.layers.order[0]
+  const layer = page.layers.entities[layerId]
+  if (
+    !layer ||
+    layer.type !== "image" ||
+    (layer.workspacePath !== sourcePath && layer.sourceUrl !== sourcePath)
+  ) {
+    return page
+  }
+
+  const width = Math.round(layer.transform.width)
+  const height = Math.round(layer.transform.height)
+  if (
+    !Number.isFinite(width) ||
+    width <= 0 ||
+    !Number.isFinite(height) ||
+    height <= 0
+  ) {
+    return page
+  }
+
+  // Skip normalization when the canvas was explicitly configured by the user
+  // (via a preset or custom size). Normalization is only correct for legacy
+  // "source documents" where the image fills the canvas at 1:1 scale.
+  if (page.canvas.presetId !== null) {
+    return page
+  }
+
+  // Skip normalization when the image has been intentionally scaled by the user.
+  // In Fabric 7, transform.width/height represent the image's natural (source)
+  // dimensions, and scaleX/scaleY represent the user's chosen scale. Resetting
+  // scaleX/scaleY to 1 would make the image fill the canvas at its natural size,
+  // discarding the user's layout.
+  if (layer.transform.scaleX !== 1 || layer.transform.scaleY !== 1) {
+    return page
+  }
+
+  const alreadyNormalized =
+    page.canvas.displayUnit === "px" &&
+    page.canvas.width === width &&
+    page.canvas.height === height &&
+    page.canvas.displayWidth === width &&
+    page.canvas.displayHeight === height &&
+    page.canvas.presetId === null &&
+    layer.transform.x === 0 &&
+    layer.transform.y === 0 &&
+    layer.transform.scaleX === 1 &&
+    layer.transform.scaleY === 1
+
+  if (alreadyNormalized) {
+    return page
+  }
+
+  return {
+    ...page,
+    canvas: createPhotoStudioCanvas({
+      ...page.canvas,
+      width,
+      height,
+      displayUnit: "px",
+      displayWidth: width,
+      displayHeight: height,
+      dpi: null,
+      presetId: null,
+    }),
+    layers: {
+      ...page.layers,
+      entities: {
+        ...page.layers.entities,
+        [layerId]: {
+          ...layer,
+          transform: {
+            ...layer.transform,
+            x: 0,
+            y: 0,
+            width,
+            height,
+            scaleX: 1,
+            scaleY: 1,
+          },
+        },
+      },
+    },
+  } satisfies PhotoStudioPage
+}
+
 export function createPhotoStudioDocumentFromLegacy(
   document: LegacyPhotoStudioDocument
 ): PhotoStudioDocument {
@@ -871,8 +965,15 @@ export function migratePhotoStudioDocument(
     Array.isArray(current.pages) &&
     current.pages.length > 0
   ) {
+    const sourcePath =
+      Array.isArray(current.sourcePaths) && current.sourcePaths.length === 1
+        ? current.sourcePaths[0]
+        : null
     const pages = current.pages.map((page, index) =>
-      migrateLegacyPage(page, `Page ${index + 1}`)
+      normalizeSingleSourceImagePage(
+        migrateLegacyPage(page, `Page ${index + 1}`),
+        sourcePath
+      )
     )
     const activePage = getPhotoStudioPageById(
       {

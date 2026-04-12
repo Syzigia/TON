@@ -39,6 +39,19 @@ export type PhotoStudioRuntimeObject = FabricObject & {
   photoStudioFrameSource?: CanvasImageSource | null
 }
 
+export type PhotoStudioFabricFontStyle = "" | "normal" | "italic" | "oblique"
+
+export function normalizeFabricFontStyle(
+  value: unknown
+): PhotoStudioFabricFontStyle {
+  return value === "" ||
+    value === "normal" ||
+    value === "italic" ||
+    value === "oblique"
+    ? value
+    : "normal"
+}
+
 export const PHOTO_STUDIO_WORKSPACE_NAME = "__photo_studio_workspace__"
 
 type NamedFabricObject = FabricObject & {
@@ -133,6 +146,8 @@ function buildWorkspaceClipRect(
   return new fabricModule.Rect({
     left: workspace.left,
     top: workspace.top,
+    originX: "left",
+    originY: "top",
     width: workspace.width,
     height: workspace.height,
     absolutePositioned: true,
@@ -685,7 +700,13 @@ function getFiltersApi(fabricModule: PhotoStudioFabricModule) {
 }
 
 export function isTextObjectType(type?: string) {
-  return type === "text" || type === "i-text" || type === "textbox"
+  // Fabric 6 used "i-text"; Fabric 7 lowercases all types so it becomes "itext"
+  return (
+    type === "text" ||
+    type === "i-text" ||
+    type === "itext" ||
+    type === "textbox"
+  )
 }
 
 export function blendModeToCompositeOperation(mode: PhotoStudioBlendMode) {
@@ -710,6 +731,8 @@ export function createWorkspaceRect(
     name: PHOTO_STUDIO_WORKSPACE_NAME,
     left: 0,
     top: 0,
+    originX: "left",
+    originY: "top",
     width: page.canvas.width,
     height: page.canvas.height,
     fill: parseCssGradientToFabric(fabricModule, page.canvas.background),
@@ -771,7 +794,11 @@ export function getCanvasSelectionLayerIds(canvas: FabricCanvas | null) {
     return []
   }
 
-  if (activeObject.type === "activeSelection") {
+  // Fabric 6: "activeSelection" (camelCase), Fabric 7: "activeselection" (all lowercase)
+  if (
+    activeObject.type === "activeSelection" ||
+    activeObject.type === "activeselection"
+  ) {
     return (
       ((activeObject as GroupRuntimeObject).getObjects?.() ??
         []) as PhotoStudioRuntimeObject[]
@@ -1334,7 +1361,7 @@ async function createObjectFromLayer(params: {
       fontFamily: layer.fontFamily,
       fontSize: layer.fontSize,
       fontWeight: layer.fontWeight,
-      fontStyle: layer.fontStyle,
+      fontStyle: normalizeFabricFontStyle(layer.fontStyle),
       textAlign: layer.textAlign,
       lineHeight: layer.lineHeight ?? 1.16,
       charSpacing: layer.letterSpacing ?? 0,
