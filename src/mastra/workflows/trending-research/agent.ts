@@ -4,6 +4,70 @@ import Exa from "exa-js"
 import { createTool } from "@mastra/core/tools"
 import z from "zod"
 
+type ExaSearchOptions = {
+  numResults?: number
+  contents?: {
+    text?: {
+      maxCharacters?: number
+    }
+    extras?: {
+      imageLinks?: number
+    }
+  }
+}
+
+type ExaSearchResponse = {
+  results: Array<{
+    title: string | null
+    url: string
+    text?: string
+    publishedDate?: string
+    image?: string | null
+    extras?: {
+      imageLinks?: string[]
+    }
+  }>
+}
+
+type ExaClient = {
+  search: (
+    query: string,
+    options?: ExaSearchOptions
+  ) => Promise<ExaSearchResponse>
+}
+
+const exaApiKey = process.env.EXA_API_KEY?.trim()
+const exaInstance = exaApiKey ? new Exa(exaApiKey) : null
+
+if (!exaApiKey) {
+  console.warn(
+    "[mastra] EXA_API_KEY is not set. Exa-powered research workflows will return limited results."
+  )
+}
+
+async function searchExa(
+  query: string,
+  options?: ExaSearchOptions
+): Promise<ExaSearchResponse> {
+  if (!exaInstance) {
+    return { results: [] }
+  }
+
+  try {
+    const search = exaInstance.search as unknown as (
+      query: string,
+      options?: unknown
+    ) => Promise<unknown>
+    return (await search(query, options)) as ExaSearchResponse
+  } catch (error) {
+    console.warn(
+      `[mastra] Exa search failed for query \"${query}\":`,
+      error instanceof Error ? error.message : String(error)
+    )
+    return { results: [] }
+  }
+}
+
 const webSearchTool = createTool({
   id: "web-search",
   description: "Search the web for design inspiration and examples",
@@ -25,7 +89,7 @@ const webSearchTool = createTool({
     })
   ),
   execute: async (inputData) => {
-    const { results } = await exa.search(inputData.query, {
+    const { results } = await searchExa(inputData.query, {
       numResults: 3,
       contents: {
         text: { maxCharacters: 800 },
@@ -147,7 +211,6 @@ Write with creative energy and strategic thinking. Push designers to consider an
   defaultGenerateOptionsLegacy: { maxSteps: 2 },
 })
 
-if (!process.env.EXA_API_KEY) {
-  throw new Error("EXA_API_KEY is required for research agents")
+export const exa: ExaClient = {
+  search: searchExa,
 }
-export const exa = new Exa(process.env.EXA_API_KEY)
