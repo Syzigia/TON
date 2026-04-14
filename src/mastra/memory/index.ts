@@ -12,7 +12,8 @@ const enableWorkingMemory = process.env.ENABLE_WORKING_MEMORY?.trim() === "1"
 
 const deploymentUrl =
   process.env.CONVEX_URL?.trim() || process.env.NEXT_PUBLIC_CONVEX_URL?.trim()
-const adminAuthToken = process.env.CONVEX_ADMIN_KEY?.trim()
+const adminAuthToken =
+  process.env.CONVEX_DEPLOY_KEY?.trim() || process.env.CONVEX_ADMIN_KEY?.trim()
 
 if (!deploymentUrl) {
   throw new Error(
@@ -21,7 +22,9 @@ if (!deploymentUrl) {
 }
 
 if (!adminAuthToken) {
-  throw new Error("CONVEX_ADMIN_KEY environment variable is required")
+  throw new Error(
+    "CONVEX_DEPLOY_KEY environment variable is required (legacy: CONVEX_ADMIN_KEY)"
+  )
 }
 
 export const sharedStore = new ConvexStore({

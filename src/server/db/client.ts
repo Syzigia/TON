@@ -14,16 +14,18 @@ function getConvexDeploymentUrl() {
   return deploymentUrl
 }
 
-function getConvexAdminKey() {
-  const adminKey = process.env.CONVEX_ADMIN_KEY?.trim()
+function getConvexDeployKey() {
+  const deployKey =
+    process.env.CONVEX_DEPLOY_KEY?.trim() ||
+    process.env.CONVEX_ADMIN_KEY?.trim()
 
-  if (!adminKey) {
+  if (!deployKey) {
     throw new Error(
-      "CONVEX_ADMIN_KEY environment variable is required for server-side Convex access"
+      "CONVEX_DEPLOY_KEY environment variable is required for server-side Convex access (legacy: CONVEX_ADMIN_KEY)"
     )
   }
 
-  return adminKey
+  return deployKey
 }
 
 function createConvexClient() {
@@ -32,7 +34,7 @@ function createConvexClient() {
   })
   ;(
     client as ConvexHttpClient & { setAdminAuth: (token: string) => void }
-  ).setAdminAuth(getConvexAdminKey())
+  ).setAdminAuth(getConvexDeployKey())
   return client
 }
 
