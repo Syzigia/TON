@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 
 import { getUserId } from "@/lib/auth"
 import { createProjectWorkspace } from "@/src/mastra/workspace/s3"
-import { getProject } from "@/src/mastra/db"
+import { getProject } from "@/src/server/db"
 import {
   importIconifyIconToProject,
   parseIconifyIconId,
@@ -34,11 +34,17 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   if (typeof body.icon !== "string" || !body.icon.trim()) {
-    return NextResponse.json({ error: "Icon identifier is required" }, { status: 400 })
+    return NextResponse.json(
+      { error: "Icon identifier is required" },
+      { status: 400 }
+    )
   }
 
   if (!parseIconifyIconId(body.icon)) {
-    return NextResponse.json({ error: "Invalid icon identifier" }, { status: 400 })
+    return NextResponse.json(
+      { error: "Invalid icon identifier" },
+      { status: 400 }
+    )
   }
 
   const { filesystem } = createProjectWorkspace(project.s3Prefix)

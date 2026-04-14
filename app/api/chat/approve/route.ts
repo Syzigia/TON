@@ -11,14 +11,12 @@ import {
   getProject,
   markExpiredApprovals,
   resolveChatToolApproval,
-} from "@/src/mastra/db"
+} from "@/src/server/db"
 import {
   finalizeChatExecutionState,
   loadChatExecutionState,
 } from "@/src/mastra/chat/chat-execution-state"
-import {
-  getToolPolicyForAgent,
-} from "@/src/mastra/agents/tool-policy"
+import { getToolPolicyForAgent } from "@/src/mastra/agents/tool-policy"
 import { NextResponse } from "next/server"
 import { activeStreams } from "../state"
 import {

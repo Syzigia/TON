@@ -1,7 +1,7 @@
 import {
   createChatToolApproval,
   expirePendingApprovalsForChat,
-} from "../db"
+} from "@/src/server/db"
 import {
   classifyToolRisk,
   resolvePolicyActionForTool,

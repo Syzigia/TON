@@ -10,7 +10,7 @@ import type {
   ProjectFileLookupRecord,
   ProjectFileRecord,
 } from "@/types/workspace"
-import { getLatestWorkspaceEventId } from "@/src/mastra/db"
+import { getLatestWorkspaceEventId } from "@/src/server/db"
 import {
   createProjectWorkspace,
   createS3Client,

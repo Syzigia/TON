@@ -1,5 +1,5 @@
 import { Memory } from "@mastra/memory"
-import { LibSQLStore } from "@mastra/libsql"
+import { ConvexStore } from "@mastra/convex"
 import { gpt5MiniModelId } from "../models/azure-openai"
 
 const observationalMemoryModel =
@@ -10,17 +10,24 @@ const enableObservationalMemory =
 // installed Mastra stream stack is aligned and stable in this app.
 const enableWorkingMemory = process.env.ENABLE_WORKING_MEMORY?.trim() === "1"
 
-const databaseUrl = process.env.DATABASE_URL
-const databaseToken = process.env.DATABASE_TOKEN
+const deploymentUrl =
+  process.env.CONVEX_URL?.trim() || process.env.NEXT_PUBLIC_CONVEX_URL?.trim()
+const adminAuthToken = process.env.CONVEX_ADMIN_KEY?.trim()
 
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL environment variable is required")
+if (!deploymentUrl) {
+  throw new Error(
+    "CONVEX_URL or NEXT_PUBLIC_CONVEX_URL environment variable is required"
+  )
 }
 
-export const sharedStore = new LibSQLStore({
+if (!adminAuthToken) {
+  throw new Error("CONVEX_ADMIN_KEY environment variable is required")
+}
+
+export const sharedStore = new ConvexStore({
   id: "mastra-storage",
-  url: databaseUrl,
-  authToken: databaseToken,
+  deploymentUrl,
+  adminAuthToken,
 })
 
 export const coordinatorMemory = new Memory({

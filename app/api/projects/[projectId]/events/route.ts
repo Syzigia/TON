@@ -1,9 +1,9 @@
 import { getUserId } from "@/lib/auth"
-import { getProject } from "@/src/mastra/db"
+import { getProject } from "@/src/server/db"
 import {
   getLatestWorkspaceEventId,
   getWorkspaceEventsSince,
-} from "@/src/mastra/db"
+} from "@/src/server/db"
 
 type Params = { params: Promise<{ projectId: string }> }
 

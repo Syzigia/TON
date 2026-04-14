@@ -1,4 +1,4 @@
-import { getLatestWorkspaceEventId } from "@/src/mastra/db"
+import { getLatestWorkspaceEventId } from "@/src/server/db"
 import { createProjectWorkspace } from "@/src/mastra/workspace/s3"
 import { LruCache } from "./lru-cache"
 import { detectProjectFileKind, inferProjectFileMimeType } from "./files"

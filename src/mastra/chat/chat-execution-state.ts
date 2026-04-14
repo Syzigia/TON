@@ -2,7 +2,7 @@ import {
   getChatExecutionState,
   type PersistedChatExecutionState,
   upsertChatExecutionState,
-} from "../db"
+} from "@/src/server/db"
 import type { ToolExecutionMode } from "../tools/tool-semantics"
 
 export type ChatExecutionState = PersistedChatExecutionState
@@ -41,7 +41,7 @@ export async function persistResolvedChatExecutionState(params: {
   const lastFinalOutputPaths =
     params.jobKind === "new"
       ? []
-      : params.previousState?.lastFinalOutputPaths ?? []
+      : (params.previousState?.lastFinalOutputPaths ?? [])
 
   return upsertChatExecutionState({
     chatId: params.chatId,

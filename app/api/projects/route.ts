@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { getUserId } from "@/lib/auth"
-import { createProject, getProjectsByUser } from "@/src/mastra/db"
+import { createProject, getProjectsByUser } from "@/src/server/db"
 
 export async function GET() {
   const userId = await getUserId()

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { getUserId } from "@/lib/auth"
-import { getProject } from "@/src/mastra/db"
+import { getProject } from "@/src/server/db"
 import { createProjectWorkspace } from "@/src/mastra/workspace/s3"
 import type { PhotoStudioExportRequest } from "@/types/photo-studio"
 import {

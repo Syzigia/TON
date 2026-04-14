@@ -1,4 +1,4 @@
-import { getProjectByS3Prefix, createWorkspaceEvent } from "@/src/mastra/db"
+import { getProjectByS3Prefix, createWorkspaceEvent } from "@/src/server/db"
 import { AsyncLocalStorage } from "node:async_hooks"
 
 type EventPayload = {

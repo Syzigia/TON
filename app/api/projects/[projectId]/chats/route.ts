@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { getUserId } from "@/lib/auth"
-import { getProject, createChat, getChatsByProject } from "@/src/mastra/db"
+import { getProject, createChat, getChatsByProject } from "@/src/server/db"
 
 type Params = { params: Promise<{ projectId: string }> }
 

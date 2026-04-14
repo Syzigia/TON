@@ -1,4 +1,4 @@
-import { getProject } from "@/src/mastra/db"
+import { getProject } from "@/src/server/db"
 import { createRequestContext } from "@/src/mastra/workspace/context"
 
 export const validMastraAgentIds = [

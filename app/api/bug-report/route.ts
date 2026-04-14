@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getUserId } from "@/lib/auth"
-import { createBugReport, getBugReportContext } from "@/src/mastra/db"
+import { createBugReport, getBugReportContext } from "@/src/server/db"
 
 export async function POST(req: NextRequest) {
   let userId: string

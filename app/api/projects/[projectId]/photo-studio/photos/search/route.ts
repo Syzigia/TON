@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { getUserId } from "@/lib/auth"
-import { getProject } from "@/src/mastra/db"
+import { getProject } from "@/src/server/db"
 import {
   getDefaultPhotoStudioUnsplashPhotos,
   searchPhotoStudioUnsplashPhotos,
@@ -34,7 +34,9 @@ export async function GET(req: Request, { params }: Params) {
   try {
     const results = query
       ? await searchPhotoStudioUnsplashPhotos({ query, limit })
-      : await getDefaultPhotoStudioUnsplashPhotos({ limit: Math.min(limit, 12) })
+      : await getDefaultPhotoStudioUnsplashPhotos({
+          limit: Math.min(limit, 12),
+        })
 
     return NextResponse.json(
       {

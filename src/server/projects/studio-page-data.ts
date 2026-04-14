@@ -1,4 +1,4 @@
-import { getProject } from "@/src/mastra/db"
+import { getProject } from "@/src/server/db"
 import { createProjectWorkspace } from "@/src/mastra/workspace/s3"
 import {
   listCachedProjectFilesSnapshot,

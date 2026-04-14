@@ -3,7 +3,7 @@ import {
   abortPendingApprovalsForChat,
   getChat,
   getProject,
-} from "@/src/mastra/db"
+} from "@/src/server/db"
 import { NextResponse } from "next/server"
 import { activeStreams } from "../state"
 

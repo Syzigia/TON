@@ -1,5 +1,3 @@
-export { db } from "./client"
-
 export {
   createProject,
   deleteProject,
@@ -63,6 +61,13 @@ export {
   getUsageByUser,
   getUsageSummary,
 } from "./repositories/analytics"
+
+export {
+  insertErrorLog,
+  insertFileOperationLog,
+  insertSessionLog,
+  insertUsageLog,
+} from "./repositories/logs"
 
 export {
   createBugReport,

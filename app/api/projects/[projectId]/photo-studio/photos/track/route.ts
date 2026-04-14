@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { getUserId } from "@/lib/auth"
-import { getProject } from "@/src/mastra/db"
+import { getProject } from "@/src/server/db"
 import { trackPhotoStudioUnsplashDownload } from "@/src/server/projects/photo-studio-photos"
 
 type Params = { params: Promise<{ projectId: string }> }

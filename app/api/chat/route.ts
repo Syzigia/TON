@@ -10,9 +10,7 @@ import {
   isMastraAgentId,
   type MastraAgentId,
 } from "@/lib/mastra"
-import {
-  getChat,
-} from "@/src/mastra/db"
+import { getChat } from "@/src/server/db"
 import {
   finalizeChatExecutionState,
   loadChatExecutionState,
@@ -22,9 +20,7 @@ import {
   resolveTurnContext,
   type SelectedFileInfo,
 } from "@/src/mastra/chat/resolve-turn-context"
-import {
-  getToolPolicyForAgent,
-} from "@/src/mastra/agents/tool-policy"
+import { getToolPolicyForAgent } from "@/src/mastra/agents/tool-policy"
 import { NextResponse } from "next/server"
 import { activeStreams } from "./state"
 import { logError } from "@/src/mastra/lib/usage-logger"
@@ -706,11 +702,14 @@ export async function POST(req: Request) {
             lastToolIds: [...sessionMetrics.usedToolIds],
           })
         } catch (error) {
-          console.warn("[chat] failed to finalize execution state after bridge error", {
-            chatId,
-            runId,
-            error,
-          })
+          console.warn(
+            "[chat] failed to finalize execution state after bridge error",
+            {
+              chatId,
+              runId,
+              error,
+            }
+          )
         }
       }
 

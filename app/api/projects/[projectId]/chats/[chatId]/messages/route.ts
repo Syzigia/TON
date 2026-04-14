@@ -1,16 +1,63 @@
 import { NextRequest, NextResponse } from "next/server"
-import { LibSQLStore } from "@mastra/libsql"
 
 import { getUserId } from "@/lib/auth"
 import { filterVisibleAssistantParts } from "@/lib/internal-chat-feedback"
-import { getChat, getProject } from "@/src/mastra/db"
+import { getChat, getProject } from "@/src/server/db"
 import { sharedStore } from "@/src/mastra/memory"
 
-const databaseUrl = process.env.DATABASE_URL
-const databaseToken = process.env.DATABASE_TOKEN
+type MessagePartLike = { type?: unknown; text?: unknown }
 
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL environment variable is required")
+function normalizeStoredContent(message: Record<string, unknown>) {
+  const rawContent = message.content
+  const contentRecord =
+    rawContent && typeof rawContent === "object" && !Array.isArray(rawContent)
+      ? (rawContent as Record<string, unknown>)
+      : null
+
+  const metadata =
+    (message.metadata as unknown) ??
+    (contentRecord ? (contentRecord.metadata as unknown) : undefined)
+
+  const topLevelParts = Array.isArray(message.parts)
+    ? (message.parts as unknown[])
+    : []
+  const objectParts =
+    contentRecord && Array.isArray(contentRecord.parts)
+      ? (contentRecord.parts as unknown[])
+      : []
+  const legacyParts =
+    contentRecord && Array.isArray(contentRecord.content)
+      ? (contentRecord.content as unknown[])
+      : []
+
+  const textFromStringContent =
+    typeof rawContent === "string"
+      ? rawContent
+      : contentRecord && typeof contentRecord.content === "string"
+        ? contentRecord.content
+        : typeof message.text === "string"
+          ? message.text
+          : null
+
+  const synthesizedTextPart =
+    typeof textFromStringContent === "string" && textFromStringContent.trim()
+      ? ([{ type: "text", text: textFromStringContent }] as unknown[])
+      : []
+
+  const rootParts =
+    topLevelParts.length > 0
+      ? topLevelParts
+      : objectParts.length > 0
+        ? objectParts
+        : Array.isArray(rawContent)
+          ? (rawContent as unknown[])
+          : synthesizedTextPart
+
+  return {
+    metadata,
+    rootParts,
+    legacyParts,
+  }
 }
 
 export async function GET(
@@ -34,15 +81,7 @@ export async function GET(
   }
 
   try {
-    const store =
-      sharedStore ??
-      new LibSQLStore({
-        id: "chat-history-store",
-        url: databaseUrl!,
-        authToken: databaseToken,
-      })
-
-    const memoryStore = await store.getStore("memory")
+    const memoryStore = await sharedStore.getStore("memory")
     if (!memoryStore) {
       return NextResponse.json({ messages: [] })
     }
@@ -56,52 +95,55 @@ export async function GET(
 
     const normalizedMessages = result.messages
       .map((message) => {
-      const metadata =
-        message && typeof message === "object" && !Array.isArray(message)
-          ? ((message as Record<string, unknown>).metadata ?? undefined)
-          : undefined
-      const content = message.content as
-        | {
-            parts?: unknown[]
-            content?: unknown[]
-          }
-        | undefined
+        if (!message || typeof message !== "object" || Array.isArray(message)) {
+          return null
+        }
 
-      const rootParts = Array.isArray(content?.parts) ? content.parts : []
-      const legacyParts = Array.isArray(content?.content) ? content.content : []
-      const visibleRootParts = filterVisibleAssistantParts(
-        rootParts as Array<{ type?: unknown; text?: unknown }>,
-        message.role,
-        metadata
-      )
-      const visibleLegacyParts = filterVisibleAssistantParts(
-        legacyParts as Array<{ type?: unknown; text?: unknown }>,
-        message.role,
-        metadata
-      )
+        const record = message as Record<string, unknown>
+        const { metadata, rootParts, legacyParts } =
+          normalizeStoredContent(record)
 
-      const visibleParts =
-        visibleRootParts.length > 0 ? visibleRootParts : visibleLegacyParts
+        const visibleRootParts = filterVisibleAssistantParts(
+          rootParts as MessagePartLike[],
+          String(record.role ?? ""),
+          metadata
+        )
+        const visibleLegacyParts = filterVisibleAssistantParts(
+          legacyParts as MessagePartLike[],
+          String(record.role ?? ""),
+          metadata
+        )
 
-      if (message.role === "assistant" && visibleParts.length === 0) {
-        return null
-      }
+        const visibleParts =
+          visibleRootParts.length > 0 ? visibleRootParts : visibleLegacyParts
 
-      return {
-        id: message.id,
-        role: message.role,
-        createdAt: message.createdAt,
-        parts: visibleParts,
-        content: {
-          parts: visibleRootParts,
-          content: visibleLegacyParts,
-        },
-      }
+        if (record.role === "assistant" && visibleParts.length === 0) {
+          return null
+        }
+
+        return {
+          id: String(record.id ?? ""),
+          role: String(record.role ?? "user"),
+          createdAt: record.createdAt,
+          parts: visibleParts,
+          content: {
+            parts: visibleRootParts,
+            content: visibleLegacyParts,
+          },
+        }
       })
       .filter((message): message is NonNullable<typeof message> => !!message)
 
     return NextResponse.json({ messages: normalizedMessages })
-  } catch {
-    return NextResponse.json({ messages: [] })
+  } catch (error) {
+    console.error("[chat-messages] failed to load thread messages", {
+      projectId,
+      chatId,
+      error,
+    })
+    return NextResponse.json(
+      { error: "Failed to load messages" },
+      { status: 500 }
+    )
   }
 }

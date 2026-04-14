@@ -4,7 +4,7 @@ import {
   getChat,
   getProject,
   listPendingApprovalsForChat,
-} from "@/src/mastra/db"
+} from "@/src/server/db"
 
 export async function GET(req: Request) {
   const userId = await getUserId()

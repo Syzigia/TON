@@ -2,7 +2,7 @@ import { auth } from "@clerk/nextjs/server"
 import { notFound } from "next/navigation"
 
 import ProjectWorkspaceClient from "@/components/dashboard/project-workspace-client"
-import { getChatsByProject, getProject } from "@/src/mastra/db"
+import { getChatsByProject, getProject } from "@/src/server/db"
 import {
   listCachedProjectFilesSnapshot,
   sortProjectFiles,

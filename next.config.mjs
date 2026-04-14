@@ -25,13 +25,12 @@ const nextConfig = {
     // internals that webpack can't bundle correctly in production builds.
     // Mark them all as external so Node.js resolves them at runtime instead.
     "@mastra/core",
+    "@mastra/convex",
     "@mastra/memory",
-    "@mastra/libsql",
     "@mastra/ai-sdk",
     "@mastra/s3",
     "@mastra/observability",
-    // LibSQL client uses native WASM/napi bindings
-    "@libsql/client",
+    "convex",
   ],
 }
 

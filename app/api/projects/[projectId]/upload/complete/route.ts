@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { getUserId } from "@/lib/auth"
-import { createWorkspaceEvent, getProject } from "@/src/mastra/db"
+import { createWorkspaceEvent, getProject } from "@/src/server/db"
 
 type Params = { params: Promise<{ projectId: string }> }
 

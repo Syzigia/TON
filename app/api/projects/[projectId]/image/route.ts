@@ -4,7 +4,7 @@ import { GetObjectCommand } from "@aws-sdk/client-s3"
 import { NextResponse } from "next/server"
 
 import { getUserId } from "@/lib/auth"
-import { getProject } from "@/src/mastra/db"
+import { getProject } from "@/src/server/db"
 import { createS3Client, getS3Config } from "@/src/mastra/workspace/s3"
 import {
   inferProjectFileMimeType,

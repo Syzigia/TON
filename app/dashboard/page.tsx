@@ -1,6 +1,6 @@
 import { auth } from "@clerk/nextjs/server"
 
-import { getProjectsByUser } from "@/src/mastra/db"
+import { getProjectsByUser } from "@/src/server/db"
 import { getPreviewForProject } from "@/src/server/projects/previews"
 import ProjectsPageClient from "@/components/dashboard/projects-page-client"
 

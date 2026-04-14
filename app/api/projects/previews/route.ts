@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { getUserId } from "@/lib/auth"
-import { getProjectsByUser } from "@/src/mastra/db"
+import { getProjectsByUser } from "@/src/server/db"
 import { getPreviewForProject } from "@/src/server/projects/previews"
 
 export async function GET() {
